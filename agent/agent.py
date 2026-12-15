@@ -6,17 +6,21 @@ import os
 import sqlite3
 import time
 import traceback as _tb
+from typing import Annotated, NotRequired, Required
 from uuid import uuid4
-from timeutils import ISRAEL_TZ as _ISRAEL_TZ, owner_tz, owner_tz_name
-from typing import Annotated, Required, NotRequired
+
 from dotenv import load_dotenv
-from langchain_core.utils.function_calling import convert_to_openai_tool
-from langchain_core.messages import (
-    AIMessage, HumanMessage, SystemMessage, ToolMessage, convert_to_messages,
-)
 from langchain.agents import AgentState
+from langchain_core.messages import (
+    AIMessage,
+    HumanMessage,
+    SystemMessage,
+    ToolMessage,
+    convert_to_messages,
+)
+from langchain_core.utils.function_calling import convert_to_openai_tool
 from langgraph.checkpoint.sqlite import SqliteSaver
-from langgraph.graph import StateGraph, START
+from langgraph.graph import START, StateGraph
 from langgraph.graph.message import add_messages
 from langgraph.prebuilt import tools_condition
 
@@ -24,21 +28,24 @@ from langgraph.prebuilt import tools_condition
 # import: it validates the root and creates the state subtrees before any module
 # below resolves a path or reads the environment.
 import config
-
-# The tool registry is the single source of the agent's tool surface.
-from tools import registry
 import heartbeat_state
 import llm as llm_clients
 import pending_mirrors
 import reply_context
 import turn_budget
 import turn_context
+from episodes import record as episodes_record
+from episodes import today as episodes_today
+from files import model_input
 from gateway.base import OWNER_THREAD_ID, ReplyContext
 
 # Per-turn telemetry — ContextVars + recorders for the telemetry store.
 from observability import telemetry
-from episodes import record as episodes_record, today as episodes_today
-from files import model_input
+from timeutils import ISRAEL_TZ as _ISRAEL_TZ
+from timeutils import owner_tz, owner_tz_name
+
+# The tool registry is the single source of the agent's tool surface.
+from tools import registry
 
 # ---------------------------------------------------------------------------
 # State schema — sliding message window + media blob stripping
@@ -52,6 +59,7 @@ MAX_MESSAGES = 50
 # prompt cache is gone after about an hour anyway, so the reset costs no cache
 # hits, and the model re-activates what the new request needs.
 SKILL_IDLE_RESET = _dt.timedelta(hours=3)
+
 
 def _strip_media_blobs(msg):
     """Drop file bytes from a message the model has already seen.
@@ -76,7 +84,8 @@ def _turn_starts(messages: list) -> list[int]:
     """Indices where a turn starts: a HumanMessage not preceded by one (a mirror
     block and the message it precedes are one turn's input)."""
     return [
-        i for i, msg in enumerate(messages)
+        i
+        for i, msg in enumerate(messages)
         if isinstance(msg, HumanMessage)
         and (i == 0 or not isinstance(messages[i - 1], HumanMessage))
     ]
@@ -104,9 +113,14 @@ def _add_and_trim(existing: list, new: list) -> list:
         cut = min(cut, starts[-2])
     # A compaction record at the head is pinned: the trim never evicts it.
     head = combined[0]
-    if cut > 0 and isinstance(head, HumanMessage) and (head.id or "").startswith("compaction-summary"):
+    if (
+        cut > 0
+        and isinstance(head, HumanMessage)
+        and (head.id or "").startswith("compaction-summary")
+    ):
         return [head] + combined[cut:]
     return combined[cut:]
+
 
 def _merge_skills(existing, new):
     """Reducer for active_skills.
@@ -150,6 +164,7 @@ class JarvisState(AgentState):
 # is cleaned up in the same pass. This keeps exactly 1 checkpoint per thread
 # at all times, enforced at the storage layer rather than in application code.
 
+
 class PruningSqliteSaver(SqliteSaver):
     def put(self, config, checkpoint, metadata, new_versions):
         result = super().put(config, checkpoint, metadata, new_versions)
@@ -166,6 +181,7 @@ class PruningSqliteSaver(SqliteSaver):
                 (thread_id, checkpoint_ns, new_id),
             )
         return result
+
 
 logger = logging.getLogger(__name__)
 
@@ -208,6 +224,7 @@ def _client_for(scope: str):
         return llm
     return llm_clients.get_client(scope if scope in llm_clients.PROFILES else "user")
 
+
 # ---------------------------------------------------------------------------
 # File-driven identity — assembled per turn (hot reload; no startup cache)
 # ---------------------------------------------------------------------------
@@ -238,8 +255,12 @@ def _core_file(name: str, path: str) -> str:
     body = load_or_blank(path)
     limit = CORE_FILE_TARGETS[name] * CORE_FILE_CEILING
     if len(body) > limit:
-        logger.warning("%s is %d chars, over its prompt ceiling of %d; cut in the prompt",
-                       name, len(body), limit)
+        logger.warning(
+            "%s is %d chars, over its prompt ceiling of %d; cut in the prompt",
+            name,
+            len(body),
+            limit,
+        )
         body = body[:limit] + "\n[truncated — consolidation pending]"
     return body
 
@@ -307,7 +328,7 @@ def load_or_blank(path: str) -> str:
 
 
 def _today_israel() -> str:
-    return _dt.datetime.now(_dt.timezone.utc).astimezone(_ISRAEL_TZ).strftime("%Y-%m-%d")
+    return _dt.datetime.now(_dt.UTC).astimezone(_ISRAEL_TZ).strftime("%Y-%m-%d")
 
 
 def _turn_stamp(now: _dt.datetime) -> str:
@@ -325,8 +346,9 @@ def _turn_stamp(now: _dt.datetime) -> str:
 def _load_yesterday_daily_log() -> str:
     """Yesterday's daily log (heartbeat scope), written the morning after.
     Older days are reachable via read_memory on demand."""
-    yesterday = (_dt.datetime.now(_dt.timezone.utc).astimezone(_ISRAEL_TZ)
-                 - _dt.timedelta(days=1)).strftime("%Y-%m-%d")
+    yesterday = (_dt.datetime.now(_dt.UTC).astimezone(_ISRAEL_TZ) - _dt.timedelta(days=1)).strftime(
+        "%Y-%m-%d"
+    )
     fname = f"daily_{yesterday}.md"
     body = load_or_blank(os.path.join(_DAILY_DIR, fname))
     return f"--- Yesterday's log ({fname}) ---\n{body}" if body else ""
@@ -335,9 +357,9 @@ def _load_yesterday_daily_log() -> str:
 def _today_israel_start_utc() -> _dt.datetime:
     """Start of today (Israel time), expressed in UTC. Used to filter
     activity logs to 'today' regardless of the writer's clock."""
-    now = _dt.datetime.now(_dt.timezone.utc).astimezone(_ISRAEL_TZ)
+    now = _dt.datetime.now(_dt.UTC).astimezone(_ISRAEL_TZ)
     start_il = now.replace(hour=0, minute=0, second=0, microsecond=0)
-    return start_il.astimezone(_dt.timezone.utc)
+    return start_il.astimezone(_dt.UTC)
 
 
 _CHAT_ROLE_LABELS = {"owner": "user", "jarvis": "assistant", "system": "user"}
@@ -379,7 +401,7 @@ def _load_recent_user_chat(limit: int = 60) -> str:
         try:
             ts = _dt.datetime.fromisoformat(r["ts"])
             if ts.tzinfo is None:
-                ts = ts.replace(tzinfo=_dt.timezone.utc)
+                ts = ts.replace(tzinfo=_dt.UTC)
         except ValueError:
             continue
         ts_local = ts.astimezone(_ISRAEL_TZ).strftime("%H:%M")
@@ -450,7 +472,7 @@ def build_system_prompt(
         if hb:
             parts.append(f"--- HEARTBEAT.md ---\n{hb}")
         parts.extend(_due_task_notes(due_tasks))
-        parts.append(episodes_today.background_today(_dt.datetime.now(_dt.timezone.utc)))
+        parts.append(episodes_today.background_today(_dt.datetime.now(_dt.UTC)))
         chat = _load_recent_user_chat()
         if chat:
             parts.append(chat)
@@ -459,8 +481,7 @@ def build_system_prompt(
         parts.append(_DREAM_FRAMING)
     else:
         parts.append(_USER_FRAMING)
-        parts.append(episodes_today.background_today(_dt.datetime.now(_dt.timezone.utc)))
-
+        parts.append(episodes_today.background_today(_dt.datetime.now(_dt.UTC)))
 
     parts.append(registry.compact_skill_list(scope, active_skills))
     return "\n\n".join(p for p in parts if p)
@@ -482,7 +503,7 @@ def keep_db_small(conn: sqlite3.Connection = conn) -> None:
             conn.execute("VACUUM")
             conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
             logger.info("threads.sqlite compacted; auto_vacuum on")
-    except sqlite3.OperationalError as e:   # another process holds the file
+    except sqlite3.OperationalError as e:  # another process holds the file
         logger.warning("threads.sqlite not compacted: %s", e)
 
 
@@ -563,11 +584,18 @@ def _bound_tools(tools: list) -> list[dict]:
     for t in tools:
         if t.name not in _SCHEMA_CHARS:
             try:
-                _SCHEMA_CHARS[t.name] = len(json.dumps(convert_to_openai_tool(t), ensure_ascii=False))
+                _SCHEMA_CHARS[t.name] = len(
+                    json.dumps(convert_to_openai_tool(t), ensure_ascii=False)
+                )
             except Exception:
                 _SCHEMA_CHARS[t.name] = 0
-        out.append({"tool": t.name, "namespace": registry.namespace_of(t.name) or "",
-                    "schema_chars": _SCHEMA_CHARS[t.name]})
+        out.append(
+            {
+                "tool": t.name,
+                "namespace": registry.namespace_of(t.name) or "",
+                "schema_chars": _SCHEMA_CHARS[t.name],
+            }
+        )
     return out
 
 
@@ -621,24 +649,35 @@ def _llm_node(state: JarvisState) -> dict:
         # A measuring bug must not stop the turn; the row and /usage show it.
         logger.exception("Telemetry: measuring the call's input failed")
         composition = {"telemetry_error": f"{type(e).__name__}: {e}"}
-    started_at = _dt.datetime.now(_dt.timezone.utc)
+    started_at = _dt.datetime.now(_dt.UTC)
     t0 = time.perf_counter()
     try:
         response = runnable.invoke(
             [SystemMessage(content=prompt)] + messages,
-            timeout=max(MIN_CALL_TIMEOUT_S, min(tracker.policy.budget.call_timeout_s or LLM_CALL_TIMEOUT_S,
-                                                 tracker.remaining_s())),
+            timeout=max(
+                MIN_CALL_TIMEOUT_S,
+                min(
+                    tracker.policy.budget.call_timeout_s or LLM_CALL_TIMEOUT_S,
+                    tracker.remaining_s(),
+                ),
+            ),
         )
     except Exception as e:
         telemetry.record_llm_call(
-            None, started_at=started_at, latency_ms=int((time.perf_counter() - t0) * 1000),
-            error=f"{type(e).__name__}: {e}", **composition,
+            None,
+            started_at=started_at,
+            latency_ms=int((time.perf_counter() - t0) * 1000),
+            error=f"{type(e).__name__}: {e}",
+            **composition,
         )
         raise
     tracker.record_call(response)
     telemetry.record_llm_call(
-        response, started_at=started_at, latency_ms=int((time.perf_counter() - t0) * 1000),
-        finish_reason=_finish_reason(response), **composition,
+        response,
+        started_at=started_at,
+        latency_ms=int((time.perf_counter() - t0) * 1000),
+        finish_reason=_finish_reason(response),
+        **composition,
     )
     return {"messages": [response]}
 
@@ -693,57 +732,90 @@ def _tool_node(state: JarvisState) -> dict:
                 msg = f"Tool '{name}' is not available in this turn."
             else:
                 msg = f"Tool '{name}' does not exist."
-            messages.append(ToolMessage(
-                content=msg, name=name, tool_call_id=call_id, status="error",
-            ))
+            messages.append(
+                ToolMessage(
+                    content=msg,
+                    name=name,
+                    tool_call_id=call_id,
+                    status="error",
+                )
+            )
             telemetry.record_tool_call(
-                tool_name=name, namespace=ns, destructive=destructive,
+                tool_name=name,
+                namespace=ns,
+                destructive=destructive,
                 duration_ms=int((time.perf_counter() - t0) * 1000),
-                status="not_active", args_size=args_size,
-                error_str=msg, traceback_str=None, result_size=len(msg),
+                status="not_active",
+                args_size=args_size,
+                error_str=msg,
+                traceback_str=None,
+                result_size=len(msg),
             )
             continue
         try:
             result = tool.invoke(args)
         except Exception as e:  # parity with ToolNode handle_tool_errors=True
             tb_str = _tb.format_exc()
-            messages.append(ToolMessage(
-                content=f"Error: {e}",
-                name=name, tool_call_id=call_id, status="error",
-            ))
+            messages.append(
+                ToolMessage(
+                    content=f"Error: {e}",
+                    name=name,
+                    tool_call_id=call_id,
+                    status="error",
+                )
+            )
             telemetry.record_tool_call(
-                tool_name=name, namespace=ns, destructive=destructive,
+                tool_name=name,
+                namespace=ns,
+                destructive=destructive,
                 duration_ms=int((time.perf_counter() - t0) * 1000),
-                status="error", args_size=args_size,
+                status="error",
+                args_size=args_size,
                 error_str=f"{type(e).__name__}: {e}",
-                traceback_str=tb_str, result_size=len(messages[-1].content),
+                traceback_str=tb_str,
+                result_size=len(messages[-1].content),
             )
             continue
 
         if isinstance(result, model_input.ToolFiles):
-            messages.append(ToolMessage(
-                content=[{"type": "text", "text": result.text},
-                         *model_input.content_blocks(result.files)],
-                name=name, tool_call_id=call_id,
-            ))
+            messages.append(
+                ToolMessage(
+                    content=[
+                        {"type": "text", "text": result.text},
+                        *model_input.content_blocks(result.files),
+                    ],
+                    name=name,
+                    tool_call_id=call_id,
+                )
+            )
             turn_budget.TRACKER.get().committed[name] += 1
         elif isinstance(result, dict) and "_activate" in result:
             to_activate |= set(result.get("_activate", []) or [])
-            messages.append(ToolMessage(
-                content=str(result.get("content", "")),
-                name=name, tool_call_id=call_id,
-            ))
+            messages.append(
+                ToolMessage(
+                    content=str(result.get("content", "")),
+                    name=name,
+                    tool_call_id=call_id,
+                )
+            )
         else:
-            messages.append(ToolMessage(
-                content=result if isinstance(result, str) else str(result),
-                name=name, tool_call_id=call_id,
-            ))
+            messages.append(
+                ToolMessage(
+                    content=result if isinstance(result, str) else str(result),
+                    name=name,
+                    tool_call_id=call_id,
+                )
+            )
             turn_budget.TRACKER.get().committed[name] += 1
         telemetry.record_tool_call(
-            tool_name=name, namespace=ns, destructive=destructive,
+            tool_name=name,
+            namespace=ns,
+            destructive=destructive,
             duration_ms=int((time.perf_counter() - t0) * 1000),
-            status="ok", args_size=args_size,
-            error_str=None, traceback_str=None,
+            status="ok",
+            args_size=args_size,
+            error_str=None,
+            traceback_str=None,
             result_size=_message_chars(messages[-1]),
         )
 
@@ -772,6 +844,7 @@ agent_executor = build_graph(memory)
 # a tick needs from before comes from its prompt (notes files, the today view,
 # today's chat) and the episode store, not from replayed earlier ticks.
 stateless_executor = build_graph()
+
 
 def ask_jarvis(
     user_input: str,
@@ -823,7 +896,7 @@ def ask_jarvis(
     """
     stateless = scope in ("heartbeat", "dream")
     executor = stateless_executor if stateless else agent_executor
-    now = _dt.datetime.now(_dt.timezone.utc)
+    now = _dt.datetime.now(_dt.UTC)
     raw_input = user_input
     if reply_to is not None:
         quoted = reply_context.format_reply_context(reply_to)
@@ -857,7 +930,9 @@ def ask_jarvis(
             active_start = sorted((snap.values or {}).get("active_skills", set()))
         if scope == "user" and snap is not None:
             state_update["last_user_turn_at"] = now.isoformat()
-            if active_start and _idle_long_enough((snap.values or {}).get("last_user_turn_at"), now):
+            if active_start and _idle_long_enough(
+                (snap.values or {}).get("last_user_turn_at"), now
+            ):
                 logger.info("Skills reset after idle on %s: %s", thread_id, active_start)
                 state_update["active_skills"] = set()
                 active_start = []
@@ -879,14 +954,28 @@ def ask_jarvis(
         trigger_id=getattr(trigger, "id", None),
         due_tasks=heartbeat_due_tasks if scope == "heartbeat" else None,
     )
-    episode_source = ("chat" if scope == "user" else "dream" if scope == "dream"
-                      else "wake" if trigger is not None else "heartbeat")
+    episode_source = (
+        "chat"
+        if scope == "user"
+        else "dream"
+        if scope == "dream"
+        else "wake"
+        if trigger is not None
+        else "heartbeat"
+    )
     episodes_record.turn_input(
-        turn_id=turn_id, thread_id=thread_id, scope=scope, channel=channel,
+        turn_id=turn_id,
+        thread_id=thread_id,
+        scope=scope,
+        channel=channel,
         role=input_role or ("owner" if scope == "user" else "system"),
-        source=episode_source, content=raw_input, ts=now.isoformat(),
+        source=episode_source,
+        content=raw_input,
+        ts=now.isoformat(),
         attachments=[f.marker() for f in files or []],
-        meta={"trigger": trigger.id, "task": getattr(trigger.action, "task", None)} if trigger is not None else None,
+        meta={"trigger": trigger.id, "task": getattr(trigger.action, "task", None)}
+        if trigger is not None
+        else None,
     )
 
     mirror_block = mirror_cursor = None
@@ -909,10 +998,14 @@ def ask_jarvis(
         if mirror_block:
             input_messages.insert(0, ("user", mirror_block))
         events = executor.stream(
-            {"messages": input_messages, "scope": scope,
-             "heartbeat_due_tasks": heartbeat_due_tasks, **state_update},
+            {
+                "messages": input_messages,
+                "scope": scope,
+                "heartbeat_due_tasks": heartbeat_due_tasks,
+                **state_update,
+            },
             config,
-            stream_mode="values"
+            stream_mode="values",
         )
 
         last_ai = None
@@ -934,10 +1027,14 @@ def ask_jarvis(
                 # The graph ended normally but the model stopped for its own
                 # reason and produced no text (or hit MAX_TOKENS on a dream
                 # turn, where partial text would deliver a cut-off note).
-                truncated = scope == "dream" and reason == "MAX_TOKENS" and bool(final_response.strip())
+                truncated = (
+                    scope == "dream" and reason == "MAX_TOKENS" and bool(final_response.strip())
+                )
                 logger.warning(
                     "Turn %s ended with finish_reason=%s%s.",
-                    turn_id, reason, " (truncated dream response)" if truncated else " and no text",
+                    turn_id,
+                    reason,
+                    " (truncated dream response)" if truncated else " and no text",
                 )
                 _record_turn_error(f"finish_reason: {reason}")
                 cause = (
@@ -946,7 +1043,8 @@ def ask_jarvis(
                     else f"the model stopped mid-response without an answer (it reported `{reason}`)"
                 )
                 outcome = _failed_outcome(
-                    config, tracker,
+                    config,
+                    tracker,
                     cause,
                     suffix=" Rephrasing or splitting the request usually gets past it.",
                     stateless=stateless,
@@ -959,7 +1057,8 @@ def ask_jarvis(
                 )
             else:
                 outcome = turn_budget.TurnOutcome(
-                    turn_budget.COMPLETED, final_response,
+                    turn_budget.COMPLETED,
+                    final_response,
                     committed_calls=tracker.committed_calls(),
                 )
     except Exception as e:
@@ -971,7 +1070,9 @@ def ask_jarvis(
             outcome = _exhausted_outcome(tracker, turn_id, "")
         else:
             outcome = _failed_outcome(
-                config, tracker, turn_budget.describe_error(e),
+                config,
+                tracker,
+                turn_budget.describe_error(e),
                 unsaved_input=None if input_checkpointed else user_input,
                 stateless=stateless,
             )
@@ -1005,15 +1106,25 @@ def ask_jarvis(
             no_action = ack is None or not bool(ack.get("notify"))
             if outcome is None or not outcome.finished:
                 episodes_record.turn_failure(
-                    turn_id=turn_id, thread_id=thread_id, scope=scope, source=episode_source,
-                    cause=(outcome.cause if outcome else None) or "unknown", ts=now.isoformat(),
+                    turn_id=turn_id,
+                    thread_id=thread_id,
+                    scope=scope,
+                    source=episode_source,
+                    cause=(outcome.cause if outcome else None) or "unknown",
+                    ts=now.isoformat(),
                 )
         if outcome is not None:
             outcome = dataclasses.replace(outcome, ack=ack, active_skills=tuple(active_end))
         turn_slice = _this_turns_messages(end_messages, user_input)
         if turn_slice:
-            episodes_record.turn_steps(turn_id=turn_id, thread_id=thread_id, scope=scope,
-                                       channel=channel, source=episode_source, messages=turn_slice)
+            episodes_record.turn_steps(
+                turn_id=turn_id,
+                thread_id=thread_id,
+                scope=scope,
+                channel=channel,
+                source=episode_source,
+                messages=turn_slice,
+            )
         telemetry.record_turn_end(active_skills_end=active_end, no_action=no_action)
         telemetry.TURN_ID.reset(_tid_token)
         turn_context.CURRENT_SCOPE.reset(_scope_token)
@@ -1030,13 +1141,20 @@ def _this_turns_messages(messages: list, stamped_input: str) -> list:
     starts = _turn_starts(messages)
     if not starts:
         return []
-    turn = messages[starts[-1]:]
+    turn = messages[starts[-1] :]
     for m in turn:
         if not isinstance(m, HumanMessage):
             break
         content = m.content
-        text = content if isinstance(content, str) else "".join(
-            b.get("text") or "" for b in content if isinstance(b, dict) and b.get("type") == "text")
+        text = (
+            content
+            if isinstance(content, str)
+            else "".join(
+                b.get("text") or ""
+                for b in content
+                if isinstance(b, dict) and b.get("type") == "text"
+            )
+        )
         if text.startswith(stamped_input):
             return turn
     return []
@@ -1069,7 +1187,11 @@ def _exhausted_outcome(tracker, turn_id: str, answer: str) -> turn_budget.TurnOu
 
 
 def _failed_outcome(
-    config: dict, tracker, cause: str, suffix: str = "", unsaved_input: str | None = None,
+    config: dict,
+    tracker,
+    cause: str,
+    suffix: str = "",
+    unsaved_input: str | None = None,
     stateless: bool = False,
 ) -> turn_budget.TurnOutcome:
     """A ``failed`` outcome, with its note written into the thread.
@@ -1114,7 +1236,7 @@ def _ack_from_messages(messages) -> dict | None:
         return None
 
     ack = None
-    for m in messages[last_human + 1:]:
+    for m in messages[last_human + 1 :]:
         for tc in getattr(m, "tool_calls", None) or []:
             if tc.get("name") == "heartbeat_respond":
                 ack = tc.get("args") or {}

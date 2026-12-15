@@ -18,7 +18,7 @@ import asyncio
 import contextvars
 import logging
 import threading
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from files import index, records, store
 
@@ -52,34 +52,43 @@ def requeue_outdated(kind: str) -> int:
             "                 AND d.version = ?)"
             " ON CONFLICT(file_id, kind) DO UPDATE SET attempts = 0, next_at = excluded.next_at,"
             " last_error = NULL",
-            (JOB_KIND, now, now, kind, recorder.record_kind, recorder.version)).rowcount
+            (JOB_KIND, now, now, kind, recorder.record_kind, recorder.version),
+        ).rowcount
 
 
 def queue_status() -> dict:
     """Jobs still to do, and the ones that gave up (with their last error)."""
-    given_up = index.rows("SELECT file_id, last_error FROM jobs WHERE attempts >= ? ORDER BY id",
-                          (MAX_ATTEMPTS,))
+    given_up = index.rows(
+        "SELECT file_id, last_error FROM jobs WHERE attempts >= ? ORDER BY id", (MAX_ATTEMPTS,)
+    )
     queued = index.rows("SELECT COUNT(*) AS n FROM jobs WHERE attempts < ?", (MAX_ATTEMPTS,))
-    return {"queued": queued[0]["n"] if queued else 0, "given_up": len(given_up),
-            "given_up_jobs": given_up}
+    return {
+        "queued": queued[0]["n"] if queued else 0,
+        "given_up": len(given_up),
+        "given_up_jobs": given_up,
+    }
 
 
 def next_job() -> dict | None:
     found = index.rows(
         "SELECT j.* FROM jobs j JOIN files f ON f.id = j.file_id"
         " WHERE j.attempts < ? AND j.next_at <= ? ORDER BY f.created DESC LIMIT 1",
-        (MAX_ATTEMPTS, index.now_iso()))
+        (MAX_ATTEMPTS, index.now_iso()),
+    )
     return found[0] if found else None
 
 
 def run_one(job: dict) -> str:
     """Do one job. Returns what happened: made, copied, dropped or failed."""
     file_id = job["file_id"]
-    retry_at = datetime.now(timezone.utc) + timedelta(seconds=BACKOFF_S[min(job["attempts"],
-                                                                           MAX_ATTEMPTS - 1)])
+    retry_at = datetime.now(UTC) + timedelta(
+        seconds=BACKOFF_S[min(job["attempts"], MAX_ATTEMPTS - 1)]
+    )
     with index.write() as con:
-        con.execute("UPDATE jobs SET attempts = attempts + 1, next_at = ? WHERE id = ?",
-                    (retry_at.isoformat(), job["id"]))
+        con.execute(
+            "UPDATE jobs SET attempts = attempts + 1, next_at = ? WHERE id = ?",
+            (retry_at.isoformat(), job["id"]),
+        )
 
     rec = store.get(file_id)
     if rec is None or rec.state not in ("available", "trash"):
@@ -94,16 +103,24 @@ def run_one(job: dict) -> str:
         _done(job, "dropped", str(e))
         return "dropped"
     except Exception as e:
-        error = (str(e) if isinstance(e, records.RecordFailed) else f"{type(e).__name__}: {e}")[:500]
+        error = (str(e) if isinstance(e, records.RecordFailed) else f"{type(e).__name__}: {e}")[
+            :500
+        ]
         with index.write() as con:
             con.execute("UPDATE jobs SET last_error = ? WHERE id = ?", (error, job["id"]))
         last = job["attempts"] + 1 >= MAX_ATTEMPTS
-        logger.warning("file record failed for %s (attempt %d%s): %s", file_id,
-                       job["attempts"] + 1, ", giving up" if last else "", error)
+        logger.warning(
+            "file record failed for %s (attempt %d%s): %s",
+            file_id,
+            job["attempts"] + 1,
+            ", giving up" if last else "",
+            error,
+        )
         return "failed"
     try:
-        store.put_derived(rec.id, record.kind, record.content, producer=record.producer,
-                          version=record.version)
+        store.put_derived(
+            rec.id, record.kind, record.content, producer=record.producer, version=record.version
+        )
     except store.FileUnavailable as e:
         _done(job, "dropped", str(e))
         return "dropped"
@@ -129,24 +146,29 @@ def _copy_from_same_bytes(rec: store.FileRecord) -> bool:
     found = index.rows(
         "SELECT d.* FROM derived d JOIN files f ON f.id = d.file_id"
         " WHERE f.hash = ? AND f.id != ? AND d.kind = ? AND d.version = ? LIMIT 1",
-        (rec.hash, rec.id, recorder.record_kind, recorder.version))
+        (rec.hash, rec.id, recorder.record_kind, recorder.version),
+    )
     if not found:
         return False
     twin = found[0]
-    store.put_derived(rec.id, twin["kind"], twin["content"], producer=twin["producer"],
-                      version=twin["version"])
+    store.put_derived(
+        rec.id, twin["kind"], twin["content"], producer=twin["producer"], version=twin["version"]
+    )
     return True
 
 
 def _done(job: dict, outcome: str, detail: str = "") -> None:
     with index.write() as con:
         con.execute("DELETE FROM jobs WHERE id = ?", (job["id"],))
-    logger.info("file record %s for %s%s", outcome, job["file_id"], f" ({detail})" if detail else "")
+    logger.info(
+        "file record %s for %s%s", outcome, job["file_id"], f" ({detail})" if detail else ""
+    )
 
 
 # ---------------------------------------------------------------------------
 # The service's loop
 # ---------------------------------------------------------------------------
+
 
 def start() -> asyncio.Task:
     """Start the worker on the running loop."""
@@ -188,7 +210,7 @@ async def _run_forever(wake: asyncio.Event) -> None:
         wake.clear()
         try:
             await asyncio.wait_for(wake.wait(), timeout=POLL_S)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             pass
 
 

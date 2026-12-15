@@ -11,6 +11,7 @@ cannot be read from the file it points at. An undeclared root is a hard error �
 unconfigured checkout must refuse to start rather than guess a root and silently
 share another instance's memory, database, and bot token.
 """
+
 import os
 
 
@@ -74,6 +75,7 @@ BACKGROUND_MODEL = "gemini-3-flash-preview"
 # opts in; staging's omits them. They live in the unit, never in .env — .env is
 # copied between instances and would carry "be proactive" to staging silently.
 # ---------------------------------------------------------------------------
+
 
 def _env_bool(name: str, default: bool) -> bool:
     """Parse a boolean env var, rejecting anything unrecognized loudly — an

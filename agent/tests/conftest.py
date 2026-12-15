@@ -30,8 +30,11 @@ GOLDEN_DIR = os.path.join(os.path.dirname(__file__), "golden")
 
 
 def pytest_addoption(parser):
-    parser.addoption("--update-golden", action="store_true",
-                     help="rewrite tests/golden/ from the current code instead of comparing")
+    parser.addoption(
+        "--update-golden",
+        action="store_true",
+        help="rewrite tests/golden/ from the current code instead of comparing",
+    )
 
 
 def pytest_sessionfinish(session, exitstatus):
@@ -55,10 +58,17 @@ def golden(request):
         with open(path, encoding="utf-8") as f:
             want = f.read()
         if text != want:
-            diff = difflib.unified_diff(want.splitlines(keepends=True), text.splitlines(keepends=True),
-                                        f"golden/{name}", "current")
-            pytest.fail(f"{name} changed. If intended, run pytest --update-golden and commit the "
-                        f"diff.\n\n{''.join(diff)}", pytrace=False)
+            diff = difflib.unified_diff(
+                want.splitlines(keepends=True),
+                text.splitlines(keepends=True),
+                f"golden/{name}",
+                "current",
+            )
+            pytest.fail(
+                f"{name} changed. If intended, run pytest --update-golden and commit the "
+                f"diff.\n\n{''.join(diff)}",
+                pytrace=False,
+            )
 
     return check
 
@@ -81,7 +91,6 @@ def clean_logs():
     if os.path.exists(pending_mirrors.CURSOR_PATH):
         os.remove(pending_mirrors.CURSOR_PATH)
     import compaction
-
     import dream
 
     for path in (compaction.STATE_PATH, dream.STATE_PATH):
@@ -115,8 +124,7 @@ def fake_outbox(monkeypatch):
 def gateway_state(monkeypatch):
     """Lets a test register channels and pick the default one; the factory's
     registries and the Outbox's bound loop are restored afterwards."""
-    from gateway import factory
-    from gateway import outbox
+    from gateway import factory, outbox
 
     monkeypatch.setattr(factory, "_registry", dict(factory._registry))
     monkeypatch.setattr(factory, "_confirmation_stores", dict(factory._confirmation_stores))

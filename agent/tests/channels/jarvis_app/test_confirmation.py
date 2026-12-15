@@ -41,6 +41,7 @@ def build(raise_state=None):
 def pend(store, cb):
     async def act():
         return "done"
+
     store._pending[cb] = PendingAction(act, "delete a thing", "ok", "cancelled")
 
 

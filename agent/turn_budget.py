@@ -98,8 +98,9 @@ POLICIES: dict[str, ScopePolicy] = {
     # every memory file, so it gets a user turn's time, not a tick's, and
     # longer calls: the single call it replaced thought for up to 106s.
     "dream": ScopePolicy(
-        budget=TurnBudget(deadline_s=300, max_llm_calls=15, max_input_tokens=600_000,
-                          call_timeout_s=180),
+        budget=TurnBudget(
+            deadline_s=300, max_llm_calls=15, max_input_tokens=600_000, call_timeout_s=180
+        ),
         wrap_up_notice=(
             # TODO(#37): when the review applies changes, this notice and the
             # budget must leave room for the writes.
@@ -155,11 +156,14 @@ class TurnTracker:
         the last one — made with no tools — so a turn never exceeds its call
         budget."""
         b = self.policy.budget
-        by, worst = max({
-            "steps": (self.llm_calls + 1) / b.max_llm_calls,
-            "time": (time.monotonic() - self.started) / b.deadline_s,
-            "tokens": self.input_tokens / b.max_input_tokens,
-        }.items(), key=lambda kv: kv[1])
+        by, worst = max(
+            {
+                "steps": (self.llm_calls + 1) / b.max_llm_calls,
+                "time": (time.monotonic() - self.started) / b.deadline_s,
+                "tokens": self.input_tokens / b.max_input_tokens,
+            }.items(),
+            key=lambda kv: kv[1],
+        )
         if worst >= 1:
             self.exhausted_by = by
         elif worst >= WRAP_UP_AT:
@@ -224,8 +228,9 @@ def describe_error(exc: BaseException) -> str:
         code, err = getattr(err, "code", None), err.__cause__
     if not isinstance(code, int):
         text = str(exc)
-        code = next((c for c, names in _STATUS_NAMES.items()
-                     if any(n in text for n in names)), None)
+        code = next(
+            (c for c, names in _STATUS_NAMES.items() if any(n in text for n in names)), None
+        )
     return _STATUS_CAUSE.get(code, f"an internal error on my side ({type(exc).__name__})")
 
 
@@ -251,7 +256,8 @@ def failure_note(cause: str, calls: tuple[tuple[str, int], ...]) -> str:
     ran = (
         f" Tool calls that completed: {committed_summary(calls)}. Any changes they "
         "made are saved — check current state before repeating a write."
-        if calls else " No tool call completed."
+        if calls
+        else " No tool call completed."
     )
     return f"[This turn did not finish: {cause}.{ran}]"
 
@@ -264,4 +270,4 @@ WRAPPED_UP_LINE = "(Wrapped up early: this turn was close to its limits.)"
 def stopped_early_line(cause: str) -> str:
     """Appended to a budget-exhausted reply so a partial answer never reads as
     a finished one."""
-    return f"(Stopped early: {cause}. Reply \"continue\" to pick up where I left off.)"
+    return f'(Stopped early: {cause}. Reply "continue" to pick up where I left off.)'

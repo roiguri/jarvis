@@ -3,7 +3,7 @@ writes, when it is not written, /logs, and the once-a-day schedule."""
 
 import asyncio
 import os
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 
 import pytest
 from langchain_core.messages import AIMessage
@@ -18,15 +18,21 @@ from gateway.base import OWNER_THREAD_ID
 from tests.fakes import FakeLLM
 
 DAY = date(2026, 10, 15)
-NOW = datetime(2026, 10, 16, 5, 30, tzinfo=timezone.utc)  # 08:30 Israel
+NOW = datetime(2026, 10, 16, 5, 30, tzinfo=UTC)  # 08:30 Israel
 
 
 @pytest.fixture
 def model(monkeypatch):
     def install(*replies, module=daily_log):
-        llm = FakeLLM([r if isinstance(r, (AIMessage, BaseException)) else AIMessage(content=r) for r in replies])
+        llm = FakeLLM(
+            [
+                r if isinstance(r, (AIMessage, BaseException)) else AIMessage(content=r)
+                for r in replies
+            ]
+        )
         monkeypatch.setattr(module, "_model", lambda: llm)
         return llm
+
     return install
 
 
@@ -40,22 +46,68 @@ def no_logs():
 def seed_day(owner=True):
     with store.write() as con:
         common = dict(thread_id=OWNER_THREAD_ID, scope="user", source="chat")
-        store.insert(con, ts="2026-10-15T06:00:00+00:00", turn_id="hb", thread_id="heartbeat", scope="heartbeat",
-                     role="system", source="heartbeat", content="tick")
-        store.insert(con, ts="2026-10-15T06:00:00+00:00", turn_id="hb", thread_id="heartbeat", scope="heartbeat",
-                     role="tool_call", source="heartbeat", tool_name="heartbeat_respond",
-                     content='{"acted_tasks": ["step-check"], "notify": true, "summary": "sent a step nudge"}')
-        store.insert(con, ts="2026-10-15T06:00:01+00:00", role="jarvis_sent", source="outbox",
-                     content="You're at 3,000 steps.")
+        store.insert(
+            con,
+            ts="2026-10-15T06:00:00+00:00",
+            turn_id="hb",
+            thread_id="heartbeat",
+            scope="heartbeat",
+            role="system",
+            source="heartbeat",
+            content="tick",
+        )
+        store.insert(
+            con,
+            ts="2026-10-15T06:00:00+00:00",
+            turn_id="hb",
+            thread_id="heartbeat",
+            scope="heartbeat",
+            role="tool_call",
+            source="heartbeat",
+            tool_name="heartbeat_respond",
+            content='{"acted_tasks": ["step-check"], "notify": true, "summary": "sent a step nudge"}',
+        )
+        store.insert(
+            con,
+            ts="2026-10-15T06:00:01+00:00",
+            role="jarvis_sent",
+            source="outbox",
+            content="You're at 3,000 steps.",
+        )
         if owner:
-            store.insert(con, ts="2026-10-15T09:00:00+00:00", turn_id="t", role="owner",
-                         content="how many steps did I do?", **common)
-            store.insert(con, ts="2026-10-15T09:00:01+00:00", turn_id="t", role="tool_result",
-                         tool_name="steps", content="SECRET TOOL OUTPUT", **common)
-            store.insert(con, ts="2026-10-15T09:00:02+00:00", turn_id="t", role="jarvis",
-                         content="4,956 steps so far.", **common)
-        store.insert(con, ts="2026-10-16T04:00:00+00:00", turn_id="n", role="owner",
-                     content="a message from the next day", **common)
+            store.insert(
+                con,
+                ts="2026-10-15T09:00:00+00:00",
+                turn_id="t",
+                role="owner",
+                content="how many steps did I do?",
+                **common,
+            )
+            store.insert(
+                con,
+                ts="2026-10-15T09:00:01+00:00",
+                turn_id="t",
+                role="tool_result",
+                tool_name="steps",
+                content="SECRET TOOL OUTPUT",
+                **common,
+            )
+            store.insert(
+                con,
+                ts="2026-10-15T09:00:02+00:00",
+                turn_id="t",
+                role="jarvis",
+                content="4,956 steps so far.",
+                **common,
+            )
+        store.insert(
+            con,
+            ts="2026-10-16T04:00:00+00:00",
+            turn_id="n",
+            role="owner",
+            content="a message from the next day",
+            **common,
+        )
 
 
 def test_the_log_reads_the_day_and_is_written_with_a_header(model):
@@ -71,7 +123,10 @@ def test_the_log_reads_the_day_and_is_written_with_a_header(model):
     assert "[2026-10-15 12:00 jarvis] 4,956 steps so far." in user
     for absent in ("SECRET TOOL OUTPUT", "next day"):
         assert absent not in user
-    assert daily_log.read(DAY) == "# Daily Log - Thursday, October 15, 2026\n\n## Conversations\n- Steps: 4,956."
+    assert (
+        daily_log.read(DAY)
+        == "# Daily Log - Thursday, October 15, 2026\n\n## Conversations\n- Steps: 4,956."
+    )
 
 
 def test_a_day_with_only_background_activity_still_gets_a_log(model):
@@ -88,7 +143,11 @@ def test_a_day_where_nothing_happened_writes_nothing(model):
 
 def test_a_cut_off_answer_is_not_written(model):
     seed_day()
-    model(AIMessage(content="## Conversations\n- Ste", response_metadata={"finish_reason": "MAX_TOKENS"}))
+    model(
+        AIMessage(
+            content="## Conversations\n- Ste", response_metadata={"finish_reason": "MAX_TOKENS"}
+        )
+    )
     assert asyncio.run(daily_log.write(DAY)) == "failed"
     assert daily_log.read(DAY) is None
 
@@ -96,9 +155,16 @@ def test_a_cut_off_answer_is_not_written(model):
 def test_the_morning_job_runs_once_a_day_and_catches_up(model, fake_outbox, monkeypatch):
     seed_day()
     model("## Conversations\n- Steps.")
-    monkeypatch.setattr(agent, "ask_jarvis", lambda *a, **k: turn_budget.TurnOutcome(
-        kind=turn_budget.COMPLETED, text="Facts\n1. ..."))
-    frozen = type("D", (datetime,), {"now": classmethod(lambda c, tz=None: NOW if tz is None else NOW.astimezone(tz))})
+    monkeypatch.setattr(
+        agent,
+        "ask_jarvis",
+        lambda *a, **k: turn_budget.TurnOutcome(kind=turn_budget.COMPLETED, text="Facts\n1. ..."),
+    )
+    frozen = type(
+        "D",
+        (datetime,),
+        {"now": classmethod(lambda c, tz=None: NOW if tz is None else NOW.astimezone(tz))},
+    )
     for module in (dream, daily_log, memory_suggestions):
         monkeypatch.setattr(module, "datetime", frozen)
     assert dream.catch_up_due(NOW)
@@ -107,9 +173,9 @@ def test_the_morning_job_runs_once_a_day_and_catches_up(model, fake_outbox, monk
     assert daily_log.read(DAY).startswith("# Daily Log - Thursday")
     assert len(fake_outbox.sent) == 1, "the second run the same day does nothing"
     assert not dream.catch_up_due(NOW)
-    assert not dream.catch_up_due(datetime(2026, 10, 17, 4, 0, tzinfo=timezone.utc)), "before 08:30"
-    assert dream.catch_up_due(datetime(2026, 10, 17, 6, 0, tzinfo=timezone.utc)), "a new day"
-    assert not dream.catch_up_due(datetime(2026, 10, 17, 9, 30, tzinfo=timezone.utc)), "past noon"
+    assert not dream.catch_up_due(datetime(2026, 10, 17, 4, 0, tzinfo=UTC)), "before 08:30"
+    assert dream.catch_up_due(datetime(2026, 10, 17, 6, 0, tzinfo=UTC)), "a new day"
+    assert not dream.catch_up_due(datetime(2026, 10, 17, 9, 30, tzinfo=UTC)), "past noon"
 
 
 def test_logs_shows_a_finished_days_log_and_today_so_far(model):
@@ -117,23 +183,31 @@ def test_logs_shows_a_finished_days_log_and_today_so_far(model):
     from gateway.base import InboundMessage
 
     def run(text):
-        return asyncio.run(main.process_inbound_message(
-            InboundMessage(user_id=1, chat_id=1, thread_id=OWNER_THREAD_ID, user_text=text)))
+        return asyncio.run(
+            main.process_inbound_message(
+                InboundMessage(user_id=1, chat_id=1, thread_id=OWNER_THREAD_ID, user_text=text)
+            )
+        )
 
     assert run("/logs 15.10.2026").startswith("No daily log for Thursday 2026-10-15")
     seed_day()
     model("## Conversations\n- Steps: 4,956.")
     daily_log._write(DAY, now=NOW)
-    assert run("/logs 15.10.2026") == "# Daily Log - Thursday, October 15, 2026\n\n## Conversations\n- Steps: 4,956."
+    assert (
+        run("/logs 15.10.2026")
+        == "# Daily Log - Thursday, October 15, 2026\n\n## Conversations\n- Steps: 4,956."
+    )
     assert "**Conversation**" in run("/logs today")
 
 
-def test_the_weekly_job_runs_on_sunday_and_catches_up_without_clobbering_daily(model, fake_outbox, monkeypatch):
+def test_the_weekly_job_runs_on_sunday_and_catches_up_without_clobbering_daily(
+    model, fake_outbox, monkeypatch
+):
     # 2026-10-18 is Sunday (Israel is UTC+3 in Oct 2026 before DST switch)
-    sunday_0900 = datetime(2026, 10, 18, 6, 0, tzinfo=timezone.utc)
-    sunday_0830 = datetime(2026, 10, 18, 5, 30, tzinfo=timezone.utc)
-    sunday_1200 = datetime(2026, 10, 18, 9, 0, tzinfo=timezone.utc)
-    saturday_0900 = datetime(2026, 10, 17, 6, 0, tzinfo=timezone.utc)
+    sunday_0900 = datetime(2026, 10, 18, 6, 0, tzinfo=UTC)
+    sunday_0830 = datetime(2026, 10, 18, 5, 30, tzinfo=UTC)
+    sunday_1200 = datetime(2026, 10, 18, 9, 0, tzinfo=UTC)
+    saturday_0900 = datetime(2026, 10, 17, 6, 0, tzinfo=UTC)
 
     weekly_calls = []
 
@@ -142,7 +216,15 @@ def test_the_weekly_job_runs_on_sunday_and_catches_up_without_clobbering_daily(m
         return "sent"
 
     monkeypatch.setattr(memory_suggestions, "send_weekly", fake_send_weekly)
-    frozen = type("D", (datetime,), {"now": classmethod(lambda c, tz=None: sunday_0900 if tz is None else sunday_0900.astimezone(tz))})
+    frozen = type(
+        "D",
+        (datetime,),
+        {
+            "now": classmethod(
+                lambda c, tz=None: sunday_0900 if tz is None else sunday_0900.astimezone(tz)
+            )
+        },
+    )
     for module in (dream, daily_log, memory_suggestions):
         monkeypatch.setattr(module, "datetime", frozen)
 
@@ -158,7 +240,9 @@ def test_the_weekly_job_runs_on_sunday_and_catches_up_without_clobbering_daily(m
 
     asyncio.run(dream.run_weekly_scheduled())
     asyncio.run(dream.run_weekly_scheduled())
-    assert weekly_calls == [date(2026, 10, 17)], "runs once on Sunday for the 7 days ending Saturday"
+    assert weekly_calls == [date(2026, 10, 17)], (
+        "runs once on Sunday for the 7 days ending Saturday"
+    )
     assert dream._last_run() == date(2026, 10, 18)
     assert dream._last_weekly_run() == date(2026, 10, 18)
     assert not dream.weekly_catch_up_due(sunday_0900)
@@ -176,9 +260,11 @@ def test_dream_week_command_runs_weekly_review_and_conforms_to_layout(monkeypatc
         return "sent"
 
     monkeypatch.setattr(dream, "run_weekly", fake_run_weekly)
-    reply = asyncio.run(main.process_inbound_message(
-        InboundMessage(user_id=1, chat_id=1, thread_id=OWNER_THREAD_ID, user_text="/dream week")
-    ))
+    reply = asyncio.run(
+        main.process_inbound_message(
+            InboundMessage(user_id=1, chat_id=1, thread_id=OWNER_THREAD_ID, user_text="/dream week")
+        )
+    )
     assert len(seen) == 1
     assert "Weekly memory review" in reply
     assert "sent as a message" in reply

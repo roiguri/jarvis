@@ -17,9 +17,9 @@ import logging
 import os
 import sqlite3
 import threading
+from collections.abc import Iterator
 from contextlib import closing, contextmanager
-from datetime import datetime, timedelta, timezone
-from typing import Iterator
+from datetime import UTC, datetime, timedelta
 
 import config
 
@@ -190,9 +190,10 @@ def loads(value):
 # Retention
 # ---------------------------------------------------------------------------
 
+
 def trim(days: int = RETENTION_DAYS) -> dict[str, int]:
     """Delete rows older than ``days`` from every table; returns counts."""
-    cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    cutoff = (datetime.now(UTC) - timedelta(days=days)).isoformat()
     deleted = {}
     with write() as con:
         for table in ("turns", "llm_calls", "tool_calls", "bound_tools"):
@@ -206,6 +207,7 @@ def trim(days: int = RETENTION_DAYS) -> dict[str, int]:
 # ---------------------------------------------------------------------------
 # Backup
 # ---------------------------------------------------------------------------
+
 
 def backup(dest: str) -> None:
     """A consistent copy of the live store via SQLite's online backup API."""

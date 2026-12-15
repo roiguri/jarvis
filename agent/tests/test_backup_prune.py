@@ -1,18 +1,30 @@
 """backup_state.sh --prune: newest N plus the last few deploys' tarballs survive; the dry
 run deletes nothing. Runs the real script against a scratch root with its own git tags."""
+
 import os
 import subprocess
 
 import pytest
 
-SCRIPT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                      "deploy", "backup_state.sh")
+SCRIPT = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "deploy", "backup_state.sh"
+)
 
 
 def _git(cwd, *args):
-    subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True,
-                   env={**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
-                        "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"})
+    subprocess.run(
+        ["git", *args],
+        cwd=cwd,
+        check=True,
+        capture_output=True,
+        env={
+            **os.environ,
+            "GIT_AUTHOR_NAME": "t",
+            "GIT_AUTHOR_EMAIL": "t@t",
+            "GIT_COMMITTER_NAME": "t",
+            "GIT_COMMITTER_EMAIL": "t@t",
+        },
+    )
 
 
 @pytest.fixture
@@ -36,8 +48,12 @@ def _make(root, labels, tags):
 
 
 def _prune(root, *args):
-    r = subprocess.run(["bash", SCRIPT, "--prune", *args], capture_output=True, text=True,
-                       env={**os.environ, "JARVIS_ROOT": str(root)})
+    r = subprocess.run(
+        ["bash", SCRIPT, "--prune", *args],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "JARVIS_ROOT": str(root)},
+    )
     assert r.returncode == 0, r.stderr
     return {p.removeprefix("state-").rsplit("-", 2)[0] for p in os.listdir(root / "backups")}
 
@@ -75,14 +91,22 @@ def test_dry_run_deletes_nothing(root):
     labels = [f"agent-deploy-2026-10-{d:02d}-1" for d in range(1, 15)]
     _make(root, labels, labels)
     before = set(os.listdir(root / "backups"))
-    r = subprocess.run(["bash", SCRIPT, "--prune", "--dry-run", "2"], capture_output=True,
-                       text=True, env={**os.environ, "JARVIS_ROOT": str(root)})
+    r = subprocess.run(
+        ["bash", SCRIPT, "--prune", "--dry-run", "2"],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "JARVIS_ROOT": str(root)},
+    )
     assert r.returncode == 0, r.stderr
     assert set(os.listdir(root / "backups")) == before
     assert "would prune" in r.stderr and "nothing deleted" in r.stderr
 
 
 def test_bad_count_is_refused(root):
-    r = subprocess.run(["bash", SCRIPT, "--prune", "ten"], capture_output=True, text=True,
-                       env={**os.environ, "JARVIS_ROOT": str(root)})
+    r = subprocess.run(
+        ["bash", SCRIPT, "--prune", "ten"],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "JARVIS_ROOT": str(root)},
+    )
     assert r.returncode != 0 and "integer" in r.stderr

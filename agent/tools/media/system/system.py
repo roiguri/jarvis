@@ -5,8 +5,8 @@ import os
 import httpx
 from langchain_core.tools import tool
 
+from tools.media._shared import _NETWORK_ERRORS, _arr_get
 from tools.registry import tool_register
-from tools.media._shared import _arr_get, _NETWORK_ERRORS
 
 
 @tool_register(namespace="media/system")
@@ -34,8 +34,8 @@ def get_media_system_health() -> str:
             issues = [f"  [{h['type'].upper()}] {h['message']}" for h in health] if health else []
             disks = []
             for d in diskspace:
-                free_gb = round(d.get("freeSpace", 0) / 1024 ** 3, 1)
-                total_gb = round(d.get("totalSpace", 0) / 1024 ** 3, 1)
+                free_gb = round(d.get("freeSpace", 0) / 1024**3, 1)
+                total_gb = round(d.get("totalSpace", 0) / 1024**3, 1)
                 disks.append(f"  {d.get('path', '?')}: {free_gb}/{total_gb} GB free")
 
             block = [f"{name} v{version}:"]
@@ -80,7 +80,9 @@ def get_library_overview() -> str:
         try:
             all_movies = _arr_get(radarr_url, radarr_key, "/api/v3/movie")
             on_disk = sum(1 for m in all_movies if m.get("hasFile"))
-            monitored_missing = sum(1 for m in all_movies if m.get("monitored") and not m.get("hasFile"))
+            monitored_missing = sum(
+                1 for m in all_movies if m.get("monitored") and not m.get("hasFile")
+            )
             lines.append(
                 f"Radarr: {len(all_movies)} movies "
                 f"({on_disk} on disk, {monitored_missing} monitored/missing)"

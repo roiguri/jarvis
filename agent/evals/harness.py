@@ -17,7 +17,7 @@ import shutil
 import tempfile
 import types
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 EVALS_DIR = os.path.dirname(os.path.abspath(__file__))
 FIXTURES = os.path.join(EVALS_DIR, "fixtures", "memory")
@@ -30,8 +30,14 @@ _FORBIDDEN_ENV_FILES = {"/app/secrets/.env"}
 # Tools that only touch the scratch root run for real; every other tool is
 # replaced by a recorder.
 ALLOW = {
-    "read_memory", "write_memory", "list_memory", "manage_heartbeat_task",
-    "manage_trigger", "heartbeat_respond", "activate_skill", "search_history",
+    "read_memory",
+    "write_memory",
+    "list_memory",
+    "manage_heartbeat_task",
+    "manage_trigger",
+    "heartbeat_respond",
+    "activate_skill",
+    "search_history",
 }
 DEFAULT_STUB = "No data available."
 
@@ -58,10 +64,10 @@ def bootstrap() -> str:
 
 @dataclass
 class Result:
-    calls: list[dict] = field(default_factory=list)   # {"tool", "args"}
+    calls: list[dict] = field(default_factory=list)  # {"tool", "args"}
     ack: dict | None = None
-    reply: str = ""                                    # a chat case's reply, a daily_log case's log
-    sends: list[dict] = field(default_factory=list)   # {"event", "text"}
+    reply: str = ""  # a chat case's reply, a daily_log case's log
+    sends: list[dict] = field(default_factory=list)  # {"event", "text"}
     input_tokens: int = 0
     cache_read_tokens: int = 0
     output_tokens: int = 0
@@ -92,8 +98,9 @@ def _frozen_module(now: datetime):
         def now(cls, tz=None):
             return now if tz is None else now.astimezone(tz)
 
-    return types.SimpleNamespace(datetime=Frozen, date=real.date, timezone=real.timezone,
-                                 timedelta=real.timedelta)
+    return types.SimpleNamespace(
+        datetime=Frozen, date=real.date, timezone=real.timezone, timedelta=real.timedelta
+    )
 
 
 class _Outbox:
@@ -146,10 +153,11 @@ def _reset():
 def _seed(case: dict, now: datetime):
     import json
 
+    from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+
     import agent
     import config
     from episodes import store as episode_store
-    from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
     from tools.core.history import NOTIFICATION_LOG
 
     for rel, body in (case.get("files") or {}).items():
@@ -176,39 +184,83 @@ def _seed(case: dict, now: datetime):
     history = []
     with episode_store.write() as con, open(NOTIFICATION_LOG, "w", encoding="utf-8") as notes:
         for row in case.get("chat") or []:
-            ts = at(row["time"]).astimezone(timezone.utc).isoformat()
+            ts = at(row["time"]).astimezone(UTC).isoformat()
             episode_store.insert(
-                con, ts=ts, thread_id="owner", scope="user", source="chat",
-                role=role_map.get(row["role"], row["role"]), content=row["text"],
+                con,
+                ts=ts,
+                thread_id="owner",
+                scope="user",
+                source="chat",
+                role=role_map.get(row["role"], row["role"]),
+                content=row["text"],
             )
         for i, e in enumerate(case.get("earlier") or []):
-            ts = at(e["time"]).astimezone(timezone.utc).isoformat()
+            ts = at(e["time"]).astimezone(UTC).isoformat()
             source = e.get("kind", "tick")
             source = "wake" if source == "wake" else "heartbeat"
             turn_id = f"earlier{i}"
-            ack = {"acted_tasks": e.get("acted") or [], "notify": bool(e.get("notify")),
-                   "summary": e["summary"], "notification_text": e.get("message", "")}
-            episode_store.insert(con, ts=ts, turn_id=turn_id, thread_id="heartbeat", scope="heartbeat",
-                                 role="system", source=source,
-                                 meta={"task": e.get("task")} if e.get("task") else None,
-                                 content=e.get("instruction", "Run the scheduled heartbeat check now."))
-            episode_store.insert(con, ts=ts, turn_id=turn_id, thread_id="heartbeat", scope="heartbeat",
-                                 role="tool_call", source=source, tool_name="heartbeat_respond",
-                                 content=json.dumps(ack))
+            ack = {
+                "acted_tasks": e.get("acted") or [],
+                "notify": bool(e.get("notify")),
+                "summary": e["summary"],
+                "notification_text": e.get("message", ""),
+            }
+            episode_store.insert(
+                con,
+                ts=ts,
+                turn_id=turn_id,
+                thread_id="heartbeat",
+                scope="heartbeat",
+                role="system",
+                source=source,
+                meta={"task": e.get("task")} if e.get("task") else None,
+                content=e.get("instruction", "Run the scheduled heartbeat check now."),
+            )
+            episode_store.insert(
+                con,
+                ts=ts,
+                turn_id=turn_id,
+                thread_id="heartbeat",
+                scope="heartbeat",
+                role="tool_call",
+                source=source,
+                tool_name="heartbeat_respond",
+                content=json.dumps(ack),
+            )
             if e.get("notify"):
-                notes.write(json.dumps({"ts": ts, "event": "heartbeat",
-                                        "message": e.get("message", e["summary"])}) + "\n")
+                notes.write(
+                    json.dumps(
+                        {"ts": ts, "event": "heartbeat", "message": e.get("message", e["summary"])}
+                    )
+                    + "\n"
+                )
             stamp = agent._turn_stamp(at(e["time"]))
             history += [
-                HumanMessage(content=f"{stamp} {e.get('instruction', 'Run the scheduled heartbeat check now.')}"),
-                AIMessage(content="", tool_calls=[{"name": "heartbeat_respond", "args": ack,
-                                                    "id": f"call_e{i}", "type": "tool_call"}]),
-                ToolMessage(content="Acknowledged.", name="heartbeat_respond", tool_call_id=f"call_e{i}"),
+                HumanMessage(
+                    content=f"{stamp} {e.get('instruction', 'Run the scheduled heartbeat check now.')}"
+                ),
+                AIMessage(
+                    content="",
+                    tool_calls=[
+                        {
+                            "name": "heartbeat_respond",
+                            "args": ack,
+                            "id": f"call_e{i}",
+                            "type": "tool_call",
+                        }
+                    ],
+                ),
+                ToolMessage(
+                    content="Acknowledged.", name="heartbeat_respond", tool_call_id=f"call_e{i}"
+                ),
                 AIMessage(content=e["summary"]),
             ]
     if history:
-        agent.agent_executor.update_state({"configurable": {"thread_id": "heartbeat"}},
-                                          {"messages": history, "scope": "heartbeat"}, as_node="llm")
+        agent.agent_executor.update_state(
+            {"configurable": {"thread_id": "heartbeat"}},
+            {"messages": history, "scope": "heartbeat"},
+            as_node="llm",
+        )
 
 
 FILLER_TOPICS = [
@@ -227,11 +279,12 @@ def _seed_chat(case: dict, now: datetime) -> None:
     turns fall out of the window."""
     import json
 
+    from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+
     import agent
     import pending_mirrors
     from episodes import store as episode_store
     from gateway.base import OWNER_THREAD_ID
-    from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
     def at(hhmm: str) -> datetime:
         hh, mm = map(int, hhmm.split(":"))
@@ -245,62 +298,118 @@ def _seed_chat(case: dict, now: datetime) -> None:
         for k in range(n_filler):
             question, filename = FILLER_TOPICS[k % len(FILLER_TOPICS)]
             when = (start + step * (k + 1)).strftime("%H:%M")
-            turns.append({"time": when, "owner": question,
-                          "tools": [{"name": "read_memory", "args": {"filename": filename}, "result": None}],
-                          "jarvis": f"Here's what {filename} holds right now."})
+            turns.append(
+                {
+                    "time": when,
+                    "owner": question,
+                    "tools": [
+                        {"name": "read_memory", "args": {"filename": filename}, "result": None}
+                    ],
+                    "jarvis": f"Here's what {filename} holds right now.",
+                }
+            )
 
     messages, pending_sent = [], []
     with episode_store.write() as con:
         for i, turn in enumerate(turns):
-            ts = (at(turn["time"]) - timedelta(days=turn.get("days_ago", 0))).astimezone(timezone.utc).isoformat()
+            ts = (
+                (at(turn["time"]) - timedelta(days=turn.get("days_ago", 0)))
+                .astimezone(UTC)
+                .isoformat()
+            )
             if "sent" in turn:
                 meta = {"event": turn.get("event", "heartbeat")}
                 if turn.get("job"):
                     meta["job"] = turn["job"]
-                episode_store.insert(con, ts=ts, role="jarvis_sent", source="outbox",
-                                     meta=meta, content=turn["sent"])
-                pending_sent.append(f"{pending_mirrors.PREFIX.get(turn.get('event', 'heartbeat'))} {turn['sent']}")
+                episode_store.insert(
+                    con, ts=ts, role="jarvis_sent", source="outbox", meta=meta, content=turn["sent"]
+                )
+                pending_sent.append(
+                    f"{pending_mirrors.PREFIX.get(turn.get('event', 'heartbeat'))} {turn['sent']}"
+                )
                 continue
             turn_id = f"chat{i}"
-            common = dict(ts=ts, turn_id=turn_id, thread_id=OWNER_THREAD_ID, scope="user",
-                          channel="telegram", source="chat")
+            common = dict(
+                ts=ts,
+                turn_id=turn_id,
+                thread_id=OWNER_THREAD_ID,
+                scope="user",
+                channel="telegram",
+                source="chat",
+            )
             if pending_sent:
-                messages.append(HumanMessage(content=pending_mirrors.HEADER + "\n" + "\n".join(pending_sent)))
+                messages.append(
+                    HumanMessage(content=pending_mirrors.HEADER + "\n" + "\n".join(pending_sent))
+                )
                 pending_sent = []
-            messages.append(HumanMessage(content=f"{agent._turn_stamp(at(turn['time']))} {turn['owner']}"))
+            messages.append(
+                HumanMessage(content=f"{agent._turn_stamp(at(turn['time']))} {turn['owner']}")
+            )
             episode_store.insert(con, role="owner", content=turn["owner"], **common)
             for j, call in enumerate(turn.get("tools") or []):
                 result = call["result"]
                 if result is None:  # a filler lookup reads the real fixture file
                     path = os.path.join(FIXTURES, call["args"]["filename"])
-                    result = open(path, encoding="utf-8").read() if os.path.exists(path) else "(empty)"
+                    result = (
+                        open(path, encoding="utf-8").read() if os.path.exists(path) else "(empty)"
+                    )
                 call_id = f"call_{i}_{j}"
-                messages.append(AIMessage(content="", tool_calls=[{"name": call["name"], "args": call["args"],
-                                                                   "id": call_id, "type": "tool_call"}]))
-                messages.append(ToolMessage(content=result, name=call["name"], tool_call_id=call_id))
+                messages.append(
+                    AIMessage(
+                        content="",
+                        tool_calls=[
+                            {
+                                "name": call["name"],
+                                "args": call["args"],
+                                "id": call_id,
+                                "type": "tool_call",
+                            }
+                        ],
+                    )
+                )
+                messages.append(
+                    ToolMessage(content=result, name=call["name"], tool_call_id=call_id)
+                )
                 result_meta = {"call_id": call_id}
                 if call.get("error"):
                     result_meta["status"] = "error"
-                episode_store.insert(con, role="tool_call", tool_name=call["name"],
-                                     meta={"call_id": call_id},
-                                     content=json.dumps(call["args"]), **common)
-                episode_store.insert(con, role="tool_result", tool_name=call["name"],
-                                     meta=result_meta, content=result, **common)
+                episode_store.insert(
+                    con,
+                    role="tool_call",
+                    tool_name=call["name"],
+                    meta={"call_id": call_id},
+                    content=json.dumps(call["args"]),
+                    **common,
+                )
+                episode_store.insert(
+                    con,
+                    role="tool_result",
+                    tool_name=call["name"],
+                    meta=result_meta,
+                    content=result,
+                    **common,
+                )
             messages.append(AIMessage(content=turn["jarvis"]))
             episode_store.insert(con, role="jarvis", content=turn["jarvis"], **common)
     if messages:
         # One write carrying user input: the reducer trims it to the window,
         # as a day of real turns would have.
-        agent.agent_executor.update_state({"configurable": {"thread_id": OWNER_THREAD_ID}},
-                                          {"messages": messages, "scope": "user",
-                                           "last_user_turn_at": at(turns[-1]["time"]).astimezone(timezone.utc).isoformat()},
-                                          as_node="llm")
+        agent.agent_executor.update_state(
+            {"configurable": {"thread_id": OWNER_THREAD_ID}},
+            {
+                "messages": messages,
+                "scope": "user",
+                "last_user_turn_at": at(turns[-1]["time"]).astimezone(UTC).isoformat(),
+            },
+            as_node="llm",
+        )
 
 
 def _stub_tools(case: dict, patches: _Patches):
     from dataclasses import replace
 
     from langchain_core.tools import StructuredTool
+
     from tools import registry
 
     stubs = case.get("stubs") or {}
@@ -310,9 +419,12 @@ def _stub_tools(case: dict, patches: _Patches):
             swapped[name] = entry
             continue
         answer = stubs.get(name, DEFAULT_STUB)
-        fake = StructuredTool(name=entry.tool.name, description=entry.tool.description,
-                              args_schema=entry.tool.args_schema,
-                              func=lambda _answer=answer, **_: _answer)
+        fake = StructuredTool(
+            name=entry.tool.name,
+            description=entry.tool.description,
+            args_schema=entry.tool.args_schema,
+            func=lambda _answer=answer, **_: _answer,
+        )
         swapped[name] = replace(entry, tool=fake)
     patches.set(registry, "_REGISTRY", swapped)
 
@@ -333,17 +445,20 @@ def run_case(case: dict) -> Result:
     _seed(case, now)
     if case.get("kind") in ("chat", "suggestions", "daily_log"):
         _seed_chat(case, now)
-    seeded_max = (episode_store.rows("SELECT MAX(id) AS m FROM episodes") or [{"m": 0}])[0]["m"] or 0
+    seeded_max = (episode_store.rows("SELECT MAX(id) AS m FROM episodes") or [{"m": 0}])[0][
+        "m"
+    ] or 0
 
     patches = _Patches()
     outbox = _Outbox()
     result = Result()
     try:
         _stub_tools(case, patches)
-        frozen = _frozen_module(now.astimezone(timezone.utc))
+        frozen = _frozen_module(now.astimezone(UTC))
         patches.set(agent, "_dt", frozen)
         patches.set(heartbeat, "datetime", frozen)
         from triggers import scheduler as trigger_scheduler
+
         patches.set(trigger_scheduler, "arm", lambda _t: None)
         patches.set(trigger_scheduler, "disarm", lambda _id: None)
         patches.set(factory, "default_outbox", lambda: outbox)
@@ -386,8 +501,13 @@ def run_case(case: dict) -> Result:
             from triggers.model import ORIGIN_JARVIS, At, Trigger, Turn
 
             w = case["wake"]
-            trigger = Trigger("evalwake", At(now.astimezone(timezone.utc)),
-                              Turn(w["instruction"], w.get("task")), ORIGIN_JARVIS, "heartbeat")
+            trigger = Trigger(
+                "evalwake",
+                At(now.astimezone(UTC)),
+                Turn(w["instruction"], w.get("task")),
+                ORIGIN_JARVIS,
+                "heartbeat",
+            )
             trigger_store.add(trigger)
             asyncio.run(heartbeat.run_wake(trigger))
         else:
@@ -399,8 +519,9 @@ def run_case(case: dict) -> Result:
     finally:
         patches.restore()
 
-    rows = episode_store.rows("SELECT * FROM episodes WHERE id > ? AND role = 'tool_call' ORDER BY id",
-                              (seeded_max,))
+    rows = episode_store.rows(
+        "SELECT * FROM episodes WHERE id > ? AND role = 'tool_call' ORDER BY id", (seeded_max,)
+    )
     for r in rows:
         try:
             args = json.loads(r["content"])

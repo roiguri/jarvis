@@ -18,7 +18,7 @@ from files import index, model_input, store
 from gateway.base import InboundMessage, ReplyContext
 from tests.fakes import FakeLLM, frozen_datetime_module
 
-NOW = real_dt.datetime(2026, 10, 18, 11, 10, tzinfo=real_dt.timezone.utc)  # 14:10 Israel time (IDT)
+NOW = real_dt.datetime(2026, 10, 18, 11, 10, tzinfo=real_dt.UTC)  # 14:10 Israel time (IDT)
 PNG = (
     b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02"
     b"\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc\xf8\x0f\x00\x00\x01\x01\x00\x05"
@@ -82,7 +82,10 @@ def test_reply_formats_speakers_sources_and_owner_tz():
     # Away timezone adds owner local time matching _turn_stamp
     timeutils.set_owner_tz("America/New_York")
     away_rendered = reply_context.format_reply_context(user_ctx)
-    assert 'sent="2026-10-18 14:02 Israel time | owner local: 2026-10-18 07:02 America/New_York"' in away_rendered
+    assert (
+        'sent="2026-10-18 14:02 Israel time | owner local: 2026-10-18 07:02 America/New_York"'
+        in away_rendered
+    )
 
 
 def test_reply_truncates_huge_text_and_neutralizes_closing_tag():
@@ -120,7 +123,10 @@ def test_reply_gallery_markers_never_inline_bytes_and_stay_separate_from_new_fil
     )
     assert isinstance(msg_no_new.content, str)
     assert "<quoted_message " in msg_no_new.content
-    assert f"Trip pics\n[form (logged): Push day]\n{quoted_1.marker()}\n{quoted_2.marker()}\n</quoted_message>" in msg_no_new.content
+    assert (
+        f"Trip pics\n[form (logged): Push day]\n{quoted_1.marker()}\n{quoted_2.marker()}\n</quoted_message>"
+        in msg_no_new.content
+    )
     assert msg_no_new.content.endswith("\n\nWhat's in the second one?")
 
     # 2. Reply to quoted photo WHILE attaching a new photo -> only new_photo is inlined as media
@@ -142,9 +148,7 @@ def test_reply_gallery_markers_never_inline_bytes_and_stay_separate_from_new_fil
     assert "</quoted_message>\n\nCompare with this new one" in text_block
     media_blocks = [b for b in msg_with_new.content if model_input.is_media_block(b)]
     assert len(media_blocks) == 1, "only the newly attached photo is inlined"
-    trailing_text = "".join(
-        b["text"] for b in msg_with_new.content[1:] if b.get("type") == "text"
-    )
+    trailing_text = "".join(b["text"] for b in msg_with_new.content[1:] if b.get("type") == "text")
     assert new_photo.marker() in trailing_text
     assert quoted_1.marker() not in trailing_text
 
@@ -159,7 +163,9 @@ def test_process_inbound_message_forwards_reply_to(monkeypatch):
         return "ok"
 
     monkeypatch.setattr(main, "run_owner_turn", fake_run_owner_turn)
-    ctx = ReplyContext(role="assistant", text="Earlier", file_markers=["[file:k7m2q9xd · image · 1 KB]"])
+    ctx = ReplyContext(
+        role="assistant", text="Earlier", file_markers=["[file:k7m2q9xd · image · 1 KB]"]
+    )
     inbound = InboundMessage(
         user_id=0,
         chat_id=0,

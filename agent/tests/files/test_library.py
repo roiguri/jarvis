@@ -1,6 +1,7 @@
 """The files skill and what it rests on: search (with Hebrew inside longer words),
 sending a stored file back, deleting with its copies, the collections file field,
 and the places that count as using a file."""
+
 import asyncio
 import concurrent.futures
 import os
@@ -34,9 +35,13 @@ def described(rec, kind, text):
 
 # --- search ------------------------------------------------------------------------
 
+
 def test_a_hebrew_word_is_found_inside_a_longer_one():
-    lease = described(store.add(PDF, source="telegram", filename="lease.pdf"), "text",
-                      "Summary: a rental contract.\nText: והחוזה נחתם ביום ראשון")
+    lease = described(
+        store.add(PDF, source="telegram", filename="lease.pdf"),
+        "text",
+        "Summary: a rental contract.\nText: והחוזה נחתם ביום ראשון",
+    )
     described(store.add(JPEG, source="t"), "description", "A monstera in a pot.")
     found = find_files.invoke({"query": "חוזה"})
     assert found.startswith(lease.marker()) and "monstera" not in found
@@ -56,10 +61,14 @@ def test_short_words_fall_back_to_a_substring_match():
 
 
 def test_filters_and_the_listing_without_words():
-    old = described(store.add(JPEG + b"1", source="telegram", created="2026-01-05T10:00:00+00:00"),
-                    "description", "an old photo")
-    new = store.add(b"OggS" + b"\x00" * 60, source="jarvis-app", filename="voice.ogg",
-                    mime_hint="audio/ogg")
+    old = described(
+        store.add(JPEG + b"1", source="telegram", created="2026-01-05T10:00:00+00:00"),
+        "description",
+        "an old photo",
+    )
+    new = store.add(
+        b"OggS" + b"\x00" * 60, source="jarvis-app", filename="voice.ogg", mime_hint="audio/ogg"
+    )
     described(new, "transcript", "Summary: a greeting.\nTranscript: שלום")
     assert search.find("", kind="audio").startswith(new.marker())
     assert "Its transcript: Summary: a greeting." in search.find("", kind="audio")
@@ -90,19 +99,26 @@ def test_an_index_built_before_trigram_is_rebuilt(tmp_path, monkeypatch):
     path = str(tmp_path / "files.sqlite")
     con = sqlite3.connect(path)
     con.executescript(index._SCHEMA.replace(", tokenize='trigram'", ""))
-    con.execute("INSERT INTO files (id, hash, kind, mime_type, size, source, created)"
-                " VALUES ('file:aaaaaaaa', 'h', 'image', 'image/jpeg', 1, 't', '2026-01-01')")
-    con.execute("INSERT INTO chunks (file_id, origin, position, text)"
-                " VALUES ('file:aaaaaaaa', 'description', 0, 'והחוזה')")
+    con.execute(
+        "INSERT INTO files (id, hash, kind, mime_type, size, source, created)"
+        " VALUES ('file:aaaaaaaa', 'h', 'image', 'image/jpeg', 1, 't', '2026-01-01')"
+    )
+    con.execute(
+        "INSERT INTO chunks (file_id, origin, position, text)"
+        " VALUES ('file:aaaaaaaa', 'description', 0, 'והחוזה')"
+    )
     con.commit()
     con.close()
     monkeypatch.setattr(index, "INDEX_PATH", path)
     rows = index.rows("SELECT rowid FROM chunks_fts WHERE chunks_fts MATCH 'חוזה'")
     assert len(rows) == 1
-    assert "trigram" in index.rows("SELECT sql FROM sqlite_master WHERE name = 'chunks_fts'")[0]["sql"]
+    assert (
+        "trigram" in index.rows("SELECT sql FROM sqlite_master WHERE name = 'chunks_fts'")[0]["sql"]
+    )
 
 
 # --- send_file ---------------------------------------------------------------------
+
 
 class MediaChannel:
     name = "test"
@@ -110,8 +126,9 @@ class MediaChannel:
     def __init__(self, fail=None):
         self.sent, self.fail = [], fail
 
-    async def send_to_owner_media(self, kind, payload, caption=None, *, event=None,
-                                  filename=None, mime_type=None):
+    async def send_to_owner_media(
+        self, kind, payload, caption=None, *, event=None, filename=None, mime_type=None
+    ):
         if self.fail:
             raise self.fail
         self.sent.append((kind, caption, filename, mime_type, event))
@@ -125,19 +142,24 @@ def channel(monkeypatch):
 
     async def never(attachment, caption):
         raise AssertionError("a stored file must not be saved again")
+
     monkeypatch.setattr(factory, "origin_outbox", lambda: Outbox(chan, None, never))
 
     def run_now(coro):
         future = concurrent.futures.Future()
         future.set_result(asyncio.run(coro))
         return future
+
     monkeypatch.setattr(outbox_mod, "submit", run_now)
     return chan
 
 
 def test_send_file_sends_the_stored_file_under_its_own_id(channel):
     rec = store.add(PDF, source="telegram", filename="lease.pdf")
-    assert send_file.invoke({"file_id": rec.id, "caption": "here"}) == f"Sent {rec.marker()} to the owner."
+    assert (
+        send_file.invoke({"file_id": rec.id, "caption": "here"})
+        == f"Sent {rec.marker()} to the owner."
+    )
     assert channel.sent == [("document", "here", "lease.pdf", "application/pdf", None)]
     assert index.rows("SELECT COUNT(*) AS n FROM files")[0]["n"] == 1
 
@@ -155,11 +177,14 @@ def test_send_file_refuses_what_it_cannot_send(channel):
     assert send_file.invoke({"file_id": "file:zzzzzzzz"}) == "No file with id 'file:zzzzzzzz'."
     channel.fail = NotImplementedError("cannot send media kind='video'")
     live = store.add(JPEG + b"1", source="t")
-    assert "could not be sent — cannot send media kind='video'" in send_file.invoke({"file_id": live.id})
+    assert "could not be sent — cannot send media kind='video'" in send_file.invoke(
+        {"file_id": live.id}
+    )
     assert channel.sent == []
 
 
 # --- delete_file -------------------------------------------------------------------
+
 
 @pytest.fixture
 def confirm(monkeypatch):
@@ -182,12 +207,19 @@ def test_delete_asks_first_and_takes_every_copy(confirm, no_holders):
     asked = delete_file.invoke({"file_ids": [first.id]})
     assert asked.startswith("Confirmation request sent.")
     description, _ = confirm.pending[0]
-    assert first.id in description and f"{copy.id}" in description and "(a copy of the same file)" in description
+    assert (
+        first.id in description
+        and f"{copy.id}" in description
+        and "(a copy of the same file)" in description
+    )
     assert other.id not in description
     assert store.get(first.id).state == "available", "nothing happens before the owner confirms"
     assert confirm.tap() == "Deleted 2 file(s)."
-    assert (store.get(first.id).state, store.get(copy.id).state, store.get(other.id).state) == \
-        ("deleted", "deleted", "available")
+    assert (store.get(first.id).state, store.get(copy.id).state, store.get(other.id).state) == (
+        "deleted",
+        "deleted",
+        "available",
+    )
 
 
 def test_delete_shows_where_a_file_is_used(confirm, no_holders):
@@ -202,6 +234,7 @@ def test_delete_refuses_when_where_used_cannot_be_checked(confirm, no_holders):
 
     def broken():
         raise OSError("disk")
+
     references.holder("collections", strength="strong")(broken)
     assert delete_file.invoke({"file_ids": [rec.id]}).startswith("Nothing deleted: couldn't check")
     assert confirm.pending == [] and store.get(rec.id).state == "available"
@@ -214,6 +247,7 @@ def test_delete_with_an_unknown_id_changes_nothing(confirm, no_holders):
 
 
 # --- collections and memory as holders ---------------------------------------------
+
 
 def test_a_collection_file_field(tmp_path, monkeypatch):
     from tools.collections import _db, _fields
@@ -236,13 +270,20 @@ def test_a_collection_file_field(tmp_path, monkeypatch):
     assert coll_refs.collection_files() == []
     _db._init_db()
     conn = _db._get_db()
-    conn.execute("INSERT INTO collections (name, schema, created_at) VALUES (?, ?, ?)",
-                 ("Plants", '{"fields": [{"name": "photo", "type": "file"}], "status": null,'
-                  ' "sections": false}', "2026-01-01"))
+    conn.execute(
+        "INSERT INTO collections (name, schema, created_at) VALUES (?, ?, ?)",
+        (
+            "Plants",
+            '{"fields": [{"name": "photo", "type": "file"}], "status": null, "sections": false}',
+            "2026-01-01",
+        ),
+    )
     cid = conn.execute("SELECT collection_id FROM collections").fetchone()[0]
-    conn.execute("INSERT INTO items (collection_id, title, extra, position, created_at, updated_at)"
-                 " VALUES (?, 'monstera', ?, 0, '2026-01-01', '2026-01-01')",
-                 (cid, f'{{"photo": "{rec.id}"}}'))
+    conn.execute(
+        "INSERT INTO items (collection_id, title, extra, position, created_at, updated_at)"
+        " VALUES (?, 'monstera', ?, 0, '2026-01-01', '2026-01-01')",
+        (cid, f'{{"photo": "{rec.id}"}}'),
+    )
     conn.commit()
     conn.close()
     assert coll_refs.collection_files() == [rec.id]
@@ -268,13 +309,18 @@ def test_memory_files_hold_the_ids_written_into_them_but_daily_logs_do_not():
 
 
 def test_a_result_says_where_the_file_came_from():
-    rec = store.add(JPEG, source="web", caption="ramen recipe",
-                    origin={"url": "https://example.com/r", "poster": "@cook", "posted": "2026-10-23"})
+    rec = store.add(
+        JPEG,
+        source="web",
+        caption="ramen recipe",
+        origin={"url": "https://example.com/r", "poster": "@cook", "posted": "2026-10-23"},
+    )
     found = search.find("ramen")
-    assert found.startswith(f"{rec.marker()} — ") and \
-        "web, from https://example.com/r, posted by @cook, on 2026-10-23" in found
+    assert (
+        found.startswith(f"{rec.marker()} — ")
+        and "web, from https://example.com/r, posted by @cook, on 2026-10-23" in found
+    )
     assert "@cook" in search.find("cook"), "the poster is searchable"
-
 
 
 def test_delete_refuses_more_than_its_limit_and_takes_expired_copies(confirm, no_holders):

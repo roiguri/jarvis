@@ -2,7 +2,7 @@
 windows (Israel time), and whether a task is due at a given moment."""
 
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from hypothesis import HealthCheck, given, settings
@@ -12,7 +12,7 @@ import heartbeat_state as hs
 from timeutils import ISRAEL_TZ
 from triggers import store
 
-UTC = timezone.utc
+UTC = UTC
 
 
 def il(y, m, d, h, mi=0):
@@ -27,6 +27,7 @@ def window(spec):
 
 
 # --- due: windows ---------------------------------------------------------------
+
 
 def test_range_window():
     w = window("06:00-22:00")
@@ -84,12 +85,15 @@ def test_weekday_window_wrapping_into_next_day():
     assert not w.is_open(il(2026, 3, 15, 0, 30)), "Sunday 00:30 belongs to Saturday, not listed"
 
 
-@pytest.mark.parametrize("spec", ["25:00-26:00", "noon", "8-10", "Funday 10:00-11:00", "10:00", "10:00±h", ""])
+@pytest.mark.parametrize(
+    "spec", ["25:00-26:00", "noon", "8-10", "Funday 10:00-11:00", "10:00", "10:00±h", ""]
+)
 def test_unparseable_windows(spec):
     assert hs.parse_window(spec) is None
 
 
 # --- task headers ---------------------------------------------------------------
+
 
 def parse(header):
     tasks = hs.parse_tasks_text(header)
@@ -97,15 +101,18 @@ def parse(header):
     return tasks[0]
 
 
-@pytest.mark.parametrize("cadence, want", [
-    ("every 1h", timedelta(hours=1)),
-    ("every 24h", timedelta(hours=24)),
-    ("every 7d", timedelta(days=7)),
-    ("every 2 hours", timedelta(hours=2)),
-    ("every 1 hour", timedelta(hours=1)),
-    ("every 3 days", timedelta(days=3)),
-    ("Every 6H", timedelta(hours=6)),
-])
+@pytest.mark.parametrize(
+    "cadence, want",
+    [
+        ("every 1h", timedelta(hours=1)),
+        ("every 24h", timedelta(hours=24)),
+        ("every 7d", timedelta(days=7)),
+        ("every 2 hours", timedelta(hours=2)),
+        ("every 1 hour", timedelta(hours=1)),
+        ("every 3 days", timedelta(days=3)),
+        ("Every 6H", timedelta(hours=6)),
+    ],
+)
 def test_cadence_units(cadence, want):
     assert parse(f"- **t** | {cadence} | notes: `heartbeat/t.md`").cadence == want
 
@@ -133,7 +140,10 @@ def test_paused_only_as_its_own_field():
 
 
 def test_gate_only_as_its_own_field():
-    assert parse("- **t** | every 1h | gate: arbox-sync | notes: `heartbeat/t.md`").gate == "arbox-sync"
+    assert (
+        parse("- **t** | every 1h | gate: arbox-sync | notes: `heartbeat/t.md`").gate
+        == "arbox-sync"
+    )
     assert parse("- **t** | every 1h | notes: `heartbeat/gate: x.md`").gate is None
 
 
@@ -143,8 +153,12 @@ def test_non_headers_ignored_and_duplicates_keep_the_first():
         "- **a** | every 1h | notes: `heartbeat/a.md`\n  body\n"
         "- plain bullet\n"
         "- **a** | every 7d | notes: `heartbeat/a2.md`\n"
-        "- **b** | every 2h | notes: `heartbeat/b.md`\n")
-    assert [(t.name, t.cadence) for t in tasks] == [("a", timedelta(hours=1)), ("b", timedelta(hours=2))]
+        "- **b** | every 2h | notes: `heartbeat/b.md`\n"
+    )
+    assert [(t.name, t.cadence) for t in tasks] == [
+        ("a", timedelta(hours=1)),
+        ("b", timedelta(hours=2)),
+    ]
 
 
 # --- any_due --------------------------------------------------------------------
@@ -249,8 +263,9 @@ def test_missing_file_means_run_everything(tmp_path, stamps):
 # Properties over arbitrary stamp/now pairs, for the cadences in use.
 
 CADENCES = [timedelta(hours=1), timedelta(hours=3), timedelta(hours=24), timedelta(days=7)]
-moments = st.datetimes(min_value=datetime(2025, 1, 1), max_value=datetime(2028, 1, 1),
-                       timezones=st.just(UTC))
+moments = st.datetimes(
+    min_value=datetime(2025, 1, 1), max_value=datetime(2028, 1, 1), timezones=st.just(UTC)
+)
 
 
 def single_task(tmp_path, cadence):
@@ -261,8 +276,11 @@ def single_task(tmp_path, cadence):
 
 
 @settings(suppress_health_check=[HealthCheck.function_scoped_fixture], max_examples=300)
-@given(prev=moments, gap=st.timedeltas(min_value=timedelta(0), max_value=timedelta(days=9)),
-       cadence=st.sampled_from(CADENCES))
+@given(
+    prev=moments,
+    gap=st.timedeltas(min_value=timedelta(0), max_value=timedelta(days=9)),
+    cadence=st.sampled_from(CADENCES),
+)
 def test_due_exactly_when_the_cadence_allows(tmp_path, stamps, prev, gap, cadence):
     stamps["t"] = prev.isoformat()
     due = due_at(prev + gap, single_task(tmp_path, cadence)) == ["t"]
@@ -279,18 +297,22 @@ def test_due_exactly_when_the_cadence_allows(tmp_path, stamps, prev, gap, cadenc
 @given(now=moments)
 def test_closed_window_never_due(tmp_path, stamps, now):
     path = tmp_path / "HEARTBEAT.md"
-    path.write_text("- **t** | every 1h | due: 06:00-08:00 | notes: `heartbeat/t.md`\n", encoding="utf-8")
+    path.write_text(
+        "- **t** | every 1h | due: 06:00-08:00 | notes: `heartbeat/t.md`\n", encoding="utf-8"
+    )
     open_now = hs.parse_window("06:00-08:00").is_open(now)
     assert (due_at(now, str(path)) == ["t"]) == open_now
 
 
 # --- stamping through the real store --------------------------------------------
 
+
 @pytest.fixture
 def clean_store():
     def clear():
         if os.path.exists(store.STORE_PATH):
             os.remove(store.STORE_PATH)
+
     clear()
     yield
     clear()
@@ -311,10 +333,13 @@ def test_stamp_nothing_valid_writes_nothing(hb_file, clean_store):
 
 # --- filtering the prompt's copy ------------------------------------------------
 
+
 def test_filter_with_unknown_due_list_keeps_all_but_gated():
-    text = ("# Heartbeat Tasks\n\n"
-            "- **a** | every 1h | notes: `heartbeat/a.md`\n  A body.\n\n"
-            "- **g** | every 1h | gate: x | notes: `heartbeat/g.md`\n  G body.\n")
+    text = (
+        "# Heartbeat Tasks\n\n"
+        "- **a** | every 1h | notes: `heartbeat/a.md`\n  A body.\n\n"
+        "- **g** | every 1h | gate: x | notes: `heartbeat/g.md`\n  G body.\n"
+    )
     out = hs.filter_heartbeat_md(text, None)
     assert "A body." in out and "G body." not in out
     assert "not due" not in out, "no notes when the due list is unknown"

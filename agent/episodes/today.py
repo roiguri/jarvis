@@ -17,10 +17,10 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import UTC, date, datetime, time, timedelta
 
-from timeutils import ISRAEL_TZ
 from episodes import store
+from timeutils import ISRAEL_TZ
 
 MAX_LINES = 20
 DAY_CONVERSATION_LINES = 60
@@ -32,7 +32,7 @@ logger = logging.getLogger(__name__)
 def background_today(now: datetime | None = None) -> str:
     """The prompt section, or "" when nothing happened (or the store can't be read)."""
     try:
-        return _build(now or datetime.now(timezone.utc))
+        return _build(now or datetime.now(UTC))
     except Exception:
         logger.exception("today view failed; prompt goes without it")
         return ""
@@ -40,16 +40,18 @@ def background_today(now: datetime | None = None) -> str:
 
 def _build(now: datetime) -> str:
     local = now.astimezone(ISRAEL_TZ)
-    day_start = local.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+    day_start = local.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(UTC)
     lines = _background_lines(day_start, None)
     if not lines:
         return ""
-    return "--- Today in the background (heartbeat) ---\n" + "\n".join(f"- {line}" for line in lines[-MAX_LINES:])
+    return "--- Today in the background (heartbeat) ---\n" + "\n".join(
+        f"- {line}" for line in lines[-MAX_LINES:]
+    )
 
 
 def _bounds(day: date) -> tuple[datetime, datetime]:
     start = datetime.combine(day, time(), ISRAEL_TZ)
-    return start.astimezone(timezone.utc), (start + timedelta(days=1)).astimezone(timezone.utc)
+    return start.astimezone(UTC), (start + timedelta(days=1)).astimezone(UTC)
 
 
 def _window(start: datetime, end: datetime | None) -> tuple[str, tuple]:
@@ -67,14 +69,16 @@ def _background_lines(start: datetime, end: datetime | None) -> list[str]:
         "LEFT JOIN episodes i ON i.turn_id = a.turn_id AND i.role = 'system' "
         "AND (i.meta IS NULL OR i.meta NOT LIKE '%\"failed\"%') "
         "WHERE a.scope = 'heartbeat' AND a.role = 'tool_call' AND a.tool_name = 'heartbeat_respond' "
-        + where.format(t="a") + " ORDER BY a.ts, a.id",
+        + where.format(t="a")
+        + " ORDER BY a.ts, a.id",
         params,
     )
     failures = store.rows(
         "SELECT f.ts, f.content, f.source, i.meta FROM episodes f "
         "LEFT JOIN episodes i ON i.turn_id = f.turn_id AND i.role = 'system' AND i.id < f.id "
         "WHERE f.scope = 'heartbeat' AND f.role = 'system' AND f.meta LIKE '%\"failed\"%' "
-        + where.format(t="f") + " ORDER BY f.ts, f.id",
+        + where.format(t="f")
+        + " ORDER BY f.ts, f.id",
         params,
     )
     lines = []
@@ -119,7 +123,7 @@ def _conversation_lines(start: datetime, end: datetime) -> list[str]:
         who = {"owner": "Roi", "jarvis": "Jarvis"}.get(r["role"], "sent")
         text = " ".join(r["content"].split())
         if len(text) > DAY_TEXT_CAP:
-            text = text[:DAY_TEXT_CAP - 1] + "…"
+            text = text[: DAY_TEXT_CAP - 1] + "…"
         lines.append(f"{_hm(r['ts'])} {who}: {text}")
     return lines
 

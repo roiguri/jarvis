@@ -63,12 +63,8 @@ async def _clear(inbound: InboundMessage, args: list[str]) -> str:
 
     def _wipe() -> None:
         with agent.conn:
-            agent.conn.execute(
-                "DELETE FROM checkpoints WHERE thread_id = ?", (inbound.thread_id,)
-            )
-            agent.conn.execute(
-                "DELETE FROM writes WHERE thread_id = ?", (inbound.thread_id,)
-            )
+            agent.conn.execute("DELETE FROM checkpoints WHERE thread_id = ?", (inbound.thread_id,))
+            agent.conn.execute("DELETE FROM writes WHERE thread_id = ?", (inbound.thread_id,))
 
     await asyncio.to_thread(_wipe)
     return "Conversation reset. Starting fresh."
@@ -80,7 +76,11 @@ async def _context(inbound: InboundMessage, args: list[str]) -> str:
 
     record = await asyncio.to_thread(compaction.current_record, inbound.thread_id)
     if not record:
-        return section("Context", [], empty="No compacted record yet — the whole conversation is still in the window.")
+        return section(
+            "Context",
+            [],
+            empty="No compacted record yet — the whole conversation is still in the window.",
+        )
     return document("Compacted record (what Jarvis keeps of the earlier conversation)", record)
 
 
@@ -90,57 +90,88 @@ async def _compact(inbound: InboundMessage, args: list[str]) -> str:
 
     plan = await asyncio.to_thread(compaction.compact_thread, inbound.thread_id, True)
     if plan is None:
-        return section("Compact", [], empty="Nothing to compact — the conversation is only a few turns long.")
-    return kv_section("Compacted", [
-        ("Messages replaced", plan.covered),
-        ("Record size", f"{plan.after_chars:,} chars (was {plan.before_chars:,})"),
-        ("Outcome", plan.outcome),
-        ("Skills kept on", ", ".join(sorted(plan.active_skills)) or "none"),
-    ])
+        return section(
+            "Compact", [], empty="Nothing to compact — the conversation is only a few turns long."
+        )
+    return kv_section(
+        "Compacted",
+        [
+            ("Messages replaced", plan.covered),
+            ("Record size", f"{plan.after_chars:,} chars (was {plan.before_chars:,})"),
+            ("Outcome", plan.outcome),
+            ("Skills kept on", ", ".join(sorted(plan.active_skills)) or "none"),
+        ],
+    )
 
 
 # TODO(#37): consider removing once memory suggestions end.
-@command("dream", "Write the daily log and send memory suggestions now. Sub: /dream yesterday|today|week")
+@command(
+    "dream", "Write the daily log and send memory suggestions now. Sub: /dream yesterday|today|week"
+)
 async def _dream(inbound: InboundMessage, args: list[str]) -> str:
     import datetime as _dt
 
     import dream
     from timeutils import ISRAEL_TZ
 
-    which = (args[0].lower() if args else "yesterday")
+    which = args[0].lower() if args else "yesterday"
     if which not in ("yesterday", "today", "week"):
-        return section("Usage", ["`/dream [yesterday|today|week]` — today covers the day so far; week runs the 7-day maintenance review"])
-    today = _dt.datetime.now(_dt.timezone.utc).astimezone(ISRAEL_TZ).date()
+        return section(
+            "Usage",
+            [
+                "`/dream [yesterday|today|week]` — today covers the day so far; week runs the 7-day maintenance review"
+            ],
+        )
+    today = _dt.datetime.now(_dt.UTC).astimezone(ISRAEL_TZ).date()
     if which == "week":
         end_day = today - _dt.timedelta(days=1)
         start_day = end_day - _dt.timedelta(days=6)
         outcome = await dream.run_weekly(end_day)
-        return kv_section("Weekly memory review", [
-            ("Window", f"{start_day.isoformat()} to {end_day.isoformat()}"),
-            ("Suggestions", {"sent": "sent as a message",
-                             "nothing": "nothing to send (nothing worth suggesting)",
-                             "failed": "failed — see the log"}[outcome]),
-        ])
+        return kv_section(
+            "Weekly memory review",
+            [
+                ("Window", f"{start_day.isoformat()} to {end_day.isoformat()}"),
+                (
+                    "Suggestions",
+                    {
+                        "sent": "sent as a message",
+                        "nothing": "nothing to send (nothing worth suggesting)",
+                        "failed": "failed — see the log",
+                    }[outcome],
+                ),
+            ],
+        )
     day = today - _dt.timedelta(days=1) if which == "yesterday" else today
     log, suggestions = await dream.run(day)
-    return kv_section("Morning job", [
-        ("Day", day.isoformat()),
-        ("Daily log", {"written": f"written — `/logs {day:%d.%m.%Y}`",
-                       "nothing": "nothing happened that day",
-                       "failed": "failed — see the log"}[log]),
-        ("Memory suggestions", {"sent": "sent as a message",
-                                "nothing": "nothing to send (no conversation, or nothing worth suggesting)",
-                                "failed": "failed — see the log"}[suggestions]),
-    ])
+    return kv_section(
+        "Morning job",
+        [
+            ("Day", day.isoformat()),
+            (
+                "Daily log",
+                {
+                    "written": f"written — `/logs {day:%d.%m.%Y}`",
+                    "nothing": "nothing happened that day",
+                    "failed": "failed — see the log",
+                }[log],
+            ),
+            (
+                "Memory suggestions",
+                {
+                    "sent": "sent as a message",
+                    "nothing": "nothing to send (no conversation, or nothing worth suggesting)",
+                    "failed": "failed — see the log",
+                }[suggestions],
+            ),
+        ],
+    )
 
 
 def _active_skills(thread_id: str) -> set[str]:
     import agent
 
     try:
-        state = agent.agent_executor.get_state(
-            {"configurable": {"thread_id": thread_id}}
-        )
+        state = agent.agent_executor.get_state({"configurable": {"thread_id": thread_id}})
     except Exception:
         logger.exception("get_state failed for thread %s", thread_id)
         return set()
@@ -229,13 +260,14 @@ def _memory_list_top_level() -> str:
     """Top-level memory files only — excludes daily/ (older logs) and heartbeat/
     (use /heartbeat list) subdirs, which have their own surfaces."""
     import os
+
     import config
 
     try:
         entries = sorted(
-            f for f in os.listdir(config.MEMORY_DIR)
-            if f.endswith((".txt", ".md"))
-            and os.path.isfile(os.path.join(config.MEMORY_DIR, f))
+            f
+            for f in os.listdir(config.MEMORY_DIR)
+            if f.endswith((".txt", ".md")) and os.path.isfile(os.path.join(config.MEMORY_DIR, f))
         )
     except OSError as e:
         return f"Error listing memory: {e}"
@@ -262,12 +294,14 @@ def _heartbeat_list_tasks() -> str:
     """Per-task state files under heartbeat/ — the curated task list lives in
     HEARTBEAT.md (shown by /heartbeat with no args)."""
     import os
+
     import config
 
     hb_dir = os.path.join(config.MEMORY_DIR, "heartbeat")
     try:
         entries = sorted(
-            f for f in os.listdir(hb_dir)
+            f
+            for f in os.listdir(hb_dir)
             if f.endswith(".md") and os.path.isfile(os.path.join(hb_dir, f))
         )
     except FileNotFoundError:
@@ -293,9 +327,7 @@ async def _heartbeat(inbound: InboundMessage, args: list[str]) -> str:
         name = " ".join(args)
         if not name.endswith(".md"):
             name = f"{name}.md"
-        return await asyncio.to_thread(
-            read_memory.invoke, {"filename": f"heartbeat/{name}"}
-        )
+        return await asyncio.to_thread(read_memory.invoke, {"filename": f"heartbeat/{name}"})
 
     body = await asyncio.to_thread(agent.load_or_blank, agent._HEARTBEAT_MD_PATH)
     if not body:
@@ -313,9 +345,10 @@ def _parse_log_date(arg: str) -> str | None:
 
     Returns None on invalid input."""
     import datetime as _dt
+
     from timeutils import ISRAEL_TZ
 
-    israel_today = _dt.datetime.now(_dt.timezone.utc).astimezone(ISRAEL_TZ).date()
+    israel_today = _dt.datetime.now(_dt.UTC).astimezone(ISRAEL_TZ).date()
 
     lowered = arg.lower()
     if lowered == "today":
@@ -382,9 +415,11 @@ async def _logs(inbound: InboundMessage, args: list[str]) -> str:
             return join("Invalid date.", _LOGS_USAGE)
 
     day = _dt.date.fromisoformat(iso)
-    if day < _dt.datetime.now(_dt.timezone.utc).astimezone(ISRAEL_TZ).date():
+    if day < _dt.datetime.now(_dt.UTC).astimezone(ISRAEL_TZ).date():
         log = await asyncio.to_thread(daily_log.read, day)
-        return log or f"No daily log for {day:%A %Y-%m-%d} (a day's log is written the next morning)."
+        return (
+            log or f"No daily log for {day:%A %Y-%m-%d} (a day's log is written the next morning)."
+        )
     background, conversation = await asyncio.to_thread(episodes_today.day_view, day)
     return join(
         f"**{day:%A %Y-%m-%d}**",
@@ -417,10 +452,10 @@ async def _usage(inbound: InboundMessage, args: list[str]) -> str:
     or a /logs-style date (D, D.M, D.M.Y, '/'-or-'.' separator).
     """
     from observability import (
-        summarize_usage,
         format_usage_table,
         israel_day_range,
         israel_last_n_days,
+        summarize_usage,
         telemetry_errors,
     )
 
@@ -453,8 +488,10 @@ async def _usage(inbound: InboundMessage, args: list[str]) -> str:
 
     rows = await asyncio.to_thread(
         summarize_usage,
-        since=since, until=until,
-        group_by=group_by, scope_filter=scope_filter,
+        since=since,
+        until=until,
+        group_by=group_by,
+        scope_filter=scope_filter,
     )
     errors = await asyncio.to_thread(telemetry_errors, since, until)
     return format_usage_table(rows, title=title, telemetry_errors=errors)
@@ -474,14 +511,18 @@ async def _tz(inbound: InboundMessage, args: list[str]) -> str:
         away = timeutils.owner_tz_name()
         pairs: list[tuple[str, str]] = [("Mode", f"away — {away}" if away else "home")]
         if away:
-            pairs.append((
-                "Owner local time",
-                dt.datetime.now(timeutils.owner_tz()).strftime("%Y-%m-%d %H:%M"),
-            ))
-        pairs.append((
-            "Israel time",
-            dt.datetime.now(timeutils.ISRAEL_TZ).strftime("%Y-%m-%d %H:%M"),
-        ))
+            pairs.append(
+                (
+                    "Owner local time",
+                    dt.datetime.now(timeutils.owner_tz()).strftime("%Y-%m-%d %H:%M"),
+                )
+            )
+        pairs.append(
+            (
+                "Israel time",
+                dt.datetime.now(timeutils.ISRAEL_TZ).strftime("%Y-%m-%d %H:%M"),
+            )
+        )
         pairs.append(("Usage", "`/tz Asia/Tokyo` to go away, `/tz home` to return"))
         return kv_section("Timezone", pairs)
 
@@ -537,7 +578,8 @@ async def _triggers(inbound: InboundMessage, args: list[str]) -> str:
         else:
             kind, body = "reminder", t.action.text
         source = {ORIGIN_OWNER: "from chat", ORIGIN_CODE: f"automatic, {t.parent}"}.get(
-            t.origin, "set by Jarvis")
+            t.origin, "set by Jarvis"
+        )
         excerpt = body if len(body) <= 80 else body[:79] + "…"
         items.append(f"`{t.id}` {when} — {kind}, {source}: {excerpt}")
     return section("Scheduled", items, empty="_Nothing scheduled._")

@@ -16,8 +16,8 @@ from __future__ import annotations
 
 import logging
 import os
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Callable
 
 logger = logging.getLogger(__name__)
 
@@ -40,12 +40,14 @@ _PROVIDERS: dict[str, HomeProvider] = {}
 
 def provider(name: str, *, fallback: str = ""):
     """Register ``fn() -> str | None`` as the live summary provider for ``name``."""
+
     def register(fn: Callable[[], str | None]):
         existing = _PROVIDERS.get(name)
         if existing is not None and existing.fn is not fn:
             raise ValueError(f"home provider {name!r} is already registered")
         _PROVIDERS[name] = HomeProvider(name=name, fn=fn, fallback=fallback)
         return fn
+
     return register
 
 
@@ -120,7 +122,11 @@ def summarize(*, tools_dir: str = _TOOLS_DIR, load_defaults: bool = True) -> str
                 if isinstance(raw, str) and raw.strip():
                     live = raw.strip()
             except Exception:
-                logger.warning("homes: provider %r failed; falling back to static description", name, exc_info=True)
+                logger.warning(
+                    "homes: provider %r failed; falling back to static description",
+                    name,
+                    exc_info=True,
+                )
         if static and live:
             body = f"{static} ({live})"
         elif live:

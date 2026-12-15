@@ -13,7 +13,8 @@ import config
 import heartbeat
 import heartbeat_state
 from episodes import store as episode_store
-from observability import load_turns, store as telemetry_store
+from observability import load_turns
+from observability import store as telemetry_store
 from tests.fakes import FakeLLM, tool_call
 
 HEARTBEAT_MD = """# Tasks
@@ -52,12 +53,21 @@ def run_tick(monkeypatch, fake_outbox):
         monkeypatch.setattr(heartbeat, "TURN_LOCK", asyncio.Lock())
         monkeypatch.setattr(heartbeat_state, "any_due", lambda now: (True, list(due)))
         asyncio.run(heartbeat.run_heartbeat())
+
     return run
 
 
 def ack(n, acted=(), notify=False, **extra):
-    return AIMessage(content="", tool_calls=[tool_call("heartbeat_respond", {
-        "acted_tasks": list(acted), "notify": notify, "summary": "done", **extra}, n)])
+    return AIMessage(
+        content="",
+        tool_calls=[
+            tool_call(
+                "heartbeat_respond",
+                {"acted_tasks": list(acted), "notify": notify, "summary": "done", **extra},
+                n,
+            )
+        ],
+    )
 
 
 def test_a_tick_keeps_no_conversation(use_llm):
@@ -81,18 +91,30 @@ def test_warm_start_skills_are_bound_from_the_first_call(use_llm):
     use_llm(FakeLLM([ack(1), AIMessage(content="ok")]))
     out = agent.ask_jarvis("tick", "heartbeat", scope="heartbeat", initial_skills={"fitness/plans"})
     turn = load_turns()[-1]
-    first = {r["tool"] for r in telemetry_store.rows(
-        "SELECT tool FROM bound_tools WHERE turn_id = ? AND first_call_index = 1", (turn["turn_id"],))}
+    first = {
+        r["tool"]
+        for r in telemetry_store.rows(
+            "SELECT tool FROM bound_tools WHERE turn_id = ? AND first_call_index = 1",
+            (turn["turn_id"],),
+        )
+    }
     assert "query_fitness_db" in first
     assert out.active_skills == ("fitness/plans",)
 
 
 def test_stamped_tasks_remember_their_skills_for_next_time(use_llm, heartbeat_md, run_tick):
-    use_llm(FakeLLM([
-        AIMessage(content="", tool_calls=[tool_call("activate_skill", {"namespaces": ["fitness"]}, 1)]),
-        ack(2, acted=["inbox-check"]),
-        AIMessage(content="done"),
-    ]))
+    use_llm(
+        FakeLLM(
+            [
+                AIMessage(
+                    content="",
+                    tool_calls=[tool_call("activate_skill", {"namespaces": ["fitness"]}, 1)],
+                ),
+                ack(2, acted=["inbox-check"]),
+                AIMessage(content="done"),
+            ]
+        )
+    )
     run_tick(["inbox-check"])
     assert heartbeat_state.skills_for(["inbox-check"]) == {"fitness"}
     assert heartbeat_state.skills_for(["steps"]) == set(), "only the stamped task"
@@ -105,8 +127,12 @@ def test_stamped_tasks_remember_their_skills_for_next_time(use_llm, heartbeat_md
 def test_due_tasks_notes_are_in_the_prompt(heartbeat_md):
     heartbeat_md("heartbeat/inbox.md", "Last checked: 09:00, 3 unread.")
     prompt = agent.build_system_prompt("heartbeat", set(), ["inbox-check", "steps"])
-    assert "--- Notes: inbox-check (heartbeat/inbox.md) ---\nLast checked: 09:00, 3 unread." in prompt
-    assert "--- Notes: steps (heartbeat/steps.md) ---\n(no notes file yet)" in prompt, "default path"
+    assert (
+        "--- Notes: inbox-check (heartbeat/inbox.md) ---\nLast checked: 09:00, 3 unread." in prompt
+    )
+    assert "--- Notes: steps (heartbeat/steps.md) ---\n(no notes file yet)" in prompt, (
+        "default path"
+    )
     only_steps = agent.build_system_prompt("heartbeat", set(), ["steps"])
     assert "Notes: inbox-check" not in only_steps, "a task that isn't due shows no notes"
     fail_open = agent.build_system_prompt("heartbeat", set(), None)

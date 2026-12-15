@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 import threading
 from collections.abc import Awaitable, Callable
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from jarvis_bot_contract import DeviceSignal
 
@@ -49,21 +49,20 @@ class SignalStore:
         now: datetime | None = None,
     ) -> DeviceSignal | None:
         """Return the freshest stored signal of ``kind`` within ``max_age``, or None."""
-        now_utc = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+        now_utc = (now or datetime.now(UTC)).astimezone(UTC)
         with self._lock:
             candidates = [s for (_, k), s in self._signals.items() if k == kind]
         if max_age is not None:
             candidates = [
-                s for s in candidates
-                if now_utc - s.observed_at.astimezone(timezone.utc) <= max_age
+                s for s in candidates if now_utc - s.observed_at.astimezone(UTC) <= max_age
             ]
         if not candidates:
             return None
         return max(
             candidates,
             key=lambda s: (
-                s.updated_at.astimezone(timezone.utc),
-                s.observed_at.astimezone(timezone.utc),
+                s.updated_at.astimezone(UTC),
+                s.observed_at.astimezone(UTC),
                 s.device_id,
             ),
         )

@@ -20,9 +20,9 @@ import os
 import re
 import sqlite3
 import threading
+from collections.abc import Iterator
 from contextlib import closing, contextmanager
-from datetime import datetime, timezone
-from typing import Iterator
+from datetime import UTC, datetime
 
 import config
 
@@ -111,7 +111,7 @@ def rows(sql: str, params: tuple = ()) -> list[dict]:
 
 
 def now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 # ---------------------------------------------------------------------------
@@ -121,12 +121,12 @@ def now_iso() -> str:
 # Recognisable credential shapes only. Generic long numbers and hex strings are
 # left alone: IDs and hashes look the same and would be destroyed by mistake.
 _SECRET_PATTERNS = [
-    re.compile(r"AIza[0-9A-Za-z_\-]{35}"),                      # Google API key
-    re.compile(r"\bgh[pousr]_[A-Za-z0-9]{30,}"),                 # GitHub token
-    re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}"),               # GitHub fine-grained token
-    re.compile(r"\bsk-[A-Za-z0-9_\-]{20,}"),                     # OpenAI-style key
+    re.compile(r"AIza[0-9A-Za-z_\-]{35}"),  # Google API key
+    re.compile(r"\bgh[pousr]_[A-Za-z0-9]{30,}"),  # GitHub token
+    re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}"),  # GitHub fine-grained token
+    re.compile(r"\bsk-[A-Za-z0-9_\-]{20,}"),  # OpenAI-style key
     re.compile(r"\beyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}"),  # JWT
-    re.compile(r"(?i)(\bbearer\s+)[A-Za-z0-9\-._~+/]{16,}=*"),   # Authorization header
+    re.compile(r"(?i)(\bbearer\s+)[A-Za-z0-9\-._~+/]{16,}=*"),  # Authorization header
 ]
 # key=value / "key": "value" fields whose value is a secret; the key is kept.
 _SECRET_FIELD = re.compile(

@@ -6,7 +6,7 @@ record, so every pending trigger is re-armed from it on startup.
 
 import asyncio
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from apscheduler.jobstores.base import JobLookupError
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
@@ -14,7 +14,6 @@ from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.date import DateTrigger
 
 import heartbeat_state
-
 from triggers import runner, store
 from triggers.model import Trigger
 
@@ -44,7 +43,7 @@ def add_heartbeat(run_heartbeat) -> None:
     gate's own lattice, so the two cannot drift apart."""
     get_scheduler().add_job(
         run_heartbeat,
-        CronTrigger(hour=f"*/{heartbeat_state.TICK_INTERVAL_HOURS}", minute=0, timezone=timezone.utc),
+        CronTrigger(hour=f"*/{heartbeat_state.TICK_INTERVAL_HOURS}", minute=0, timezone=UTC),
         id="heartbeat",
         replace_existing=True,
         # Held to the gate's grace: a tick delayed past this is dropped
@@ -60,7 +59,9 @@ def add_dream(run) -> None:
     import dream as ms
     from timeutils import ISRAEL_TZ
 
-    grace = (datetime.combine(datetime.min, ms.CATCH_UP_UNTIL) - datetime.combine(datetime.min, ms.RUN_AT))
+    grace = datetime.combine(datetime.min, ms.CATCH_UP_UNTIL) - datetime.combine(
+        datetime.min, ms.RUN_AT
+    )
     get_scheduler().add_job(
         run,
         CronTrigger(hour=ms.RUN_AT.hour, minute=ms.RUN_AT.minute, timezone=ISRAEL_TZ),
@@ -76,9 +77,8 @@ def add_weekly_dream(run) -> None:
     import dream as ms
     from timeutils import ISRAEL_TZ
 
-    grace = (
-        datetime.combine(datetime.min, ms.WEEKLY_CATCH_UP_UNTIL)
-        - datetime.combine(datetime.min, ms.WEEKLY_RUN_AT)
+    grace = datetime.combine(datetime.min, ms.WEEKLY_CATCH_UP_UNTIL) - datetime.combine(
+        datetime.min, ms.WEEKLY_RUN_AT
     )
     get_scheduler().add_job(
         run,
@@ -101,7 +101,7 @@ def _job_id(trigger_id: str) -> str:
 def arm(trigger: Trigger, run_date: datetime | None = None, attempt: int = 0) -> None:
     """Schedule ``trigger`` to run at its instant, or at ``run_date`` for a retry.
     A time already past runs at once rather than being missed."""
-    soonest = datetime.now(timezone.utc) + timedelta(seconds=1)
+    soonest = datetime.now(UTC) + timedelta(seconds=1)
     get_scheduler().add_job(
         runner.run,
         DateTrigger(run_date=max(run_date or trigger.when.instant, soonest)),
@@ -122,7 +122,7 @@ def restore_pending() -> list[asyncio.Task]:
     """Re-arm every stored trigger after a restart. One whose instant passed
     while the process was down runs now, once. Returns those runs' tasks so
     the caller can hold references (an unreferenced task can be collected)."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     past_due = []
     for trigger in store.all_triggers():
         if trigger.when.instant > now:

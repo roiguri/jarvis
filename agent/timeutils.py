@@ -34,6 +34,7 @@ def _owner_tz_path() -> str:
     global _OWNER_TZ_PATH
     if _OWNER_TZ_PATH is None:
         import config
+
         _OWNER_TZ_PATH = os.path.join(config.DATA_DIR, "agent", "owner_tz.json")
     return _OWNER_TZ_PATH
 

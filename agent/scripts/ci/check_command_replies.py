@@ -18,6 +18,7 @@ layout, so they are reported as skipped rather than silently passed.
 Run:  python3 scripts/ci/check_command_replies.py    (exit 0 = clean, 1 = defect)
 Must run in a fresh interpreter — it sets JARVIS_ROOT before the app imports.
 """
+
 import asyncio
 import datetime as dt
 import os
@@ -37,15 +38,15 @@ CASES: list[tuple[str, str]] = [
     ("/clear", "strict"),
     ("/skills", "strict"),
     ("/status", "strict"),
-    ("/memory", "raw"),            # MEMORY.md verbatim
+    ("/memory", "raw"),  # MEMORY.md verbatim
     ("/memory list", "strict"),
-    ("/memory notes.md", "raw"),   # requested file verbatim
-    ("/heartbeat", "strict"),      # header + HEARTBEAT.md body — the header is ours
+    ("/memory notes.md", "raw"),  # requested file verbatim
+    ("/heartbeat", "strict"),  # header + HEARTBEAT.md body — the header is ours
     ("/heartbeat list", "strict"),
-    ("/heartbeat morning", "raw"), # per-task notes verbatim
+    ("/heartbeat morning", "raw"),  # per-task notes verbatim
     ("/logs", "strict"),
-    ("/logs 32.13", "strict"),     # invalid date → usage help
-    ("/logs 1.1.2026", "raw"),     # a finished day: its daily log verbatim
+    ("/logs 32.13", "strict"),  # invalid date → usage help
+    ("/logs 1.1.2026", "raw"),  # a finished day: its daily log verbatim
     ("/logs 2.1.2026", "strict"),  # a finished day without a log
     ("/usage", "strict"),
     ("/usage models", "strict"),
@@ -53,18 +54,18 @@ CASES: list[tuple[str, str]] = [
     ("/usage week models", "strict"),
     ("/usage month", "strict"),
     ("/usage today heartbeat", "strict"),
-    ("/usage 32.13", "strict"),    # invalid date → usage help
+    ("/usage 32.13", "strict"),  # invalid date → usage help
     ("/tz", "strict"),
     ("/tz home", "strict"),
     ("/tz Nowhere/Nope", "strict"),  # invalid zone → usage help
-    ("/context", "strict"),            # empty branch on a fresh root; the record itself is raw
+    ("/context", "strict"),  # empty branch on a fresh root; the record itself is raw
     ("/compact", "strict"),
-    ("/dream", "strict"),              # nothing happened on a fresh root: no model call
-    ("/dream someday", "strict"),      # invalid → usage help
+    ("/dream", "strict"),  # nothing happened on a fresh root: no model call
+    ("/dream someday", "strict"),  # invalid → usage help
     ("/triggers", "strict"),
     ("/triggers cancel nope", "strict"),  # unknown id
-    ("/triggers cancel", "strict"),       # missing id → usage help
-    ("/nope", "strict"),           # router's unknown-command reply
+    ("/triggers cancel", "strict"),  # missing id → usage help
+    ("/nope", "strict"),  # router's unknown-command reply
 ]
 
 # Seeded so the list handlers take their non-empty branch and /heartbeat has a
@@ -80,15 +81,31 @@ MEMORY_SEED = {
 }
 
 TURNS_SEED = [
-    {"scope": "user", "model": "gemini-3-flash-preview", "llm_calls": 2,
-     "tool_calls": 1, "input_tokens": 40000, "cache_read_tokens": 12000,
-     "output_tokens": 900, "reasoning_tokens": 300, "total_tokens": 40900},
+    {
+        "scope": "user",
+        "model": "gemini-3-flash-preview",
+        "llm_calls": 2,
+        "tool_calls": 1,
+        "input_tokens": 40000,
+        "cache_read_tokens": 12000,
+        "output_tokens": 900,
+        "reasoning_tokens": 300,
+        "total_tokens": 40900,
+    },
     # A second scope so the rollup has 2+ buckets and renders the breakdown
     # block, and an unpriced model so the '⚠ unpriced' marker is exercised too.
-    {"scope": "heartbeat", "model": "gemini-9-not-in-price-table", "llm_calls": 1,
-     "tool_calls": 0, "input_tokens": 8000, "cache_read_tokens": 0,
-     "output_tokens": 120, "reasoning_tokens": 0, "total_tokens": 8120,
-     "no_action": True},
+    {
+        "scope": "heartbeat",
+        "model": "gemini-9-not-in-price-table",
+        "llm_calls": 1,
+        "tool_calls": 0,
+        "input_tokens": 8000,
+        "cache_read_tokens": 0,
+        "output_tokens": 120,
+        "reasoning_tokens": 0,
+        "total_tokens": 8120,
+        "no_action": True,
+    },
 ]
 
 
@@ -108,24 +125,37 @@ def _seed(scratch: str) -> None:
         with open(path, "w", encoding="utf-8") as f:
             f.write(body)
 
-    israel_today = dt.datetime.now(dt.timezone.utc).astimezone(
-        ZoneInfo("Asia/Jerusalem")
-    ).date()
+    israel_today = dt.datetime.now(dt.UTC).astimezone(ZoneInfo("Asia/Jerusalem")).date()
 
     # Mid-day UTC so the record lands on the same Israel day the rollup asks for
     # regardless of when CI runs.
     # One of each kind so /triggers renders both shapes.
     from triggers import store
     from triggers.model import ORIGIN_JARVIS, At, Send, Trigger, Turn
-    soon = dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=2)
-    store.add(Trigger("rem00001", At(soon), Send("Call the dentist")))
-    store.add(Trigger("wake0001", At(soon), Turn("Check whether the download finished"), ORIGIN_JARVIS, "heartbeat"))
 
-    ts = dt.datetime.combine(israel_today, dt.time(9, 0), tzinfo=dt.timezone.utc).isoformat()
+    soon = dt.datetime.now(dt.UTC) + dt.timedelta(hours=2)
+    store.add(Trigger("rem00001", At(soon), Send("Call the dentist")))
+    store.add(
+        Trigger(
+            "wake0001",
+            At(soon),
+            Turn("Check whether the download finished"),
+            ORIGIN_JARVIS,
+            "heartbeat",
+        )
+    )
+
+    ts = dt.datetime.combine(israel_today, dt.time(9, 0), tzinfo=dt.UTC).isoformat()
     with telemetry_store.write() as con:
         for n, rec in enumerate(TURNS_SEED):
-            row = {"ts": ts, "turn_id": f"seed{n}", "started_at": ts, "ended_at": ts,
-                   "duration_ms": 0, **rec}
+            row = {
+                "ts": ts,
+                "turn_id": f"seed{n}",
+                "started_at": ts,
+                "ended_at": ts,
+                "duration_ms": 0,
+                **rec,
+            }
             con.execute(
                 f"INSERT INTO turns ({', '.join(row)}) VALUES ({', '.join('?' for _ in row)})",
                 tuple(row.values()),
@@ -174,8 +204,9 @@ def _run_cases() -> list[str]:
 
 
 def main() -> int:
-    assert "config" not in sys.modules and "agent" not in sys.modules, \
+    assert "config" not in sys.modules and "agent" not in sys.modules, (
         "check_command_replies must run in a fresh interpreter (config/agent not yet imported)"
+    )
 
     scratch = tempfile.mkdtemp(prefix="jarvis-check-replies-")
     try:

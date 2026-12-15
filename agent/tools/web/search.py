@@ -43,7 +43,8 @@ def web_search(query: str) -> str:
 
     try:
         from tavily import TavilyClient
-        from tavily.errors import UsageLimitExceededError, InvalidAPIKeyError, MissingAPIKeyError
+        from tavily.errors import InvalidAPIKeyError, MissingAPIKeyError, UsageLimitExceededError
+
         api_key = os.environ.get("TAVILY_API_KEY")
         if not api_key:
             return "Web search is unavailable: TAVILY_API_KEY is not configured. Answer from training knowledge and note that results may be outdated."

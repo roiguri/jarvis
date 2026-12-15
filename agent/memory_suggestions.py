@@ -20,15 +20,15 @@ from __future__ import annotations
 import json
 import logging
 import os
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import UTC, date, datetime, time, timedelta
 
 import config
 from timeutils import ISRAEL_TZ
 
 logger = logging.getLogger(__name__)
 
-JOB = "memory_suggestions"          # names the send in its notification metadata
-THREAD_ID = "dream"                 # tags the turn's records; the turn keeps no conversation
+JOB = "memory_suggestions"  # names the send in its notification metadata
+THREAD_ID = "dream"  # tags the turn's records; the turn keeps no conversation
 NOTHING = "Nothing to suggest."
 PREFERENCES_FILE = "dream_preferences.md"
 # TODO(#37): when the review applies changes, the note reports what changed:
@@ -45,7 +45,9 @@ READ_ONLY = {"SOUL.md"}
 # Heartbeat's own files plus the owner's dreaming-preferences file (injected separately when non-empty).
 EXCLUDED_FILES = {"HEARTBEAT.md", PREFERENCES_FILE}
 EXCLUDED_DIRS = {"heartbeat", "daily"}
-NOT_SHOWN = "(not shown: HEARTBEAT.md, heartbeat/ task notes, daily/ logs — the heartbeat's own files)"
+NOT_SHOWN = (
+    "(not shown: HEARTBEAT.md, heartbeat/ task notes, daily/ logs — the heartbeat's own files)"
+)
 # Already in the turn's system prompt; listed here, not repeated.
 CORE_ORDER = ["SOUL.md", "USER.md", "MEMORY.md"]
 
@@ -56,6 +58,7 @@ TOOL_ARGS_TOTAL_CAP = 140
 # ---------------------------------------------------------------------------
 # Input
 # ---------------------------------------------------------------------------
+
 
 def _day_bounds(day: date) -> tuple[datetime, datetime]:
     start = datetime.combine(day, time(), ISRAEL_TZ)
@@ -144,7 +147,8 @@ def conversation(day: date, until: datetime | None = None) -> str | None:
                 result_status[str(cid)] = "error" if meta.get("status") == "error" else "ok"
 
     kept = [
-        r for r in raw_rows
+        r
+        for r in raw_rows
         if r["role"] in ("owner", "jarvis", "tool_call")
         or (r["role"] == "jarvis_sent" and not _drop_sent(r))
     ]
@@ -152,7 +156,8 @@ def conversation(day: date, until: datetime | None = None) -> str | None:
         return None
 
     lines = [
-        _format_tool_call(r, result_status) if r["role"] == "tool_call"
+        _format_tool_call(r, result_status)
+        if r["role"] == "tool_call"
         else compaction._transcript([r])
         for r in kept
     ]
@@ -187,7 +192,9 @@ def _memory_files() -> list[tuple[str, str, date]]:
             try:
                 with open(path, encoding="utf-8") as f:
                     content = f.read()
-                changed = datetime.fromtimestamp(os.path.getmtime(path), timezone.utc).astimezone(ISRAEL_TZ).date()
+                changed = (
+                    datetime.fromtimestamp(os.path.getmtime(path), UTC).astimezone(ISRAEL_TZ).date()
+                )
             except (OSError, UnicodeDecodeError):
                 logger.warning("memory suggestions: skipped unreadable %s", rel)
                 continue
@@ -198,14 +205,22 @@ def _memory_files() -> list[tuple[str, str, date]]:
 
 def _format_memory_block(files: list[tuple[str, str, date]]) -> tuple[str, str]:
     """The listing block and the non-core file bodies for a review turn."""
-    width = max((len(rel) + (len(" (read-only)") if rel in READ_ONLY else 0) for rel, _, _ in files), default=0)
+    width = max(
+        (len(rel) + (len(" (read-only)") if rel in READ_ONLY else 0) for rel, _, _ in files),
+        default=0,
+    )
     listing = []
     for rel, content, changed in files:
         label = rel + (" (read-only)" if rel in READ_ONLY else "")
         where = "  (above)" if rel in CORE_ORDER else ""
-        listing.append(f"  {label:<{width}}  {len(content):>6,} chars, changed {changed:%Y-%m-%d}{where}")
-    bodies = [f"--- {rel} (changed {changed:%Y-%m-%d}) ---\n{content.strip()}"
-              for rel, content, changed in files if rel not in CORE_ORDER]
+        listing.append(
+            f"  {label:<{width}}  {len(content):>6,} chars, changed {changed:%Y-%m-%d}{where}"
+        )
+    bodies = [
+        f"--- {rel} (changed {changed:%Y-%m-%d}) ---\n{content.strip()}"
+        for rel, content, changed in files
+        if rel not in CORE_ORDER
+    ]
     return "Memory files:\n" + "\n".join(listing) + f"\n  {NOT_SHOWN}", "\n\n".join(bodies)
 
 
@@ -240,7 +255,8 @@ def build_instruction(day: date, now: datetime, transcript: str) -> str:
         "Other homes (already tracked outside memory):\n" + homes.summarize(),
         (
             f"Owner preferences for memory suggestions (follow these; never suggest editing {PREFERENCES_FILE}):\n{prefs}"
-            if prefs else ""
+            if prefs
+            else ""
         ),
         f"Conversation on {day:%A %Y-%m-%d}:\n{transcript}",
     ]
@@ -273,7 +289,8 @@ def build_weekly_instruction(end_day: date, now: datetime, logs: list[tuple[date
         "Other homes (already tracked outside memory):\n" + homes.summarize(),
         (
             f"Owner preferences for memory suggestions (follow these; never suggest editing {PREFERENCES_FILE}):\n{prefs}"
-            if prefs else ""
+            if prefs
+            else ""
         ),
         f"Daily logs from the past {WEEKLY_DAYS} days:\n{logs_body}",
     ]
@@ -293,6 +310,7 @@ def _is_nothing(text: str) -> bool:
 # The turn and the note
 # ---------------------------------------------------------------------------
 
+
 async def send(day: date) -> str:
     """Run the review for ``day`` and deliver its note. Returns what happened:
     "sent", "nothing" (no conversation, or nothing worth suggesting) or
@@ -304,7 +322,7 @@ async def send(day: date) -> str:
     from gateway.factory import default_outbox
     from gateway.outbox import EVENT_MEDIA
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     transcript = conversation(day, until=now)
     if transcript is None:
         logger.info("memory suggestions: no conversation on %s, nothing sent", day)
@@ -313,7 +331,9 @@ async def send(day: date) -> str:
     async with heartbeat.TURN_LOCK:
         outcome = await asyncio.to_thread(agent.ask_jarvis, instruction, THREAD_ID, scope="dream")
     if not outcome.finished:
-        logger.error("memory suggestions for %s did not finish (%s): %s", day, outcome.kind, outcome.cause)
+        logger.error(
+            "memory suggestions for %s did not finish (%s): %s", day, outcome.kind, outcome.cause
+        )
         return "failed"
     text = outcome.text.strip()
     if _is_nothing(text):
@@ -334,16 +354,23 @@ async def send_weekly(end_day: date) -> str:
     from gateway.factory import default_outbox
     from gateway.outbox import EVENT_MEDIA
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     logs = _daily_logs(end_day)
     if not logs and not _memory_files():
-        logger.info("weekly memory review: no daily logs or memory files for %s, nothing sent", end_day)
+        logger.info(
+            "weekly memory review: no daily logs or memory files for %s, nothing sent", end_day
+        )
         return "nothing"
     instruction = build_weekly_instruction(end_day, now, logs)
     async with heartbeat.TURN_LOCK:
         outcome = await asyncio.to_thread(agent.ask_jarvis, instruction, THREAD_ID, scope="dream")
     if not outcome.finished:
-        logger.error("weekly memory review ending %s did not finish (%s): %s", end_day, outcome.kind, outcome.cause)
+        logger.error(
+            "weekly memory review ending %s did not finish (%s): %s",
+            end_day,
+            outcome.kind,
+            outcome.cause,
+        )
         return "failed"
     text = outcome.text.strip()
     if _is_nothing(text):

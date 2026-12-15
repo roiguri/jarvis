@@ -67,22 +67,29 @@ def manage_fitness_plan(
                 return "Error: update requires plan_id."
             fields, values = [], []
             if name:
-                fields.append("name = ?"); values.append(name)
+                fields.append("name = ?")
+                values.append(name)
             if weekly_target_count is not None:
-                fields.append("weekly_target_count = ?"); values.append(weekly_target_count)
+                fields.append("weekly_target_count = ?")
+                values.append(weekly_target_count)
             if status:
-                fields.append("status = ?"); values.append(status)
+                fields.append("status = ?")
+                values.append(status)
             if start_date:
-                fields.append("start_date = ?"); values.append(start_date)
+                fields.append("start_date = ?")
+                values.append(start_date)
             if binding:
-                fields.append("binding = ?"); values.append(binding)
+                fields.append("binding = ?")
+                values.append(binding)
             if not fields:
                 return "Error: provide at least one field to update (name, weekly_target_count, status, start_date, binding)."
 
             # Capture the pre-update target so a real change can be recorded in
             # plan_target_history — past weeks stay judged by the target that
             # was actually in force then, not silently rewritten by this edit.
-            prev = conn.execute("SELECT weekly_target_count FROM plans WHERE plan_id=?", (plan_id,)).fetchone()
+            prev = conn.execute(
+                "SELECT weekly_target_count FROM plans WHERE plan_id=?", (plan_id,)
+            ).fetchone()
             target_changed = (
                 weekly_target_count is not None
                 and prev is not None
@@ -107,7 +114,9 @@ def manage_fitness_plan(
 
             conn.commit()
             conn.close()
-            summary = ", ".join(f.split(" = ")[0] + "=" + str(v) for f, v in zip(fields, values[:-1], strict=True))
+            summary = ", ".join(
+                f.split(" = ")[0] + "=" + str(v) for f, v in zip(fields, values[:-1], strict=True)
+            )
             return f"Updated plan {plan_id}: {summary}."
 
         elif action == "list":

@@ -97,12 +97,10 @@ def _load_tokens_from_disk() -> dict:
             "Run `python -m tools.media.trakt._auth` (see tools/media/trakt/SETUP.md)."
         )
     try:
-        with open(path, "r", encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             data = json.load(f)
     except (OSError, json.JSONDecodeError) as exc:
-        raise TraktAuthError(
-            f"Trakt token file is unreadable ({exc}). {_REAUTH_MSG}"
-        ) from exc
+        raise TraktAuthError(f"Trakt token file is unreadable ({exc}). {_REAUTH_MSG}") from exc
     if not isinstance(data, dict) or not data.get("access_token") or not data.get("refresh_token"):
         raise TraktAuthError(f"Trakt token file is incomplete. {_REAUTH_MSG}")
     return data
@@ -358,10 +356,16 @@ def poll_device_auth(
                 ok, msg = False, "Trakt authorization was denied."
                 break
             if poll.status_code == 410:
-                ok, msg = False, "Trakt authorization code expired. Call `trakt_authorize` to try again."
+                ok, msg = (
+                    False,
+                    "Trakt authorization code expired. Call `trakt_authorize` to try again.",
+                )
                 break
             if poll.status_code in (404, 409):
-                ok, msg = False, f"Trakt device code invalid or already used (HTTP {poll.status_code})."
+                ok, msg = (
+                    False,
+                    f"Trakt device code invalid or already used (HTTP {poll.status_code}).",
+                )
                 break
             ok, msg = False, f"Trakt authorization failed (HTTP {poll.status_code})."
             break

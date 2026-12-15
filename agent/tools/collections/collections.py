@@ -105,29 +105,42 @@ def manage_collection(
             if action == "list":
                 return _collection_lines(conn)
             if action == "create":
-                return _create(conn, name, fields, status, statuses, closed_statuses,
-                               sections, items)
+                return _create(
+                    conn, name, fields, status, statuses, closed_statuses, sections, items
+                )
             coll = _require_collection(conn, name)
             if action == "archive":
                 if coll["archived_at"]:
                     return f"{coll['name']} is already archived."
-                conn.execute("UPDATE collections SET archived_at = datetime('now') "
-                             "WHERE collection_id = ?", (coll["collection_id"],))
+                conn.execute(
+                    "UPDATE collections SET archived_at = datetime('now') WHERE collection_id = ?",
+                    (coll["collection_id"],),
+                )
                 conn.commit()
                 return f"Archived {coll['name']} — kept, read-only, hidden from the main list."
             if action == "unarchive":
                 if not coll["archived_at"]:
                     return f"{coll['name']} is not archived."
-                conn.execute("UPDATE collections SET archived_at = NULL "
-                             "WHERE collection_id = ?", (coll["collection_id"],))
+                conn.execute(
+                    "UPDATE collections SET archived_at = NULL WHERE collection_id = ?",
+                    (coll["collection_id"],),
+                )
                 conn.commit()
                 return f"Unarchived {coll['name']}."
             if action == "delete":
                 return _delete(conn, coll)
             if action == "edit_schema":
-                edit = dict(fields=fields, status=status, statuses=statuses,
-                            closed=closed_statuses, sections=sections, rename=rename_fields,
-                            retype=retype_fields, remove=remove_fields, status_map=status_map)
+                edit = dict(
+                    fields=fields,
+                    status=status,
+                    statuses=statuses,
+                    closed=closed_statuses,
+                    sections=sections,
+                    rename=rename_fields,
+                    retype=retype_fields,
+                    remove=remove_fields,
+                    status_map=status_map,
+                )
                 return _edit(conn, coll, edit)
         except CollectionsError as e:
             return f"Error: {e}"
@@ -143,8 +156,10 @@ def _request(description: str, action, ok: str, cancel: str) -> str:
 
     try:
         return get_confirmation().request_confirmation_sync(
-            description=description, action_fn=_run,
-            result_ok_text=ok, result_cancel_text=cancel,
+            description=description,
+            action_fn=_run,
+            result_ok_text=ok,
+            result_cancel_text=cancel,
         )
     except Exception as e:
         return f"Error requesting confirmation: {e}"
@@ -219,8 +234,10 @@ def _require_free(conn: sqlite3.Connection, name: str) -> None:
 
 def _exec_create(conn, name: str, schema: dict, rows: list[dict]) -> str:
     _require_free(conn, name)
-    cur = conn.execute("INSERT INTO collections (name, schema) VALUES (?, ?)",
-                       (name, json.dumps(schema, ensure_ascii=False)))
+    cur = conn.execute(
+        "INSERT INTO collections (name, schema) VALUES (?, ?)",
+        (name, json.dumps(schema, ensure_ascii=False)),
+    )
     ids = _insert_items(conn, cur.lastrowid, rows)
     conn.commit()
     added = f" with {len(ids)} item(s) (#{ids[0]}–#{ids[-1]})" if ids else ""
@@ -255,13 +272,16 @@ def _exec_edit(conn, name: str, edit: dict) -> str:
     coll = _require_collection(conn, name)
     _require_writable(coll)
     schema, updates, changes, effects = _plan_edit(conn, coll, edit)
-    conn.execute("UPDATE collections SET schema = ?, updated_at = datetime('now') "
-                 "WHERE collection_id = ?",
-                 (json.dumps(schema, ensure_ascii=False), coll["collection_id"]))
+    conn.execute(
+        "UPDATE collections SET schema = ?, updated_at = datetime('now') WHERE collection_id = ?",
+        (json.dumps(schema, ensure_ascii=False), coll["collection_id"]),
+    )
     for item_id, st, section, extra in updates:
-        conn.execute("UPDATE items SET status = ?, section = ?, extra = ?, "
-                     "updated_at = datetime('now') WHERE item_id = ?",
-                     (st, section, json.dumps(extra, ensure_ascii=False), item_id))
+        conn.execute(
+            "UPDATE items SET status = ?, section = ?, extra = ?, "
+            "updated_at = datetime('now') WHERE item_id = ?",
+            (st, section, json.dumps(extra, ensure_ascii=False), item_id),
+        )
     conn.commit()
     tail = f" Items: {'; '.join(effects)}." if effects else ""
     return f"Updated {name}: {'; '.join(changes)}.{tail} Now: {_schema_lines(schema)}"
@@ -271,8 +291,10 @@ def _plan_edit(conn, coll, edit: dict):
     """(new schema, item updates, change lines, effect lines). Pure: writes nothing."""
     old = _schema(coll)
     new_fields = [dict(f) for f in old["fields"]]
-    rows = conn.execute("SELECT item_id, status, section, extra FROM items "
-                        "WHERE collection_id = ?", (coll["collection_id"],)).fetchall()
+    rows = conn.execute(
+        "SELECT item_id, status, section, extra FROM items WHERE collection_id = ?",
+        (coll["collection_id"],),
+    ).fetchall()
     state = {r["item_id"]: [r["status"], r["section"], json.loads(r["extra"])] for r in rows}
     before = {k: [v[0], v[1], dict(v[2])] for k, v in state.items()}
     changes: list[str] = []
@@ -340,8 +362,10 @@ def _plan_edit(conn, coll, edit: dict):
         added = _fields.check_defs(edit["fields"])
         for d in added:
             if d["name"] in names():
-                raise CollectionsError(f"Field {d['name']} already exists; use retype_fields "
-                                       "or rename_fields to change it.")
+                raise CollectionsError(
+                    f"Field {d['name']} already exists; use retype_fields "
+                    "or rename_fields to change it."
+                )
             new_fields.append(d)
             changes.append(f"add field {_fields.describe(d)}")
     except FieldError as e:
@@ -362,8 +386,10 @@ def _plan_edit(conn, coll, edit: dict):
         changes.append("turn sections on")
 
     if not changes:
-        raise CollectionsError("Nothing to change — pass the schema change to make. "
-                               f"Current schema: {_schema_lines(old)}")
+        raise CollectionsError(
+            "Nothing to change — pass the schema change to make. "
+            f"Current schema: {_schema_lines(old)}"
+        )
     schema = {"fields": new_fields, "status": new_status, "sections": new_sections}
     updates = [(k, *v) for k, v in state.items() if v != before[k]]
     return schema, updates, changes, effects
@@ -398,8 +424,10 @@ def _plan_status(old_st, edit, state, changes, effects):
         smap = {str(k).strip().lower(): str(v).strip().lower() for k, v in (smap or {}).items()}
         bad = {k: v for k, v in smap.items() if v not in new_st["states"]}
         if bad:
-            raise CollectionsError(f"status_map targets {sorted(set(bad.values()))} are not "
-                                   f"among the new states {new_st['states']}.")
+            raise CollectionsError(
+                f"status_map targets {sorted(set(bad.values()))} are not "
+                f"among the new states {new_st['states']}."
+            )
         default = _default_state({"status": new_st})
         moved: dict[tuple, int] = {}
         stranded: dict[str, int] = {}
@@ -426,8 +454,11 @@ def _plan_status(old_st, edit, state, changes, effects):
         now = _schema_lines({"fields": [], "status": new_st, "sections": False}).split(";")[0]
         changes.append(f"{was} → {now}" if old_st else f"turn {now} on")
         for (frm, to), n in moved.items():
-            effects.append(f"{n} item(s) set to {to}" if frm is None or old_st is None
-                           else f"{n} item(s) move from {frm} to {to}")
+            effects.append(
+                f"{n} item(s) set to {to}"
+                if frm is None or old_st is None
+                else f"{n} item(s) move from {frm} to {to}"
+            )
         return new_st
 
     if edit["status"] is True and not old_st:

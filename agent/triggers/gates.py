@@ -17,9 +17,10 @@ import contextvars
 import logging
 import uuid
 import weakref
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Callable
+from typing import Any
 
 from triggers import scheduler, store
 from triggers.model import ORIGIN_CODE, At, Send, Trigger, Turn
@@ -35,14 +36,15 @@ _FAILURE_NOTICE_AFTER = 3
 @dataclass(frozen=True)
 class GateResult:
     fire: bool
-    state: Any            # committed only after the handler succeeds
-    message: str = ""     # what changed, for logs and for the handler
-    data: Any = None      # handed to the handler, never stored
+    state: Any  # committed only after the handler succeeds
+    message: str = ""  # what changed, for logs and for the handler
+    data: Any = None  # handed to the handler, never stored
 
 
 @dataclass(frozen=True)
 class Upsert:
     """Make the trigger with this key exist at ``at`` with ``action``."""
+
     key: str
     at: datetime
     action: Send | Turn
@@ -51,6 +53,7 @@ class Upsert:
 @dataclass(frozen=True)
 class Cancel:
     """Remove every trigger whose key starts with ``key_prefix``."""
+
     key_prefix: str
 
 
@@ -94,6 +97,7 @@ def gate(name: str, *, on_signals: tuple[str, ...] = ()):
     re-evaluate any unpaused HEARTBEAT.md task using this gate via
     ``notify_signal(kind)``.
     """
+
     def register(fn):
         _CHECKS[name] = fn
         if on_signals:
@@ -101,14 +105,17 @@ def gate(name: str, *, on_signals: tuple[str, ...] = ()):
         else:
             _SIGNAL_SUBSCRIPTIONS.pop(name, None)
         return fn
+
     return register
 
 
 def gate_handler(name: str):
     """Register the handler for a fired check: ``fn(result) -> [FollowUp]``."""
+
     def register(fn):
         _HANDLERS[name] = fn
         return fn
+
     return register
 
 
@@ -117,7 +124,9 @@ def is_registered(name: str) -> bool:
     return name in _CHECKS and name in _HANDLERS
 
 
-def _plan(followups: list[FollowUp], task: str) -> tuple[list[Trigger], list[Trigger], list[Trigger]]:
+def _plan(
+    followups: list[FollowUp], task: str
+) -> tuple[list[Trigger], list[Trigger], list[Trigger]]:
     """Resolve follow-ups against the store: (to add, to remove, unchanged).
     An unchanged upsert adds nothing, so applying the same follow-ups twice
     changes nothing."""
@@ -140,10 +149,16 @@ def _plan(followups: list[FollowUp], task: str) -> tuple[list[Trigger], list[Tri
                 keep.append(existing)
                 continue
             remove[existing.id] = existing
-        add.append(Trigger(
-            id=str(uuid.uuid4())[:8], when=At(f.at), action=action,
-            origin=ORIGIN_CODE, parent=task, key=f.key,
-        ))
+        add.append(
+            Trigger(
+                id=str(uuid.uuid4())[:8],
+                when=At(f.at),
+                action=action,
+                origin=ORIGIN_CODE,
+                parent=task,
+                key=f.key,
+            )
+        )
     return add, list(remove.values()), keep
 
 
@@ -159,7 +174,9 @@ def _commit(task: str, state, followups: list[FollowUp]) -> None:
     for t in add + keep:
         scheduler.arm(t)
     for t in add:
-        logger.info("Gate %s: scheduled %s (%s) at %s", task, t.id, t.key, t.when.instant.isoformat())
+        logger.info(
+            "Gate %s: scheduled %s (%s) at %s", task, t.id, t.key, t.when.instant.isoformat()
+        )
 
 
 async def evaluate(task: str, gate_name: str) -> bool:
@@ -200,7 +217,8 @@ async def notify_signal(kind: str) -> list[str]:
     import heartbeat_state
 
     subscribed = {
-        name for name, kinds in _SIGNAL_SUBSCRIPTIONS.items()
+        name
+        for name, kinds in _SIGNAL_SUBSCRIPTIONS.items()
         if kind in kinds and is_registered(name)
     }
     if not subscribed:

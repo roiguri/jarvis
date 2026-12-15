@@ -31,15 +31,22 @@ STEP_MEDIA_MAX_BYTES = 50 * 1024 * 1024
 REQUEST_MAX_BYTES = 30 * 1024 * 1024 - 256 * 1024  # room for the JSON and the framing
 # The fields a source often leaves out: how the estimate note names each, and its
 # gender (for the Hebrew verb: הוא / היא; several fields take הם).
-ESTIMABLE = {"prepTime": ("זמן ההכנה", "m"), "waitTime": ("זמן ההמתנה", "m"),
-             "servings": ("כמות המנות", "f"), "servingsUnit": ("יחידת המנה", "f"),
-             "difficulty": ("רמת הקושי", "f")}
+ESTIMABLE = {
+    "prepTime": ("זמן ההכנה", "m"),
+    "waitTime": ("זמן ההמתנה", "m"),
+    "servings": ("כמות המנות", "f"),
+    "servingsUnit": ("יחידת המנה", "f"),
+    "difficulty": ("רמת הקושי", "f"),
+}
 
 
 class Ingredient(BaseModel):
     item: str = Field(description="the ingredient")
-    amount: str | None = Field(None, description="a number or a fraction: 2, 0.5, 1/2, 1½. For a "
-                               "range (2–3), choose one number. None when there is no amount")
+    amount: str | None = Field(
+        None,
+        description="a number or a fraction: 2, 0.5, 1/2, 1½. For a "
+        "range (2–3), choose one number. None when there is no amount",
+    )
     unit: str | None = None
 
 
@@ -55,6 +62,7 @@ class Stage(BaseModel):
 
 class Recipe(BaseModel):
     """A complete recipe, in Hebrew, in the cookbook's own shape."""
+
     name: str
     category: str = Field(description="a category id (find_recipes shows the ids)")
     difficulty: str = Field(description="קלה, בינונית or קשה")
@@ -62,9 +70,12 @@ class Recipe(BaseModel):
     servings: int
     waitTime: int | None = Field(None, description="whole minutes")
     servingsUnit: str | None = Field(None, description="e.g. עוגיות")
-    ingredients: list[Ingredient] | None = Field(None, description="one list; or ingredientSections")
+    ingredients: list[Ingredient] | None = Field(
+        None, description="one list; or ingredientSections"
+    )
     ingredientSections: list[IngredientSection] | None = Field(
-        None, description="two or more titled lists, instead of ingredients")
+        None, description="two or more titled lists, instead of ingredients"
+    )
     instructions: list[str] | None = Field(None, description="the steps; or stages")
     stages: list[Stage] | None = Field(None, description="two or more titled step lists")
     description: str | None = None
@@ -81,10 +92,15 @@ class StepMedia(BaseModel):
 
 @tool_register(namespace="cookbook")
 @tool
-def save_recipe(recipe: Recipe, source: str = "", estimated: list[str] | None = None,
-                stage: str = "to-try", submit: bool = False,
-                photo_file_ids: list[str] | None = None,
-                step_media: list[StepMedia] | None = None) -> str:
+def save_recipe(
+    recipe: Recipe,
+    source: str = "",
+    estimated: list[str] | None = None,
+    stage: str = "to-try",
+    submit: bool = False,
+    photo_file_ids: list[str] | None = None,
+    step_media: list[StepMedia] | None = None,
+) -> str:
     """Save a recipe to the family cookbook, after the owner agreed on it in chat. The
     owner gets a final Confirm / Cancel; nothing is saved before that. Saved recipes
     are private. Saving the same source again changes nothing.
@@ -110,15 +126,20 @@ def save_recipe(recipe: Recipe, source: str = "", estimated: list[str] | None = 
         return f"Error: {e}"
     unknown = [f for f in estimated or [] if f not in ESTIMABLE]
     if unknown:
-        return (f"Not saved: estimated can only name {', '.join(ESTIMABLE)} "
-                f"(not {', '.join(unknown)}).")
+        return (
+            f"Not saved: estimated can only name {', '.join(ESTIMABLE)} (not {', '.join(unknown)})."
+        )
     files, notes, problems = _files(photo_file_ids or [], step_media or [])
     if problems:
         return "Not saved: " + "; ".join(problems)
 
     content = _content(recipe, estimated or [])
-    payload = {"id": recipe_id(source, content), "stage": stage, "submit": submit,
-               "recipe": content}
+    payload = {
+        "id": recipe_id(source, content),
+        "stage": stage,
+        "submit": submit,
+        "recipe": content,
+    }
     description = _summary(content, labels, stage, submit, estimated or [], files, notes)
 
     async def _run() -> str:
@@ -126,8 +147,11 @@ def save_recipe(recipe: Recipe, source: str = "", estimated: list[str] | None = 
 
     try:
         return get_confirmation().request_confirmation_sync(
-            description=description, action_fn=_run,
-            result_ok_text="Done.", result_cancel_text="Not saved.")
+            description=description,
+            action_fn=_run,
+            result_ok_text="Done.",
+            result_cancel_text="Not saved.",
+        )
     except Exception as e:
         return f"Error requesting confirmation: {e}"
 
@@ -137,15 +161,35 @@ def recipe_id(source: str, content: dict) -> str:
     source): the same reel always gets the same id, so a second save is the API's
     'already yours', while a second recipe from the same source gets its own."""
     canonical = _canonical(source)
-    basis = (f"{canonical}\n{content.get('name', '').strip()}" if canonical
-             else json.dumps(content, ensure_ascii=False, sort_keys=True))
+    basis = (
+        f"{canonical}\n{content.get('name', '').strip()}"
+        if canonical
+        else json.dumps(content, ensure_ascii=False, sort_keys=True)
+    )
     return "jarvis-" + hashlib.sha256(basis.encode("utf-8")).hexdigest()[:16]
 
 
 # Query parameters that only track who shared a link, never which page it is.
-_TRACKING = {"srtk", "igsh", "igshid", "si", "fbclid", "gclid", "ref", "ref_src", "is_from_webapp",
-             "sender_device", "_r", "_t", "share_id", "share_app_id", "t", "start", "feature",
-             "pp"}
+_TRACKING = {
+    "srtk",
+    "igsh",
+    "igshid",
+    "si",
+    "fbclid",
+    "gclid",
+    "ref",
+    "ref_src",
+    "is_from_webapp",
+    "sender_device",
+    "_r",
+    "_t",
+    "share_id",
+    "share_app_id",
+    "t",
+    "start",
+    "feature",
+    "pp",
+}
 
 
 def _canonical(source: str) -> str:
@@ -155,8 +199,11 @@ def _canonical(source: str) -> str:
     parts = urlsplit(source)
     if parts.scheme not in ("http", "https") or not parts.netloc:
         return source
-    query = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True)
-             if k.lower() not in _TRACKING and not k.lower().startswith("utm_")]
+    query = [
+        (k, v)
+        for k, v in parse_qsl(parts.query, keep_blank_values=True)
+        if k.lower() not in _TRACKING and not k.lower().startswith("utm_")
+    ]
     host = parts.netloc.lower().removeprefix("www.").removeprefix("m.")
     path = parts.path.rstrip("/")
     if host == "youtu.be" and path:  # the short form of a watch link
@@ -230,14 +277,19 @@ def _files(photo_ids: list[str], steps: list[StepMedia]):
             problems.append(str(e))
             continue
         if len(data) > budget:
-            notes.append(f"step media {n} ({len(data) / 2**20:.0f} MB) is left out: with the "
-                         "other files it would pass the cookbook's 30 MB limit")
+            notes.append(
+                f"step media {n} ({len(data) / 2**20:.0f} MB) is left out: with the "
+                "other files it would pass the cookbook's 30 MB limit"
+            )
             continue
         budget -= len(data)
         caption = (step.caption or "").strip()
-        parts["mediaInstructions"].append({"part": f"step{n}"} | ({"caption": caption} if caption else {}))
+        parts["mediaInstructions"].append(
+            {"part": f"step{n}"} | ({"caption": caption} if caption else {})
+        )
         ext = {"video/webm": "webm", "video/quicktime": "mov", "video/mp4": "mp4"}.get(
-            mime, mime.split("/")[1])
+            mime, mime.split("/")[1]
+        )
         parts["parts"].append((f"step{n}", (f"step{n}.{ext}", data, mime)))
     return parts, notes, problems
 
@@ -262,7 +314,9 @@ def _step_file(file_id: str) -> tuple[bytes, str]:
     try:
         return _photo(data, mime)
     except (OSError, ValueError):
-        raise ValueError(f"{rec.marker()} can't be converted to a JPEG, PNG or WebP photo") from None
+        raise ValueError(
+            f"{rec.marker()} can't be converted to a JPEG, PNG or WebP photo"
+        ) from None
 
 
 def _photo(data: bytes, mime: str) -> tuple[bytes, str]:
@@ -284,19 +338,36 @@ def _photo(data: bytes, mime: str) -> tuple[bytes, str]:
             edge = int(edge * 0.75)
 
 
-def _summary(content: dict, labels: dict[str, str], stage: str, submit: bool,
-             estimated: list[str], files: dict, notes: list[str]) -> str:
-    lines = [f"save a recipe to the cookbook: {content['name']}",
-             f"{labels.get(content['category'], content['category'])} · {content['difficulty']} · "
-             f"{content['prepTime']} min · {content['servings']} servings · "
-             f"{'to try' if stage == 'to-try' else 'tried'}"
-             + (" · and send it for approval" if submit else "")]
+def _summary(
+    content: dict,
+    labels: dict[str, str],
+    stage: str,
+    submit: bool,
+    estimated: list[str],
+    files: dict,
+    notes: list[str],
+) -> str:
+    lines = [
+        f"save a recipe to the cookbook: {content['name']}",
+        f"{labels.get(content['category'], content['category'])} · {content['difficulty']} · "
+        f"{content['prepTime']} min · {content['servings']} servings · "
+        f"{'to try' if stage == 'to-try' else 'tried'}"
+        + (" · and send it for approval" if submit else ""),
+    ]
     if estimated:
         lines.append("Estimated by Jarvis: " + ", ".join(estimated))
     n_photos, n_steps = len(files["images"]), len(files["mediaInstructions"])
     if n_photos or n_steps:
-        lines.append(" and ".join(t for t in (n_photos and f"{n_photos} photo(s)",
-                                             n_steps and f"{n_steps} step media file(s)") if t))
+        lines.append(
+            " and ".join(
+                t
+                for t in (
+                    n_photos and f"{n_photos} photo(s)",
+                    n_steps and f"{n_steps} step media file(s)",
+                )
+                if t
+            )
+        )
     lines += [f"Note: {n}" for n in notes]
     return "\n".join(lines)
 
@@ -307,12 +378,27 @@ def _send(payload: dict, files: dict, notes: list[str]) -> str:
     name = payload["recipe"]["name"]
     try:
         if files["parts"]:
-            body = {**payload, "images": files["images"],
-                    "mediaInstructions": files["mediaInstructions"]}
+            body = {
+                **payload,
+                "images": files["images"],
+                "mediaInstructions": files["mediaInstructions"],
+            }
             body = {k: v for k, v in body.items() if v != []}
-            status, answer = request("POST", "/recipes", files=[
-                ("request", (None, json.dumps(body, ensure_ascii=False).encode("utf-8"),
-                             "application/json")), *files["parts"]])
+            status, answer = request(
+                "POST",
+                "/recipes",
+                files=[
+                    (
+                        "request",
+                        (
+                            None,
+                            json.dumps(body, ensure_ascii=False).encode("utf-8"),
+                            "application/json",
+                        ),
+                    ),
+                    *files["parts"],
+                ],
+            )
         else:
             status, answer = request("POST", "/recipes", json=payload)
     except CookbookError as e:

@@ -51,9 +51,13 @@ def _get_safe_path(filename: str) -> str:
     root = os.path.realpath(config.MEMORY_DIR)
     safe_path = os.path.realpath(os.path.join(config.MEMORY_DIR, filename))
     if not safe_path.startswith(root + os.sep) and safe_path != root:
-        raise ValueError("Security Violation: Attempted access outside of sandboxed memory directory.")
+        raise ValueError(
+            "Security Violation: Attempted access outside of sandboxed memory directory."
+        )
     if os.path.basename(safe_path).startswith(_DENIED_PREFIX):
-        raise ValueError("'threads.sqlite' is the conversation-state database, not memory — access denied.")
+        raise ValueError(
+            "'threads.sqlite' is the conversation-state database, not memory — access denied."
+        )
     return safe_path
 
 
@@ -116,16 +120,13 @@ def _diff_preview(filename: str, new_content: str) -> str:
         existed = os.path.exists(path)
         old = ""
         if existed:
-            with open(path, "r", encoding="utf-8") as f:
+            with open(path, encoding="utf-8") as f:
                 old = f.read()
     except Exception as e:  # noqa: BLE001 — preview is best-effort
         return f"(could not read current '{filename}' for diff: {e})"
 
     if not existed:
-        return (
-            "New file (no prior content). Full new content:\n"
-            + _fenced(_truncate(new_content))
-        )
+        return "New file (no prior content). Full new content:\n" + _fenced(_truncate(new_content))
     if old == new_content:
         return "No changes — proposed content is identical to the current file."
     diff = difflib.unified_diff(
@@ -142,13 +143,10 @@ def _delete_preview(path: str, filename: str) -> str:
     """Size + content of a file about to be permanently deleted."""
     try:
         size = os.path.getsize(path)
-        with open(path, "r", encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             content = f.read()
         lines = content.count("\n") + (1 if content and not content.endswith("\n") else 0)
-        return (
-            f"{lines} line(s), {size} byte(s). Content:\n"
-            + _fenced(_truncate(content))
-        )
+        return f"{lines} line(s), {size} byte(s). Content:\n" + _fenced(_truncate(content))
     except Exception as e:  # noqa: BLE001 — preview is best-effort
         return f"(could not read '{filename}' for preview: {e})"
 
@@ -245,7 +243,7 @@ def read_memory(filename: str) -> str:
         path = _get_safe_path(filename)
         if not os.path.exists(path):
             return f"Memory file '{filename}' does not exist."
-        with open(path, "r", encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             return f.read()
     except Exception as e:
         return f"Error reading memory: {str(e)}"
@@ -258,9 +256,9 @@ def list_memory() -> str:
     try:
         result = []
         for root, dirs, files in os.walk(config.MEMORY_DIR):
-            dirs[:] = sorted(d for d in dirs if not d.startswith('.'))
+            dirs[:] = sorted(d for d in dirs if not d.startswith("."))
             for f in sorted(files):
-                if f.endswith(('.txt', '.md')):
+                if f.endswith((".txt", ".md")):
                     rel_path = os.path.relpath(os.path.join(root, f), config.MEMORY_DIR)
                     result.append(f"- {rel_path}")
         return "Memory files:\n" + "\n".join(result) if result else "No memory files found."

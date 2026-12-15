@@ -28,6 +28,7 @@ best-effort and one reading can miss.
 
 Results are printed and saved as JSON under jarvis_data/observability/.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -37,7 +38,7 @@ import random
 import secrets
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -46,7 +47,7 @@ REQUEST = "Reply with just: OK. Do not call any tools."
 # The cache test's baseline has this skill active; "added" activates the second.
 CACHE_SKILL = "fitness"
 CACHE_ADDED_SKILL = "travel"
-FILLER_TURNS = 40          # user/assistant pairs
+FILLER_TURNS = 40  # user/assistant pairs
 FILLER_CHARS_PER_MSG = 1100  # ~40 pairs x 2 x 1.1k chars / 4.3 ≈ 20k tokens
 
 _WORDS = (
@@ -67,8 +68,10 @@ def _filler(rng: random.Random, chars: int) -> str:
 
 def _usage(response) -> tuple[int, int]:
     usage = response.usage_metadata or {}
-    return (int(usage.get("input_tokens") or 0),
-            int((usage.get("input_token_details") or {}).get("cache_read") or 0))
+    return (
+        int(usage.get("input_tokens") or 0),
+        int((usage.get("input_token_details") or {}).get("cache_read") or 0),
+    )
 
 
 def run_cost(args, agent, registry) -> dict:
@@ -104,8 +107,10 @@ def run_cost(args, agent, registry) -> dict:
     core = call(None, tools=True)
     result["prompt_only"], result["core"] = bare, core
     print(f"  system prompt only : {bare['input']:>7,} tok  ({bare['prompt_chars']:,} chars)")
-    print(f"  core tools         : {core['input'] - bare['input']:>7,} tok  "
-          f"({core['schema_chars']:,} chars, {core['tools']} tools)")
+    print(
+        f"  core tools         : {core['input'] - bare['input']:>7,} tok  "
+        f"({core['schema_chars']:,} chars, {core['tools']} tools)"
+    )
     result["skills"] = {}
     # Sorted, so a parent is measured before its sub-skills; a sub-skill's cost
     # is measured against its parent being active, since it needs the parent.
@@ -114,10 +119,14 @@ def run_cost(args, agent, registry) -> dict:
         parent = registry._parent_of(ns)
         base = result["skills"][parent] if parent in result["skills"] else core
         r["delta_input"] = r["input"] - base["input"]
-        r["delta_chars"] = (r["prompt_chars"] - base["prompt_chars"]) + (r["schema_chars"] - base["schema_chars"])
+        r["delta_chars"] = (r["prompt_chars"] - base["prompt_chars"]) + (
+            r["schema_chars"] - base["schema_chars"]
+        )
         result["skills"][ns] = r
-        print(f"  + {ns:<22}: {r['delta_input']:>7,} tok  ({r['delta_chars']:,} chars, "
-              f"{r['tools'] - base['tools']} tools)" + (f"  [over {parent}]" if parent else ""))
+        print(
+            f"  + {ns:<22}: {r['delta_input']:>7,} tok  ({r['delta_chars']:,} chars, "
+            f"{r['tools'] - base['tools']} tools)" + (f"  [over {parent}]" if parent else "")
+        )
     return result
 
 
@@ -133,8 +142,16 @@ def run_cache(args, agent, registry) -> dict:
         "tools and rules removed": (set(), set()),
         "skill added": (added_active, added_active),
     }
-    sequence = ["baseline", "baseline", "baseline", "tools removed", "baseline",
-                "tools and rules removed", "baseline", "skill added"]
+    sequence = [
+        "baseline",
+        "baseline",
+        "baseline",
+        "tools removed",
+        "baseline",
+        "tools and rules removed",
+        "baseline",
+        "skill added",
+    ]
 
     rounds = []
     for round_no in (1, 2):
@@ -144,8 +161,10 @@ def run_cache(args, agent, registry) -> dict:
         for _ in range(FILLER_TURNS):
             conversation.append(HumanMessage(content=_filler(rng, FILLER_CHARS_PER_MSG)))
             conversation.append(AIMessage(content=_filler(rng, FILLER_CHARS_PER_MSG)))
-        prompts = {name: f"{marker}\n{agent.build_system_prompt('user', rules, None)}"
-                   for name, (rules, _) in shapes.items()}
+        prompts = {
+            name: f"{marker}\n{agent.build_system_prompt('user', rules, None)}"
+            for name, (rules, _) in shapes.items()
+        }
         tools = {name: registry.get_tools("user", bound) for name, (_, bound) in shapes.items()}
 
         print(f"\n## cache round {round_no} {marker}")
@@ -153,13 +172,25 @@ def run_cache(args, agent, registry) -> dict:
         for step, name in enumerate(sequence, 1):
             runnable = agent.llm.bind_tools(tools[name]) if tools[name] else agent.llm
             response = runnable.invoke(
-                [SystemMessage(content=prompts[name])] + conversation + [HumanMessage(content=REQUEST)]
+                [SystemMessage(content=prompts[name])]
+                + conversation
+                + [HumanMessage(content=REQUEST)]
             )
             input_tokens, cache_read = _usage(response)
             share = cache_read / input_tokens if input_tokens else 0
-            calls.append({"step": step, "shape": name, "input": input_tokens, "cache_read": cache_read,
-                          "tools": len(tools[name]), "prompt_chars": len(prompts[name])})
-            print(f"  {step}. {name:<24} input {input_tokens:>7,}  cached {cache_read:>7,} ({share:.0%})")
+            calls.append(
+                {
+                    "step": step,
+                    "shape": name,
+                    "input": input_tokens,
+                    "cache_read": cache_read,
+                    "tools": len(tools[name]),
+                    "prompt_chars": len(prompts[name]),
+                }
+            )
+            print(
+                f"  {step}. {name:<24} input {input_tokens:>7,}  cached {cache_read:>7,} ({share:.0%})"
+            )
             time.sleep(args.pause)
 
         verdicts = {}
@@ -171,7 +202,11 @@ def run_cache(args, agent, registry) -> dict:
             # ~20k, so keeping at least half the warm cache means the conversation
             # stayed cached; losing it leaves only the prompt (or nothing).
             kept = warm > 0 and c["cache_read"] >= 0.5 * warm
-            verdicts[c["shape"]] = {"cached": c["cache_read"], "warm_baseline": warm, "conversation_kept": kept}
+            verdicts[c["shape"]] = {
+                "cached": c["cache_read"],
+                "warm_baseline": warm,
+                "conversation_kept": kept,
+            }
         rounds.append({"marker": marker, "calls": calls, "verdicts": verdicts})
 
     print("\n## verdict (cached tokens on the changed call vs the warm baseline before it)")
@@ -182,8 +217,10 @@ def run_cache(args, agent, registry) -> dict:
             if v["warm_baseline"] == 0:
                 parts.append("baseline not warm — no reading")
             else:
-                parts.append(f"{'conversation still cached' if v['conversation_kept'] else 'conversation NOT cached'}"
-                             f" ({v['cached']:,} of {v['warm_baseline']:,})")
+                parts.append(
+                    f"{'conversation still cached' if v['conversation_kept'] else 'conversation NOT cached'}"
+                    f" ({v['cached']:,} of {v['warm_baseline']:,})"
+                )
         print(f"  {shape:<24}: " + " | ".join(parts))
     return {"rounds": rounds, "skill": CACHE_SKILL, "added_skill": CACHE_ADDED_SKILL}
 
@@ -191,10 +228,10 @@ def run_cache(args, agent, registry) -> dict:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--yes", action="store_true", help="make the calls (they cost tokens)")
-    ap.add_argument("--cache", action="store_true",
-                    help="run the cache test instead of the cost measurement")
-    ap.add_argument("--pause", type=float, default=3.0,
-                    help="seconds between calls (default 3)")
+    ap.add_argument(
+        "--cache", action="store_true", help="run the cache test instead of the cost measurement"
+    )
+    ap.add_argument("--pause", type=float, default=3.0, help="seconds between calls (default 3)")
     args = ap.parse_args()
 
     import agent
@@ -203,22 +240,32 @@ def main() -> int:
 
     if not args.yes:
         if args.cache:
-            print(f"Would make 16 model calls with {agent.llm.model} (~25-30k input tokens each, "
-                  "~$0.20). Re-run with --yes.")
+            print(
+                f"Would make 16 model calls with {agent.llm.model} (~25-30k input tokens each, "
+                "~$0.20). Re-run with --yes."
+            )
         else:
             n = 2 + len(registry.skill_namespaces())
-            print(f"Would make {n} model calls with {agent.llm.model} (~5-25k input tokens each). "
-                  "Re-run with --yes.")
+            print(
+                f"Would make {n} model calls with {agent.llm.model} (~5-25k input tokens each). "
+                "Re-run with --yes."
+            )
         return 1
 
-    result: dict = {"model": agent.llm.model, "at": datetime.now(timezone.utc).isoformat(),
-                    "mode": "cache" if args.cache else "cost"}
-    result.update(run_cache(args, agent, registry) if args.cache else run_cost(args, agent, registry))
+    result: dict = {
+        "model": agent.llm.model,
+        "at": datetime.now(UTC).isoformat(),
+        "mode": "cache" if args.cache else "cost",
+    }
+    result.update(
+        run_cache(args, agent, registry) if args.cache else run_cost(args, agent, registry)
+    )
 
     out_dir = os.path.join(config.DATA_DIR, "observability")
     os.makedirs(out_dir, exist_ok=True)
-    out = os.path.join(out_dir, f"measure_context-{result['mode']}-"
-                                f"{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}.json")
+    out = os.path.join(
+        out_dir, f"measure_context-{result['mode']}-{datetime.now(UTC):%Y%m%dT%H%M%SZ}.json"
+    )
     with open(out, "w", encoding="utf-8") as f:
         json.dump(result, f, indent=2)
     print(f"\nSaved {out}")

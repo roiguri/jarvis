@@ -21,8 +21,9 @@ these verbs; that is no harder than mapping out of any other spelling.
 from __future__ import annotations
 
 import re
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import Any, Awaitable, Callable
+from typing import Any
 
 # Namespaces, entry ids and param names are identifiers, not free text. Checked
 # at registration — i.e. at import — because publishing a manifest is
@@ -95,9 +96,7 @@ _APPS: dict[str, AppSpec] = {}
 
 def _check_identifier(kind: str, value: str) -> None:
     if not _IDENTIFIER_RE.match(value):
-        raise ValueError(
-            f"Invalid app {kind} {value!r} — must match {_IDENTIFIER_RE.pattern}"
-        )
+        raise ValueError(f"Invalid app {kind} {value!r} — must match {_IDENTIFIER_RE.pattern}")
 
 
 def register_app(spec: AppSpec) -> AppSpec:
@@ -157,7 +156,5 @@ async def dispatch(ns: str, entry_id: str, params: dict[str, str]) -> Any:
         raise AppNotFound(f"App {ns!r} has no entry {entry_id!r}")
     undeclared = sorted(set(params) - set(entry.params))
     if undeclared:
-        raise AppInvalidRequest(
-            f"{ns}/{entry_id} does not accept: {', '.join(undeclared)}"
-        )
+        raise AppInvalidRequest(f"{ns}/{entry_id} does not accept: {', '.join(undeclared)}")
     return await entry.handler(params)

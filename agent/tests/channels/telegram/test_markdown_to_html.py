@@ -28,7 +28,10 @@ def test_inline_code_protects_underscores_and_escapes_html():
 def test_fenced_code_blocks_with_and_without_language():
     md = "```python\nif a < b:\n    print('ok')\n```\n```\nplain <x>\n```"
     out = convert(md)
-    assert '<pre><code class="language-python">if a &lt; b:\n    print(&#x27;ok&#x27;)</code></pre>' in out
+    assert (
+        '<pre><code class="language-python">if a &lt; b:\n    print(&#x27;ok&#x27;)</code></pre>'
+        in out
+    )
     assert "<pre>plain &lt;x&gt;</pre>" in out
 
 

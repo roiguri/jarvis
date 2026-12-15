@@ -11,7 +11,7 @@ record and say so in their marker.
 from __future__ import annotations
 
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from episodes.search import parse_bound
 from files import index, store
@@ -21,8 +21,12 @@ KINDS = ("image", "video", "audio", "document", "text", "file")
 MAX_LIMIT = 30
 _OUTPUT_CAP = 8000
 _SNIPPET_CHARS = 240
-_ORIGIN_LABEL = {"meta": "name or message", "description": "description",
-                 "transcript": "transcript", "text": "text"}
+_ORIGIN_LABEL = {
+    "meta": "name or message",
+    "description": "description",
+    "transcript": "transcript",
+    "text": "text",
+}
 
 
 def match_expr(query: str, any_term: bool) -> str | None:
@@ -35,8 +39,14 @@ def match_expr(query: str, any_term: bool) -> str | None:
     return (" OR " if any_term else " AND ").join(f'"{t}"' for t in terms)
 
 
-def find(query: str = "", kind: str = "", source: str = "", since: str | None = None,
-         until: str | None = None, limit: int = 10) -> str:
+def find(
+    query: str = "",
+    kind: str = "",
+    source: str = "",
+    since: str | None = None,
+    until: str | None = None,
+    limit: int = 10,
+) -> str:
     kind = (kind or "").strip().lower()
     if kind and kind not in KINDS:
         return f"Unknown kind {kind!r}. Use one of: {', '.join(KINDS)}."
@@ -54,9 +64,9 @@ def find(query: str = "", kind: str = "", source: str = "", since: str | None = 
     if (source or "").strip():
         where.append("f.source = ?"), params.append(source.strip().lower())
     if since_dt:
-        where.append("f.created >= ?"), params.append(since_dt.astimezone(timezone.utc).isoformat())
+        where.append("f.created >= ?"), params.append(since_dt.astimezone(UTC).isoformat())
     if until_dt:
-        where.append("f.created < ?"), params.append(until_dt.astimezone(timezone.utc).isoformat())
+        where.append("f.created < ?"), params.append(until_dt.astimezone(UTC).isoformat())
     filters = " AND ".join(where)
 
     words = [t for t in re.findall(r"\w+", query or "") if len(t) >= 3]
@@ -67,15 +77,19 @@ def find(query: str = "", kind: str = "", source: str = "", since: str | None = 
         # Too short for the index: a plain substring match, every word.
         likes = " AND ".join("c.text LIKE ?" for _ in short)
         for hit in index.rows(
-                "SELECT c.file_id, c.origin, c.position, c.text FROM chunks c"
-                f" JOIN files f ON f.id = c.file_id WHERE {likes} AND {filters}"
-                " ORDER BY f.created DESC LIMIT 300", (*[f"%{w}%" for w in short], *params)):
+            "SELECT c.file_id, c.origin, c.position, c.text FROM chunks c"
+            f" JOIN files f ON f.id = c.file_id WHERE {likes} AND {filters}"
+            " ORDER BY f.created DESC LIMIT 300",
+            (*[f"%{w}%" for w in short], *params),
+        ):
             if hit["file_id"] not in best and len(best) < limit:
                 best[hit["file_id"]] = hit
         words = short
     elif not words:
-        for row in index.rows(f"SELECT f.id AS file_id FROM files f WHERE {filters}"
-                              " ORDER BY f.created DESC LIMIT ?", (*params, limit)):
+        for row in index.rows(
+            f"SELECT f.id AS file_id FROM files f WHERE {filters} ORDER BY f.created DESC LIMIT ?",
+            (*params, limit),
+        ):
             best[row["file_id"]] = {}
     else:
         for any_term in (False, True):
@@ -84,7 +98,8 @@ def find(query: str = "", kind: str = "", source: str = "", since: str | None = 
                 " JOIN chunks c ON c.id = chunks_fts.rowid JOIN files f ON f.id = c.file_id"
                 f" WHERE chunks_fts MATCH ? AND {filters}"
                 " ORDER BY bm25(chunks_fts), f.created DESC LIMIT 300",
-                (match_expr(query, any_term), *params))
+                (match_expr(query, any_term), *params),
+            )
             for hit in hits:
                 if hit["file_id"] not in best and len(best) < limit:
                     best[hit["file_id"]] = hit
@@ -122,7 +137,9 @@ def _entry(rec: store.FileRecord, hit: dict, words: list[str]) -> str:
     else:
         derived = store.get_derived(rec.id)
         if derived:
-            lines.append(f"  Its {derived[0]['kind']}: {_flat(derived[0]['content'], _SNIPPET_CHARS // 2)}")
+            lines.append(
+                f"  Its {derived[0]['kind']}: {_flat(derived[0]['content'], _SNIPPET_CHARS // 2)}"
+            )
     return "\n".join(lines)
 
 
@@ -132,7 +149,7 @@ def _snippet(text: str, words: list[str]) -> tuple[int, str]:
     found = [i for i in (low.find(w.lower()) for w in words) if i >= 0]
     at = min(found) if found else 0
     start = max(0, at - _SNIPPET_CHARS // 3)
-    piece = _flat(text[start:start + _SNIPPET_CHARS], _SNIPPET_CHARS)
+    piece = _flat(text[start : start + _SNIPPET_CHARS], _SNIPPET_CHARS)
     return at, ("…" if start else "") + piece + ("…" if start + _SNIPPET_CHARS < len(text) else "")
 
 

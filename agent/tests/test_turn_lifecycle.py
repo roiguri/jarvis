@@ -8,7 +8,7 @@ import json
 import os
 import sqlite3
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
@@ -46,13 +46,21 @@ def upstream_503():
 
 def notices(outbox):
     """What the owner was sent; a tick-failure notice shows as "<event>+tick_failed"."""
-    return [(f"{e}+tick_failed" if (m or {}).get("tick_failed") else e, t)
-            for (e, t), m in zip(outbox.sent, outbox.meta, strict=True)]
+    return [
+        (f"{e}+tick_failed" if (m or {}).get("tick_failed") else e, t)
+        for (e, t), m in zip(outbox.sent, outbox.meta, strict=True)
+    ]
 
 
 def ack_call(n, acted=(), notify=False, **extra):
-    return AIMessage(content="", tool_calls=[tool_call("heartbeat_respond", {
-        "acted_tasks": list(acted), "notify": notify, **extra}, n)])
+    return AIMessage(
+        content="",
+        tool_calls=[
+            tool_call(
+                "heartbeat_respond", {"acted_tasks": list(acted), "notify": notify, **extra}, n
+            )
+        ],
+    )
 
 
 @pytest.fixture
@@ -61,14 +69,17 @@ def run_tick(monkeypatch):
         # A fresh lock per run: each asyncio.run is its own event loop.
         monkeypatch.setattr(heartbeat, "TURN_LOCK", asyncio.Lock())
         asyncio.run(heartbeat.run_heartbeat())
+
     return run
 
 
 @pytest.fixture
 def due(monkeypatch):
     """Make the given tasks due on the next tick: ``due("a", "b")``."""
+
     def make_due(*tasks):
         monkeypatch.setattr(heartbeat_state, "any_due", lambda now: (True, list(tasks)))
+
     make_due("inbox-check")
     return make_due
 
@@ -84,10 +95,15 @@ def stamped(monkeypatch):
 @pytest.fixture
 def set_budget(monkeypatch):
     """Override one scope's limits for this test."""
+
     def override(scope, **budget):
         pol = DEFAULT_POLICIES[scope]
-        monkeypatch.setitem(turn_budget.POLICIES, scope, dataclasses.replace(
-            pol, budget=dataclasses.replace(pol.budget, **budget)))
+        monkeypatch.setitem(
+            turn_budget.POLICIES,
+            scope,
+            dataclasses.replace(pol, budget=dataclasses.replace(pol.budget, **budget)),
+        )
+
     return override
 
 
@@ -107,6 +123,7 @@ class LoopingLLM:
         class Bound:
             def invoke(self, messages, **kwargs):
                 return outer._call(True, messages, kwargs)
+
         return Bound()
 
     def invoke(self, messages, **kwargs):
@@ -115,12 +132,17 @@ class LoopingLLM:
     def _call(self, bound, messages, kwargs):
         self.log.append((bound, list(messages), kwargs))
         time.sleep(self.sleep)
-        usage = {"input_tokens": self.input_tokens, "output_tokens": 1, "total_tokens": self.input_tokens + 1}
+        usage = {
+            "input_tokens": self.input_tokens,
+            "output_tokens": 1,
+            "total_tokens": self.input_tokens + 1,
+        }
         n = len(self.log)
         if not bound or n == self.answer_at:
             return AIMessage(content=f"answer after {n} calls", usage_metadata=usage)
-        return AIMessage(content="", tool_calls=[tool_call("list_memory", {}, 5000 + n)],
-                         usage_metadata=usage)
+        return AIMessage(
+            content="", tool_calls=[tool_call("list_memory", {}, 5000 + n)], usage_metadata=usage
+        )
 
 
 def has_notice(messages, policy_scope="user"):
@@ -130,13 +152,22 @@ def has_notice(messages, policy_scope="user"):
 
 # --- Turn failures ------------------------------------------------------------
 
+
 def test_upstream_failure_after_committed_call(use_llm):
-    use_llm(FakeLLM([
-        AIMessage(content="", tool_calls=[
-            tool_call("list_memory", {}, 1), tool_call("list_memory", {}, 2),
-        ]),
-        upstream_503(),
-    ]))
+    use_llm(
+        FakeLLM(
+            [
+                AIMessage(
+                    content="",
+                    tool_calls=[
+                        tool_call("list_memory", {}, 1),
+                        tool_call("list_memory", {}, 2),
+                    ],
+                ),
+                upstream_503(),
+            ]
+        )
+    )
     out = agent.ask_jarvis("tidy my memory", "t_fail")
     assert out.kind == turn_budget.FAILED
     assert "unavailable" in (out.cause or ""), "cause names upstream"
@@ -168,40 +199,61 @@ def test_failure_before_any_tool_call(use_llm):
 
 
 def test_abnormal_finish_reason(use_llm):
-    use_llm(FakeLLM([AIMessage(
-        content=[{"type": "text", "text": ""}],
-        response_metadata={"finish_reason": "MALFORMED_FUNCTION_CALL"},
-    )]))
+    use_llm(
+        FakeLLM(
+            [
+                AIMessage(
+                    content=[{"type": "text", "text": ""}],
+                    response_metadata={"finish_reason": "MALFORMED_FUNCTION_CALL"},
+                )
+            ]
+        )
+    )
     out = agent.ask_jarvis("do the thing", "t_finish")
     assert out.kind == turn_budget.FAILED
-    assert last_turn_row().get("error") == "finish_reason: MALFORMED_FUNCTION_CALL", \
+    assert last_turn_row().get("error") == "finish_reason: MALFORMED_FUNCTION_CALL", (
         "recorded in the turn row"
+    )
     assert "MALFORMED_FUNCTION_CALL" in out.text, "reply names it"
 
 
 def test_mirror_cursor_advances_on_failed_turn(use_llm):
     """A failed turn still consumes its mirror block, so it isn't mirrored twice."""
     with open(os.path.join(LOG_DIR, "notifications.jsonl"), "w", encoding="utf-8") as f:
-        f.write(json.dumps({
-            "ts": datetime.now(timezone.utc).isoformat(), "event": "heartbeat",
-            "message": "morning briefing",
-        }) + "\n")
+        f.write(
+            json.dumps(
+                {
+                    "ts": datetime.now(UTC).isoformat(),
+                    "event": "heartbeat",
+                    "message": "morning briefing",
+                }
+            )
+            + "\n"
+        )
     use_llm(FakeLLM([upstream_503()]))
     agent.ask_jarvis("reply to briefing", OWNER_THREAD_ID)
     block, _ = pending_mirrors.drain_pending()
     assert block is None, "drained block not re-delivered after failure"
-    mirrors = [m for m in thread_messages(OWNER_THREAD_ID)
-               if isinstance(m, HumanMessage) and "morning briefing" in str(m.content)]
+    mirrors = [
+        m
+        for m in thread_messages(OWNER_THREAD_ID)
+        if isinstance(m, HumanMessage) and "morning briefing" in str(m.content)
+    ]
     assert len(mirrors) == 1, "block present once in the thread"
 
 
 # --- Heartbeat tick failures ----------------------------------------------------
 
+
 def test_failed_tick_notifies_owner(use_llm, fake_outbox, due, run_tick):
-    use_llm(FakeLLM([
-        AIMessage(content="", tool_calls=[tool_call("list_memory", {}, 10)]),
-        upstream_503(),
-    ]))
+    use_llm(
+        FakeLLM(
+            [
+                AIMessage(content="", tool_calls=[tool_call("list_memory", {}, 10)]),
+                upstream_503(),
+            ]
+        )
+    )
     run_tick()
     sent = notices(fake_outbox)
     assert len(sent) == 1, "one notice sent"
@@ -218,13 +270,25 @@ def test_acked_tick_sends_no_failure_notice(use_llm, fake_outbox, due, run_tick)
     assert [e for e, _ in notices(fake_outbox) if e == "heartbeat+tick_failed"] == []
 
 
-def test_unsaved_tick_ignores_previous_ack(use_llm, fake_outbox, due, stamped, run_tick, monkeypatch):
+def test_unsaved_tick_ignores_previous_ack(
+    use_llm, fake_outbox, due, stamped, run_tick, monkeypatch
+):
     """A tick that fails before its input is checkpointed must not pick up the
     previous tick's ack: no stale briefing, no stale stamp, a failure notice."""
-    use_llm(FakeLLM([
-        ack_call(12, acted=["inbox-check"], notify=True, notification_text="OLD BRIEFING", summary="sent"),
-        AIMessage(content="tick done"),
-    ]))
+    use_llm(
+        FakeLLM(
+            [
+                ack_call(
+                    12,
+                    acted=["inbox-check"],
+                    notify=True,
+                    notification_text="OLD BRIEFING",
+                    summary="sent",
+                ),
+                AIMessage(content="tick done"),
+            ]
+        )
+    )
     run_tick()
     assert [t for _, t in fake_outbox.sent] == ["OLD BRIEFING"], "setup: briefing sent"
     fake_outbox.clear()
@@ -245,21 +309,25 @@ def test_failed_tick_notice_through_real_outbox(use_llm, due, run_tick, monkeypa
     """A broken tick's notice is logged as a heartbeat row marked tick_failed,
     and the pending-mirror drain carries it into the owner thread."""
     channel = FakeChannel()
-    monkeypatch.setattr(factory, "default_outbox",
-                        lambda: Outbox(channel, log_sink=async_append_notification_log))
+    monkeypatch.setattr(
+        factory, "default_outbox", lambda: Outbox(channel, log_sink=async_append_notification_log)
+    )
     use_llm(FakeLLM([upstream_503()]))
     run_tick()
     with open(os.path.join(LOG_DIR, "notifications.jsonl"), encoding="utf-8") as f:
         row = json.loads(f.readlines()[-1])
     assert len(channel.texts) == 1, "notice delivered"
-    assert (row.get("event"), row.get("tick_failed")) == ("heartbeat", True), \
+    assert (row.get("event"), row.get("tick_failed")) == ("heartbeat", True), (
         "logged as a heartbeat row marked tick_failed"
+    )
     block, _ = pending_mirrors.drain_pending()
-    assert "[Heartbeat] Heartbeat check at" in (block or ""), \
+    assert "[Heartbeat] Heartbeat check at" in (block or ""), (
         "mirrored into the owner thread as [Heartbeat]"
+    )
 
 
 # --- Error classification, and telemetry that cannot fail a turn ----------------
+
 
 class FakeAPIError(Exception):
     def __init__(self, code, msg):
@@ -270,10 +338,13 @@ class FakeAPIError(Exception):
 def test_describe_error():
     wrapped = RuntimeError("Error calling model")
     wrapped.__cause__ = FakeAPIError(503, "UNAVAILABLE")
-    assert turn_budget.describe_error(wrapped) == \
-        "the model service was unavailable (overloaded upstream)", "status code through the cause chain"
-    assert "internal error" in turn_budget.describe_error(FakeAPIError(400, "bad arg near 503")), \
+    assert (
+        turn_budget.describe_error(wrapped)
+        == "the model service was unavailable (overloaded upstream)"
+    ), "status code through the cause chain"
+    assert "internal error" in turn_budget.describe_error(FakeAPIError(400, "bad arg near 503")), (
         "a 400 mentioning 503 is not upstream"
+    )
 
 
 def test_telemetry_failure_does_not_fail_turn(use_llm, monkeypatch):
@@ -281,15 +352,20 @@ def test_telemetry_failure_does_not_fail_turn(use_llm, monkeypatch):
         raise OSError(28, "No space left on device")
 
     monkeypatch.setattr(store, "write", full_disk)
-    use_llm(FakeLLM([
-        AIMessage(content="", tool_calls=[tool_call("list_memory", {}, 20)]),
-        AIMessage(content="still fine"),
-    ]))
+    use_llm(
+        FakeLLM(
+            [
+                AIMessage(content="", tool_calls=[tool_call("list_memory", {}, 20)]),
+                AIMessage(content="still fine"),
+            ]
+        )
+    )
     out = agent.ask_jarvis("disk is full", "t_disk")
     assert (out.kind, out.text) == (turn_budget.COMPLETED, "still fine")
 
 
 # --- Trim at turn boundaries ----------------------------------------------------
+
 
 def alternating(n):
     return [HumanMessage(f"h{i}") if i % 2 == 0 else AIMessage(f"a{i}") for i in range(n)]
@@ -301,14 +377,19 @@ def _said(m, text):
 
 
 def test_reducer_trims_only_at_turn_start():
-    assert len(agent._add_and_trim(
-        alternating(50), [ToolMessage(content="r", tool_call_id="x")])) == 51, \
-        "non-turn write never trims"
-    assert len(agent._add_and_trim(alternating(80), [HumanMessage("next")])) <= agent.MAX_MESSAGES, \
-        "turn start trims to the cap"
-    assert [m.content for m in agent._add_and_trim(
-        alternating(80), [HumanMessage("[mirror]"), HumanMessage("reply")])][-2:] == ["[mirror]", "reply"], \
-        "a mirror block and its message stay together"
+    assert (
+        len(agent._add_and_trim(alternating(50), [ToolMessage(content="r", tool_call_id="x")]))
+        == 51
+    ), "non-turn write never trims"
+    assert (
+        len(agent._add_and_trim(alternating(80), [HumanMessage("next")])) <= agent.MAX_MESSAGES
+    ), "turn start trims to the cap"
+    assert [
+        m.content
+        for m in agent._add_and_trim(
+            alternating(80), [HumanMessage("[mirror]"), HumanMessage("reply")]
+        )
+    ][-2:] == ["[mirror]", "reply"], "a mirror block and its message stay together"
 
 
 def test_fanout_turn_keeps_its_input(use_llm):
@@ -318,12 +399,20 @@ def test_fanout_turn_keeps_its_input(use_llm):
         agent.ask_jarvis(f"chat {i}", "t_fanout")
     # The incidents' shape: several moderate fan-outs adding up past the cap.
     steps, per_step = 3, 20
-    rec = use_llm(FakeLLM([
-        AIMessage(content="", tool_calls=[
-            tool_call("list_memory", {}, 1000 * step + n) for n in range(per_step)
-        ])
-        for step in range(steps)
-    ] + [AIMessage(content="done fanning out")]))
+    rec = use_llm(
+        FakeLLM(
+            [
+                AIMessage(
+                    content="",
+                    tool_calls=[
+                        tool_call("list_memory", {}, 1000 * step + n) for n in range(per_step)
+                    ],
+                )
+                for step in range(steps)
+            ]
+            + [AIMessage(content="done fanning out")]
+        )
+    )
     out = agent.ask_jarvis("FANOUT REQUEST", "t_fanout")
     assert out.kind == turn_budget.COMPLETED, "turn completes"
     last = rec.sent[-1][1:]  # drop the system prompt
@@ -336,8 +425,9 @@ def test_fanout_turn_keeps_its_input(use_llm):
     rec = use_llm(FakeLLM([AIMessage(content="ok")]))
     agent.ask_jarvis("continue", "t_fanout")
     sent_next = rec.sent[0][1:]
-    assert any(isinstance(m, AIMessage) and m.content == "done fanning out" for m in sent_next), \
+    assert any(isinstance(m, AIMessage) and m.content == "done fanning out" for m in sent_next), (
         "next turn still sees the long turn's answer"
+    )
     assert _said(sent_next[0], "FANOUT REQUEST"), "next turn starts on the long turn's input"
 
     use_llm(FakeLLM([AIMessage(content="ok again")]))
@@ -348,6 +438,7 @@ def test_fanout_turn_keeps_its_input(use_llm):
 
 
 # --- Turn budget enforced in the graph ------------------------------------------
+
 
 def test_step_budget(use_llm, set_budget):
     """The call that reaches the limit is the last, made without tools."""
@@ -364,8 +455,9 @@ def test_step_budget(use_llm, set_budget):
     assert last_turn_row().get("outcome") == "budget_exhausted", "turn row outcome"
     msgs = thread_messages("t_steps")
     assert not has_notice(msgs), "notice never persisted"
-    assert isinstance(msgs[-1], AIMessage) and not msgs[-1].tool_calls, \
+    assert isinstance(msgs[-1], AIMessage) and not msgs[-1].tool_calls, (
         "thread ends on the tool-free answer"
+    )
 
 
 def test_wrap_up(use_llm, set_budget):
@@ -377,8 +469,9 @@ def test_wrap_up(use_llm, set_budget):
     assert out.kind == turn_budget.WRAPPED_UP, "answering after the notice is wrapped_up"
     assert out.finished, "counts as finished"
     assert "Wrapped up early" in out.text, "code flags the reply as wrapped up early"
-    assert "not from the owner" in turn_budget.POLICIES["user"].wrap_up_notice, \
+    assert "not from the owner" in turn_budget.POLICIES["user"].wrap_up_notice, (
         "notice says it is not from the owner"
+    )
 
 
 def test_deadline(use_llm, set_budget):
@@ -391,8 +484,10 @@ def test_deadline(use_llm, set_budget):
     assert out.cause == "it ran out of time"
     assert time.monotonic() - t0 < 2.5, "ended near the deadline"
     timeouts = [kw.get("timeout") for _, _, kw in loop.log]
-    assert all(t is not None and agent.MIN_CALL_TIMEOUT_S <= t <= agent.LLM_CALL_TIMEOUT_S
-               for t in timeouts), "every call got a capped timeout"
+    assert all(
+        t is not None and agent.MIN_CALL_TIMEOUT_S <= t <= agent.LLM_CALL_TIMEOUT_S
+        for t in timeouts
+    ), "every call got a capped timeout"
 
 
 def test_a_dream_call_gets_longer_than_a_chat_call(use_llm):
@@ -406,12 +501,16 @@ def test_a_dream_call_gets_longer_than_a_chat_call(use_llm):
 
 def test_dream_max_tokens_with_partial_text_fails(use_llm):
     """A dream turn cut off at MAX_TOKENS fails even when partial text was emitted."""
-    use_llm(FakeLLM([
-        AIMessage(
-            content="Facts\n1. USER.md: partial text cut off",
-            response_metadata={"finish_reason": "MAX_TOKENS"},
-        ),
-    ]))
+    use_llm(
+        FakeLLM(
+            [
+                AIMessage(
+                    content="Facts\n1. USER.md: partial text cut off",
+                    response_metadata={"finish_reason": "MAX_TOKENS"},
+                ),
+            ]
+        )
+    )
     out = agent.ask_jarvis("review", "dream", scope="dream")
     assert out.kind == turn_budget.FAILED and not out.finished
     assert last_turn_row().get("error") == "finish_reason: MAX_TOKENS"
@@ -419,12 +518,16 @@ def test_dream_max_tokens_with_partial_text_fails(use_llm):
 
 def test_user_max_tokens_with_partial_text_still_completes(use_llm):
     """Non-dream scopes still return partial text when MAX_TOKENS is hit."""
-    use_llm(FakeLLM([
-        AIMessage(
-            content="Here is a long answer that hit the limit",
-            response_metadata={"finish_reason": "MAX_TOKENS"},
-        ),
-    ]))
+    use_llm(
+        FakeLLM(
+            [
+                AIMessage(
+                    content="Here is a long answer that hit the limit",
+                    response_metadata={"finish_reason": "MAX_TOKENS"},
+                ),
+            ]
+        )
+    )
     out = agent.ask_jarvis("tell me a lot", "t_user_max")
     assert out.kind == turn_budget.COMPLETED
     assert "long answer" in out.text
@@ -453,42 +556,56 @@ def test_exhausted_tick_notifies_owner(use_llm, set_budget, fake_outbox, due, ru
 def test_failing_last_call_keeps_budget_outcome(use_llm, set_budget):
     """The tool-free last call itself failing keeps the budget outcome."""
     set_budget("user", max_llm_calls=3)
-    use_llm(FakeLLM([
-        AIMessage(content="", tool_calls=[tool_call("list_memory", {}, 7001)]),
-        AIMessage(content="", tool_calls=[tool_call("list_memory", {}, 7002)]),
-        upstream_503(),
-    ]))
+    use_llm(
+        FakeLLM(
+            [
+                AIMessage(content="", tool_calls=[tool_call("list_memory", {}, 7001)]),
+                AIMessage(content="", tool_calls=[tool_call("list_memory", {}, 7002)]),
+                upstream_503(),
+            ]
+        )
+    )
     out = agent.ask_jarvis("long job", "t_exhaust_fail")
     assert out.kind == turn_budget.BUDGET_EXHAUSTED, "still budget_exhausted"
     assert "Stopped early" in out.text, "keeps the Stopped early line"
 
 
-def test_tick_wrap_up_stamps_only_finished(use_llm, set_budget, fake_outbox, due, stamped, run_tick):
+def test_tick_wrap_up_stamps_only_finished(
+    use_llm, set_budget, fake_outbox, due, stamped, run_tick
+):
     """The tick acks only what it finished; only that stamps."""
     set_budget("heartbeat", max_llm_calls=5)
     due("inbox-check", "weekly-review")
-    use_llm(FakeLLM([
-        AIMessage(content="", tool_calls=[tool_call("list_memory", {}, 7100 + n)])
-        for n in range(3)
-    ] + [
-        ack_call(7200, acted=["inbox-check"], summary="partial"),
-        AIMessage(content="did inbox-check; weekly-review not done"),
-    ]))
+    use_llm(
+        FakeLLM(
+            [
+                AIMessage(content="", tool_calls=[tool_call("list_memory", {}, 7100 + n)])
+                for n in range(3)
+            ]
+            + [
+                ack_call(7200, acted=["inbox-check"], summary="partial"),
+                AIMessage(content="did inbox-check; weekly-review not done"),
+            ]
+        )
+    )
     run_tick()
     assert stamped == ["inbox-check"], "only the finished task stamps"
-    assert [e for e, _ in notices(fake_outbox) if e == "heartbeat+tick_failed"] == [], \
+    assert [e for e, _ in notices(fake_outbox) if e == "heartbeat+tick_failed"] == [], (
         "acked tick sends no failure notice"
+    )
 
 
 # --- Budget telemetry -----------------------------------------------------------
+
 
 def test_budget_telemetry(use_llm, set_budget):
     set_budget("user", max_llm_calls=10)
     use_llm(LoopingLLM())
     agent.ask_jarvis("run out", "t_tele")
     row = last_turn_row()
-    assert row.get("budget", {}).get("limits", {}).get("max_llm_calls") == 10, \
+    assert row.get("budget", {}).get("limits", {}).get("max_llm_calls") == 10, (
         "budget block records the limits in force"
+    )
     assert row["budget"]["exhausted_by"] == "steps", "budget block records which limit ended it"
     assert row["budget"]["wrapped_up"], "budget block records the wrap-up notice"
 
@@ -497,14 +614,16 @@ def test_budget_telemetry(use_llm, set_budget):
     use_llm(LoopingLLM())
     agent.ask_jarvis("run out fast", "t_tele2")
     budget = last_turn_row()["budget"]
-    assert (budget["exhausted_by"], budget["wrapped_up"]) == ("steps", False), \
+    assert (budget["exhausted_by"], budget["wrapped_up"]) == ("steps", False), (
         "a stop that skipped the notice is visible"
+    )
 
     use_llm(FakeLLM([AIMessage(content="quick")]))
     agent.ask_jarvis("quick", "t_tele")
     budget = last_turn_row()["budget"]
-    assert (budget["exhausted_by"], budget["wrapped_up"]) == (None, False), \
+    assert (budget["exhausted_by"], budget["wrapped_up"]) == (None, False), (
         "a normal turn records no exhaustion"
+    )
 
 
 def test_usage_report_counts_budget_stops(use_llm, set_budget):
@@ -519,8 +638,9 @@ def test_usage_report_counts_budget_stops(use_llm, set_budget):
 
     rows = summarize_usage(group_by="scope")
     user = next(r for r in rows if r["group"] == "user")
-    failed = sum(1 for r in load_turns()
-                 if r.get("scope") == "user" and r.get("outcome") == "failed")
+    failed = sum(
+        1 for r in load_turns() if r.get("scope") == "user" and r.get("outcome") == "failed"
+    )
     assert user["errors"] == failed == 1, "budget stops are not counted as errors"
     assert user["exhausted_by"].get("steps", 0) >= 1, "stopped-early turns counted by limit"
     report = format_usage_table(rows, title="**Usage**")

@@ -91,9 +91,7 @@ def _hub_kind(mime_type: str | None) -> str:
 
 def _item(row: sqlite3.Row, schema: dict) -> dict[str, Any]:
     st = schema["status"]
-    file_fields = {
-        f["name"] for f in schema.get("fields", []) if f.get("type") == "file"
-    }
+    file_fields = {f["name"] for f in schema.get("fields", []) if f.get("type") == "file"}
     raw_fields = json.loads(row["extra"])
     if file_fields:
         raw_fields = {
@@ -213,6 +211,7 @@ def _update_sync(item_id: int, changes: dict[str, Any]) -> dict[str, Any]:
     def run(conn):
         row, coll, _ = item_ops.update(conn, item_id, **changes)
         return {"item": _item(row, json.loads(coll["schema"]))}
+
     return _write(run)
 
 
@@ -226,6 +225,7 @@ def _quick_add_sync(collection_id: int, title: str, section: str) -> dict[str, A
         ids, _, _ = item_ops.add(conn, coll, [{"title": title, "section": section}])
         row = conn.execute("SELECT * FROM items WHERE item_id = ?", (ids[0],)).fetchone()
         return {"item": _item(row, json.loads(coll["schema"]))}
+
     return _write(run)
 
 
@@ -233,6 +233,7 @@ def _delete_sync(item_id: int) -> dict[str, Any]:
     def run(conn):
         item, _ = item_ops.delete(conn, item_id)
         return {"deleted": item["item_id"]}
+
     return _write(run)
 
 
@@ -265,7 +266,9 @@ async def _delete_item(params: dict[str, str]) -> Any:
     return await asyncio.to_thread(_delete_sync, _int(params, "item_id"))
 
 
-def _read_file_sync(file_id: str, channel_name: str) -> tuple[file_store.FileRecord, bytes, str | None]:
+def _read_file_sync(
+    file_id: str, channel_name: str
+) -> tuple[file_store.FileRecord, bytes, str | None]:
     rec = file_store.get(file_id)
     if rec is None:
         raise AppNotFound(f"No file {file_id}")
@@ -300,9 +303,7 @@ async def _file(params: dict[str, str]) -> Any:
     uploaded = await channel.upload_attachment(
         rec.kind, data, filename=rec.filename, mime_type=rec.mime_type
     )
-    await asyncio.to_thread(
-        file_store.link_origin, rec.id, channel.name, uploaded["attachment_id"]
-    )
+    await asyncio.to_thread(file_store.link_origin, rec.id, channel.name, uploaded["attachment_id"])
     return uploaded
 
 
@@ -312,16 +313,18 @@ COLLECTIONS_APP = register_app(
         name="Collections",
         entries=(
             AppEntry(id="home", method="GET", handler=_home),
-            AppEntry(id="collection", method="GET", params=("collection_id",),
-                     handler=_collection),
-            AppEntry(id="file", method="GET", params=("file_id",),
-                     handler=_file),
-            AppEntry(id="update_item", method="POST", params=("item_id", "changes"),
-                     handler=_update_item),
-            AppEntry(id="quick_add", method="POST",
-                     params=("collection_id", "title", "section"), handler=_quick_add),
-            AppEntry(id="delete_item", method="POST", params=("item_id",),
-                     handler=_delete_item),
+            AppEntry(id="collection", method="GET", params=("collection_id",), handler=_collection),
+            AppEntry(id="file", method="GET", params=("file_id",), handler=_file),
+            AppEntry(
+                id="update_item", method="POST", params=("item_id", "changes"), handler=_update_item
+            ),
+            AppEntry(
+                id="quick_add",
+                method="POST",
+                params=("collection_id", "title", "section"),
+                handler=_quick_add,
+            ),
+            AppEntry(id="delete_item", method="POST", params=("item_id",), handler=_delete_item),
         ),
     )
 )

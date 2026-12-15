@@ -60,8 +60,7 @@ def _parse_rows(rows: list) -> list[FormRow]:
                 fields.append(TextField(**kwargs))
             else:
                 raise ValueError(
-                    f"field {f.get('field_id')!r}: type must be 'text' or 'number', "
-                    f"got {ftype!r}"
+                    f"field {f.get('field_id')!r}: type must be 'text' or 'number', got {ftype!r}"
                 )
         parsed.append(FormRow(label=row.get("label", ""), fields=tuple(fields)))
     return parsed

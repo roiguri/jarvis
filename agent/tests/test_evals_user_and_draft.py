@@ -57,9 +57,7 @@ def _construct_mapping(loader: _UniqueKeyLoader, node: yaml.MappingNode, deep: b
     return loader.construct_mapping(node, deep=deep)
 
 
-_UniqueKeyLoader.add_constructor(
-    yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _construct_mapping
-)
+_UniqueKeyLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _construct_mapping)
 
 
 def test_user_scope_cases_discovered_and_complete():
@@ -96,7 +94,9 @@ def test_all_user_eval_cases_have_valid_schema_and_real_tool_names():
                 assert tool_name in registered_tools, f"{path.name}: unknown tool {tool_name!r}"
         for key in ("called_with", "not_called_with"):
             for spec in expect.get(key) or []:
-                assert spec["tool"] in registered_tools, f"{path.name}: unknown tool {spec['tool']!r}"
+                assert spec["tool"] in registered_tools, (
+                    f"{path.name}: unknown tool {spec['tool']!r}"
+                )
         for stub_tool in (case.get("stubs") or {}).keys():
             assert stub_tool in registered_tools, f"{path.name}: unknown stub tool {stub_tool!r}"
 

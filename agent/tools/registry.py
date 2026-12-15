@@ -17,7 +17,6 @@ import pkgutil
 from dataclasses import dataclass
 
 import yaml
-
 from langchain_core.tools import BaseTool
 
 logger = logging.getLogger(__name__)
@@ -89,9 +88,7 @@ def _parent_of(ns: str) -> str | None:
     return ns.split("/", 1)[0] if "/" in ns else None
 
 
-def _visible(
-    entry: RegisteredTool, scope: str | None, active_skills: set[str] | None
-) -> bool:
+def _visible(entry: RegisteredTool, scope: str | None, active_skills: set[str] | None) -> bool:
     """Core tools are always bound; a skill tool is bound only when its
     namespace is in active_skills. A tool registered with ``scopes`` is
     additionally bound only when the turn's scope is in that tuple."""
@@ -156,7 +153,7 @@ def _parse_frontmatter(text: str) -> tuple[dict, str]:
     if end == -1:
         return {}, text.strip()
     fm_block = rest[:end]
-    body = rest[end + 4:].lstrip("\n").strip()
+    body = rest[end + 4 :].lstrip("\n").strip()
     try:
         meta = yaml.safe_load(fm_block) or {}
         if not isinstance(meta, dict):
@@ -180,9 +177,7 @@ def _skill_meta(namespace: str) -> tuple[str, str]:
     return str(meta.get("description", "")).strip(), body
 
 
-def compact_skill_list(
-    scope: str | None = None, active_skills: set[str] | None = None
-) -> str:
+def compact_skill_list(scope: str | None = None, active_skills: set[str] | None = None) -> str:
     """The prompt skill block, sourced from each skill's SKILL.md:
 
     - one ``- <ns>: <description>`` line per top-level skill (always);
@@ -252,9 +247,7 @@ def registered_counts() -> tuple[int, int, int]:
     """(core tool count, skill tool count, distinct skill-namespace count)."""
     core = sum(1 for e in _REGISTRY.values() if e.namespace == CORE_NAMESPACE)
     skill = sum(1 for e in _REGISTRY.values() if e.namespace != CORE_NAMESPACE)
-    namespaces = {
-        e.namespace for e in _REGISTRY.values() if e.namespace != CORE_NAMESPACE
-    }
+    namespaces = {e.namespace for e in _REGISTRY.values() if e.namespace != CORE_NAMESPACE}
     return core, skill, len(namespaces)
 
 
@@ -263,8 +256,6 @@ def skill_namespaces() -> set[str]:
     plus every derived parent. A parent (e.g. ``media``) owns no tools of its
     own but is a valid activate_skill target — it expands its sub-skills in
     the prompt as a discovery aid."""
-    leaves = {
-        e.namespace for e in _REGISTRY.values() if e.namespace != CORE_NAMESPACE
-    }
+    leaves = {e.namespace for e in _REGISTRY.values() if e.namespace != CORE_NAMESPACE}
     parents = {p for ns in leaves if (p := _parent_of(ns))}
     return leaves | parents

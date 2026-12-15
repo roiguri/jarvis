@@ -21,10 +21,10 @@ double-fire on the same calendar day.
 from __future__ import annotations
 
 import logging
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import UTC, date, datetime, time, timedelta
 
-from timeutils import owner_tz
 from signals.store import default_signal_store
+from timeutils import owner_tz
 from tools.google_health.google_health_tools import _latest_sleep_end_local
 from triggers import gates, store
 from triggers.gates import Cancel, GateResult, Upsert, gate, gate_handler
@@ -41,7 +41,7 @@ HARD_FALLBACK_TIME = time(9, 0)
 
 
 def _now_utc() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def _key(task: str, day: date) -> str:
@@ -71,7 +71,9 @@ def _check_watch_sleep_end() -> datetime | None:
     try:
         return _latest_sleep_end_local(nights=1)
     except Exception:
-        logger.warning("wake_up gate: Google Health sleep check failed; falling back", exc_info=True)
+        logger.warning(
+            "wake_up gate: Google Health sleep check failed; falling back", exc_info=True
+        )
         return None
 
 
@@ -86,7 +88,7 @@ def _prev_alarm_has_not_rung(prev_sched: dict, now_utc: datetime) -> bool:
     if prev_sched.get("source") != "alarm" or not prev_sched.get("at"):
         return False
     try:
-        prev_at = datetime.fromisoformat(prev_sched["at"]).astimezone(timezone.utc)
+        prev_at = datetime.fromisoformat(prev_sched["at"]).astimezone(UTC)
     except ValueError:
         return False
     return now_utc < prev_at - ALARM_OFFSET
@@ -106,7 +108,7 @@ def check(state: dict | None) -> GateResult:
     signal = default_signal_store().get("next_alarm", max_age=SIGNAL_MAX_AGE, now=now_utc)
     alarm_target: tuple[date, datetime, str] | None = None
     if signal is not None and signal.payload.next_alarm_at is not None:
-        alarm_utc = signal.payload.next_alarm_at.astimezone(timezone.utc)
+        alarm_utc = signal.payload.next_alarm_at.astimezone(UTC)
         alarm_local = alarm_utc.astimezone(tz)
         alarm_day = alarm_local.date()
         target_utc = alarm_utc + ALARM_OFFSET
@@ -176,13 +178,21 @@ def check(state: dict | None) -> GateResult:
                 upserts.append((today_key, now_utc, f"Wake-up trigger ({reason})."))
                 messages.append(reason)
                 if not new_sched:
-                    new_sched = {"date": today.isoformat(), "at": now_utc.isoformat(), "source": "watch"}
+                    new_sched = {
+                        "date": today.isoformat(),
+                        "at": now_utc.isoformat(),
+                        "source": "watch",
+                    }
             elif now_local.time() >= HARD_FALLBACK_TIME:
                 reason = f"Morning fallback at {now_local.strftime('%H:%M')} local time"
                 upserts.append((today_key, now_utc, f"Wake-up trigger ({reason})."))
                 messages.append(reason)
                 if not new_sched:
-                    new_sched = {"date": today.isoformat(), "at": now_utc.isoformat(), "source": "fallback"}
+                    new_sched = {
+                        "date": today.isoformat(),
+                        "at": now_utc.isoformat(),
+                        "source": "fallback",
+                    }
 
     new_state = {"scheduled": new_sched} if new_sched else {}
     if cancel_keys or upserts:

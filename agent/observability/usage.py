@@ -11,12 +11,11 @@ functions stay pure and easy to test.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Literal
-from timeutils import ISRAEL_TZ as _IL_TZ
 
 from observability import store
-
+from timeutils import ISRAEL_TZ as _IL_TZ
 
 GroupBy = Literal["day", "week", "scope", "day+scope", "model", "scope+model"]
 
@@ -136,8 +135,8 @@ def _iso(dt: datetime) -> str:
     """UTC ISO text, the form every row's ``ts`` is stored in, so the range
     filter can compare strings."""
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone(timezone.utc).isoformat()
+        dt = dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC).isoformat()
 
 
 def load_turns(
@@ -193,7 +192,7 @@ def _bucket_key(rec: dict, group_by: GroupBy) -> str:
     bucket boundary matches the user's day, not UTC midnight."""
     ts = datetime.fromisoformat(rec["ts"])
     if ts.tzinfo is None:
-        ts = ts.replace(tzinfo=timezone.utc)
+        ts = ts.replace(tzinfo=UTC)
     local = ts.astimezone(_IL_TZ)
     day = local.date().isoformat()
     scope = rec.get("scope", "?")
@@ -393,8 +392,13 @@ def _unpriced_note(models: list[str]) -> str:
 
 
 def _extras(
-    no_action: int, ticks: int, errors: int, unpriced: list[str],
-    wrapped_up: int = 0, exhausted: int = 0, exhausted_by: dict | None = None,
+    no_action: int,
+    ticks: int,
+    errors: int,
+    unpriced: list[str],
+    wrapped_up: int = 0,
+    exhausted: int = 0,
+    exhausted_by: dict | None = None,
 ) -> list[str]:
     """The optional trailing annotations shared by the totals block and each
     row. Returned as parts so callers choose their own separator — the totals
@@ -424,8 +428,13 @@ def _row_line(r: dict) -> str:
     one line. Same reasoning as the /help handler.
     """
     parts = _extras(
-        r.get("no_action_count", 0), r.get("heartbeat_turns", 0), r.get("errors", 0), r.get("unpriced_models") or [],
-        r.get("wrapped_up", 0), r.get("budget_exhausted", 0), r.get("exhausted_by"),
+        r.get("no_action_count", 0),
+        r.get("heartbeat_turns", 0),
+        r.get("errors", 0),
+        r.get("unpriced_models") or [],
+        r.get("wrapped_up", 0),
+        r.get("budget_exhausted", 0),
+        r.get("exhausted_by"),
     )
     return (
         f"- **{r['group']}** — {r['turns']:,} turn{'s' if r['turns'] != 1 else ''} · "
@@ -433,8 +442,7 @@ def _row_line(r: dict) -> str:
         f"{_cache_pct(r['input_tokens'], r['cache_read_tokens'])}"
         f" → {_human_tokens(r['output_tokens'])} out"
         f"{_reasoning_pct(r['output_tokens'], r.get('reasoning_tokens', 0))} · "
-        f"{_usd(r['usd_cost'])}"
-        + (f" · {' · '.join(parts)}" if parts else "")
+        f"{_usd(r['usd_cost'])}" + (f" · {' · '.join(parts)}" if parts else "")
     )
 
 
@@ -478,9 +486,13 @@ def format_usage_table(rows: list[dict], title: str = "", telemetry_errors: int 
     than a fixed-width table — readable on mobile, no horizontal scroll.
     """
     tele_line = (
-        f"- ⚠ {telemetry_errors} telemetry error{'s' if telemetry_errors != 1 else ''} "
-        "(see the journal)"
-    ) if telemetry_errors else ""
+        (
+            f"- ⚠ {telemetry_errors} telemetry error{'s' if telemetry_errors != 1 else ''} "
+            "(see the journal)"
+        )
+        if telemetry_errors
+        else ""
+    )
     if not rows:
         body = "_No usage records in this period._" + (f"\n\n{tele_line}" if tele_line else "")
         return f"{title}\n\n{body}" if title else body
@@ -521,8 +533,13 @@ def format_usage_table(rows: list[dict], title: str = "", telemetry_errors: int 
 
     totals_unpriced = sorted({m for r in rows for m in (r.get("unpriced_models") or [])})
     extras_parts = _extras(
-        totals_no_action, totals_ticks, totals_errors, totals_unpriced,
-        totals_wrapped, totals_exhausted, totals_exhausted_by,
+        totals_no_action,
+        totals_ticks,
+        totals_errors,
+        totals_unpriced,
+        totals_wrapped,
+        totals_exhausted,
+        totals_exhausted_by,
     )
 
     out: list[str] = []
@@ -568,12 +585,12 @@ def israel_day_range(day_iso: str) -> tuple[datetime, datetime]:
     d = datetime.fromisoformat(day_iso).date()
     start_local = datetime.combine(d, datetime.min.time(), _IL_TZ)
     end_local = start_local + timedelta(days=1)
-    return start_local.astimezone(timezone.utc), end_local.astimezone(timezone.utc)
+    return start_local.astimezone(UTC), end_local.astimezone(UTC)
 
 
 def israel_last_n_days(n: int) -> tuple[datetime, datetime]:
     """[N days ago at 00:00 Israel, tomorrow 00:00 Israel) in UTC. N=7 = last week."""
-    today_local = datetime.now(timezone.utc).astimezone(_IL_TZ).date()
+    today_local = datetime.now(UTC).astimezone(_IL_TZ).date()
     start_local = datetime.combine(today_local - timedelta(days=n - 1), datetime.min.time(), _IL_TZ)
     end_local = datetime.combine(today_local + timedelta(days=1), datetime.min.time(), _IL_TZ)
-    return start_local.astimezone(timezone.utc), end_local.astimezone(timezone.utc)
+    return start_local.astimezone(UTC), end_local.astimezone(UTC)

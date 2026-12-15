@@ -6,15 +6,15 @@ import os
 import httpx
 from langchain_core.tools import tool
 
-from tools.registry import tool_register
 from tools.media._shared import (
+    _NETWORK_ERRORS,
+    _arr_delete,
     _arr_get,
     _arr_post,
     _arr_put,
-    _arr_delete,
-    _NETWORK_ERRORS,
     _preferred_quality_profile,
 )
+from tools.registry import tool_register
 
 
 def _find_radarr_movie(base_url: str, api_key: str, title: str) -> dict | None:
@@ -64,9 +64,7 @@ def search_radarr(title: str) -> str:
         lines = []
         for m in results[:3]:
             status = m.get("status", "unknown")
-            lines.append(
-                f"- {m.get('title')} ({m.get('year', '?')}) [not in library]: {status}"
-            )
+            lines.append(f"- {m.get('title')} ({m.get('year', '?')}) [not in library]: {status}")
         return "Radarr results:\n" + "\n".join(lines)
     except _NETWORK_ERRORS:
         return "Error: Radarr is unreachable."
@@ -84,7 +82,12 @@ def get_radarr_queue() -> str:
     if not base_url or not api_key:
         return "Radarr is not configured (missing RADARR_URL or RADARR_API_KEY)."
     try:
-        data = _arr_get(base_url, api_key, "/api/v3/queue", {"includeUnknownMovieItems": "false", "pageSize": 50})
+        data = _arr_get(
+            base_url,
+            api_key,
+            "/api/v3/queue",
+            {"includeUnknownMovieItems": "false", "pageSize": 50},
+        )
         records = data.get("records", []) if isinstance(data, dict) else data
         if not records:
             return "Radarr download queue is empty."
@@ -115,8 +118,12 @@ def get_radarr_wanted(limit: int = 20) -> str:
     if not base_url or not api_key:
         return "Radarr is not configured."
     try:
-        data = _arr_get(base_url, api_key, "/api/v3/wanted/missing",
-                        {"pageSize": limit, "sortKey": "releaseDate", "sortDirection": "descending"})
+        data = _arr_get(
+            base_url,
+            api_key,
+            "/api/v3/wanted/missing",
+            {"pageSize": limit, "sortKey": "releaseDate", "sortDirection": "descending"},
+        )
         records = data.get("records", []) if isinstance(data, dict) else data
         if not records:
             return "No missing monitored movies in Radarr."
@@ -175,6 +182,7 @@ def get_radarr_library(status: str | None = None) -> str:
 # Radarr — action tools
 # ---------------------------------------------------------------------------
 
+
 @tool_register(namespace="media/radarr")
 @tool
 def add_radarr_movie(title: str, quality_profile: str | None = None) -> str:
@@ -196,27 +204,31 @@ def add_radarr_movie(title: str, quality_profile: str | None = None) -> str:
         if not profiles:
             return "No quality profiles configured in Radarr."
         if quality_profile:
-            match = next((p for p in profiles if quality_profile.lower() in p["name"].lower()), None)
+            match = next(
+                (p for p in profiles if quality_profile.lower() in p["name"].lower()), None
+            )
             if not match:
                 available = ", ".join(p["name"] for p in profiles)
                 return f"Quality profile '{quality_profile}' not found. Available: {available}"
             profile_id, profile_name = match["id"], match["name"]
         else:
-            profile_id, profile_name = _preferred_quality_profile(base_url, api_key, "/api/v3/movie")
+            profile_id, profile_name = _preferred_quality_profile(
+                base_url, api_key, "/api/v3/movie"
+            )
         root_folders = _arr_get(base_url, api_key, "/api/v3/rootfolder")
         if not root_folders:
             return "No root folders configured in Radarr."
 
         payload = {
-            "title":            movie["title"],
-            "tmdbId":           movie["tmdbId"],
-            "year":             movie.get("year", 0),
+            "title": movie["title"],
+            "tmdbId": movie["tmdbId"],
+            "year": movie.get("year", 0),
             "qualityProfileId": profile_id,
-            "rootFolderPath":   root_folders[0]["path"],
-            "monitored":        True,
-            "addOptions":       {"searchForMovie": True},
-            "titleSlug":        movie.get("titleSlug", ""),
-            "images":           movie.get("images", []),
+            "rootFolderPath": root_folders[0]["path"],
+            "monitored": True,
+            "addOptions": {"searchForMovie": True},
+            "titleSlug": movie.get("titleSlug", ""),
+            "images": movie.get("images", []),
         }
         result = _arr_post(base_url, api_key, "/api/v3/movie", payload)
         return (
@@ -267,8 +279,12 @@ def trigger_radarr_search(title: str) -> str:
         movie = _find_radarr_movie(base_url, api_key, title)
         if not movie:
             return f"Movie '{title}' not found in Radarr library."
-        result = _arr_post(base_url, api_key, "/api/v3/command",
-                           {"name": "MoviesSearch", "movieIds": [movie["id"]]})
+        result = _arr_post(
+            base_url,
+            api_key,
+            "/api/v3/command",
+            {"name": "MoviesSearch", "movieIds": [movie["id"]]},
+        )
         return f"Search triggered for '{movie['title']}' (command ID: {result.get('id')})."
     except _NETWORK_ERRORS:
         return "Error: Radarr is unreachable."
@@ -289,8 +305,7 @@ def delete_radarr_movie(title: str) -> str:
         movie = _find_radarr_movie(base_url, api_key, title)
         if not movie:
             return f"Movie '{title}' not found in Radarr library."
-        _arr_delete(base_url, api_key, f"/api/v3/movie/{movie['id']}",
-                    {"deleteFiles": "false"})
+        _arr_delete(base_url, api_key, f"/api/v3/movie/{movie['id']}", {"deleteFiles": "false"})
         return f"'{movie['title']}' removed from Radarr (file kept on disk)."
     except _NETWORK_ERRORS:
         return "Error: Radarr is unreachable."
@@ -305,6 +320,7 @@ def delete_radarr_movie_with_files(title: str) -> str:
     This is irreversible — sends a confirmation request before executing.
     Use when the user explicitly wants to free up disk space by deleting a movie."""
     from gateway.factory import get_confirmation
+
     base_url = os.getenv("RADARR_URL")
     api_key = os.getenv("RADARR_API_KEY")
     if not base_url or not api_key:
@@ -354,20 +370,22 @@ def remove_from_radarr_queue(title: str) -> str:
     if not base_url or not api_key:
         return "Radarr is not configured."
     try:
-        data = _arr_get(base_url, api_key, "/api/v3/queue",
-                        {"includeUnknownMovieItems": "false", "pageSize": 100})
+        data = _arr_get(
+            base_url,
+            api_key,
+            "/api/v3/queue",
+            {"includeUnknownMovieItems": "false", "pageSize": 100},
+        )
         records = data.get("records", []) if isinstance(data, dict) else data
         title_lower = title.lower()
-        matches = [
-            r for r in records
-            if title_lower in r.get("movie", {}).get("title", "").lower()
-        ]
+        matches = [r for r in records if title_lower in r.get("movie", {}).get("title", "").lower()]
         if not matches:
             return f"No queue items found for '{title}' in Radarr."
         removed = []
         for item in matches:
-            _arr_delete(base_url, api_key, f"/api/v3/queue/{item['id']}",
-                        {"removeFromClient": "true"})
+            _arr_delete(
+                base_url, api_key, f"/api/v3/queue/{item['id']}", {"removeFromClient": "true"}
+            )
             removed.append(item.get("movie", {}).get("title", str(item["id"])))
         return f"Removed {len(removed)} item(s) from Radarr queue: {', '.join(removed)}."
     except _NETWORK_ERRORS:
@@ -402,4 +420,3 @@ def set_radarr_quality_profile(title: str, quality_profile: str) -> str:
         return "Error: Radarr is unreachable."
     except httpx.HTTPStatusError as e:
         return f"Error: Radarr returned {e.response.status_code}."
-

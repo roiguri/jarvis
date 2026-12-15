@@ -1,18 +1,21 @@
 """The file store: ids, adding, states, derived content, collection, references."""
+
 import os
 import shutil
 import threading
+from contextlib import closing
 from datetime import timedelta
 
 import pytest
-from contextlib import closing
 
 import config
 from files import blobs, ids, index, references, store
 
-PNG = (b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02"
-       b"\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc\xf8\x0f\x00\x00\x01\x01\x00\x05"
-       b"\x18\xd8N\x00\x00\x00\x00IEND\xaeB`\x82")
+PNG = (
+    b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02"
+    b"\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc\xf8\x0f\x00\x00\x01\x01\x00\x05"
+    b"\x18\xd8N\x00\x00\x00\x00IEND\xaeB`\x82"
+)
 
 
 @pytest.fixture(autouse=True)
@@ -32,21 +35,25 @@ def _age_bytes(sha, seconds=3600):
 
 # --- ids -------------------------------------------------------------------
 
+
 def test_new_ids_are_well_formed_and_distinct():
     made = {ids.new_id() for _ in range(2000)}
     assert len(made) == 2000
     assert all(ids.normalize(i) == i for i in made)
 
 
-@pytest.mark.parametrize("raw,want", [
-    ("file:k7m2q9xd", "file:k7m2q9xd"),
-    ("K7M2Q9XD", "file:k7m2q9xd"),
-    ("file:k7m2q9xI", "file:k7m2q9x1"),   # I reads as 1
-    ("file:O7m2q9xd", "file:07m2q9xd"),   # O reads as 0
-    ("file:k7m2q9x", None),
-    ("file:k7m2q9xdz", None),
-    ("file:k7m2q9xu", None),              # u is not Crockford
-])
+@pytest.mark.parametrize(
+    "raw,want",
+    [
+        ("file:k7m2q9xd", "file:k7m2q9xd"),
+        ("K7M2Q9XD", "file:k7m2q9xd"),
+        ("file:k7m2q9xI", "file:k7m2q9x1"),  # I reads as 1
+        ("file:O7m2q9xd", "file:07m2q9xd"),  # O reads as 0
+        ("file:k7m2q9x", None),
+        ("file:k7m2q9xdz", None),
+        ("file:k7m2q9xu", None),  # u is not Crockford
+    ],
+)
 def test_normalize(raw, want):
     assert ids.normalize(raw) == want
 
@@ -57,6 +64,7 @@ def test_find_ids_ignores_ordinary_text():
 
 
 # --- adding and reading ----------------------------------------------------
+
 
 def test_add_and_read_back():
     rec = store.add(PNG, source="test", filename="dot.png", caption="a dot")
@@ -110,6 +118,7 @@ def test_unknown_or_malformed_id():
 
 # --- states ----------------------------------------------------------------
 
+
 def test_trash_and_restore_keep_bytes():
     rec = store.add(PNG, source="t")
     assert store.trash(rec.id).state == "trash"
@@ -161,22 +170,29 @@ def test_missing_bytes_read_as_missing():
 
 # --- derived content and chunks ----------------------------------------------
 
+
 def test_put_derived_replaces_and_reindexes():
     rec = store.add(PNG, source="t")
     store.put_derived(rec.id, "text", "alpha " * 600, producer="p", version="1")
-    first = index.rows("SELECT position FROM chunks WHERE file_id = ? AND origin = 'text'", (rec.id,))
+    first = index.rows(
+        "SELECT position FROM chunks WHERE file_id = ? AND origin = 'text'", (rec.id,)
+    )
     assert len(first) >= 2 and first[0]["position"] == 0
     store.put_derived(rec.id, "text", "beta", producer="p", version="2")
     assert store.get_derived(rec.id, "text")[0]["version"] == "2"
-    hits = index.rows("SELECT c.file_id FROM chunks_fts f JOIN chunks c ON c.id = f.rowid"
-                      " WHERE chunks_fts MATCH 'alpha'")
+    hits = index.rows(
+        "SELECT c.file_id FROM chunks_fts f JOIN chunks c ON c.id = f.rowid"
+        " WHERE chunks_fts MATCH 'alpha'"
+    )
     assert hits == []
 
 
 def test_meta_is_searchable_from_the_start():
     rec = store.add(PNG, source="t", filename="receipt.png", caption="dentist bill")
-    hits = index.rows("SELECT c.file_id FROM chunks_fts f JOIN chunks c ON c.id = f.rowid"
-                      " WHERE chunks_fts MATCH 'dentist'")
+    hits = index.rows(
+        "SELECT c.file_id FROM chunks_fts f JOIN chunks c ON c.id = f.rowid"
+        " WHERE chunks_fts MATCH 'dentist'"
+    )
     assert [h["file_id"] for h in hits] == [rec.id]
 
 
@@ -195,11 +211,12 @@ def test_derived_refused_for_deleted_file():
 
 # --- collecting unused bytes -------------------------------------------------
 
+
 def test_collect_keeps_needed_and_young_bytes():
     kept = store.add(PNG, source="t")
     other = store.add(b"%PDF-1.4 other", source="t")
     store.delete(other.id, "owner")
-    assert store.collect_unused() == []          # unused, but within the grace period
+    assert store.collect_unused() == []  # unused, but within the grace period
     _age_bytes(other.hash)
     _age_bytes(kept.hash)
     assert store.collect_unused() == [other.hash]
@@ -219,7 +236,7 @@ def test_readding_unused_bytes_saves_them_from_collection():
     a = store.add(PNG, source="t")
     store.delete(a.id, "owner")
     _age_bytes(a.hash)
-    b = store.add(PNG, source="t")              # refreshes the bytes' age
+    b = store.add(PNG, source="t")  # refreshes the bytes' age
     assert store.collect_unused() == []
     assert store.read_bytes(b.id) == PNG
 
@@ -234,9 +251,11 @@ def test_collection_waits_for_an_add_in_progress(monkeypatch):
 
     def put_then_collect(data):
         sha = real_put(data)
-        t = threading.Thread(target=lambda: collector.setdefault("deleted", store.collect_unused(0)))
+        t = threading.Thread(
+            target=lambda: collector.setdefault("deleted", store.collect_unused(0))
+        )
         t.start()
-        t.join(timeout=0.5)        # blocked on the store lock, so this times out
+        t.join(timeout=0.5)  # blocked on the store lock, so this times out
         collector["thread"] = t
         return sha
 
@@ -261,6 +280,7 @@ def test_crash_leftover_temp_files_are_cleaned():
 
 # --- references --------------------------------------------------------------
 
+
 def test_scan_and_where_used():
     rec = store.add(PNG, source="t")
     references.holder("collections", strength="strong")(lambda: [rec.id.upper()])
@@ -273,6 +293,7 @@ def test_scan_and_where_used():
 def test_scan_fails_closed():
     def broken():
         raise OSError("disk")
+
     references.holder("memory", strength="strong")(broken)
     with pytest.raises(references.ReferenceScanFailed):
         references.scan()
@@ -288,8 +309,8 @@ def test_sweep_report_spares_strong_references_and_young_files():
     references.holder("history", strength="weak")(lambda: [mentioned.id])
     report = references.sweep_candidates(lambda r: True, grace=timedelta(0))
     assert {r.id for r in report} == {old.id, mentioned.id}
-    assert references.sweep_candidates(lambda r: True) == []   # all younger than the grace
-    assert store.get(old.id).state == "available"              # a report changes nothing
+    assert references.sweep_candidates(lambda r: True) == []  # all younger than the grace
+    assert store.get(old.id).state == "available"  # a report changes nothing
 
 
 def test_holder_names_are_unique():
@@ -302,6 +323,7 @@ def test_holder_names_are_unique():
 
 # --- health -------------------------------------------------
 
+
 def test_disk_status_and_verify():
     rec = store.add(PNG, source="t")
     status = store.disk_status()
@@ -311,7 +333,6 @@ def test_disk_status_and_verify():
     with open(blobs.path_of(rec.hash), "wb") as f:
         f.write(b"tampered")
     assert store.verify(check_hashes=True)["corrupt"] == [rec.hash]
-
 
 
 def test_a_restored_older_index_never_costs_the_newer_bytes(tmp_path, monkeypatch):
@@ -363,13 +384,26 @@ def test_an_index_from_version_1_loses_the_old_path_map_and_keeps_its_search():
 
 # --- origin_links and hash dedup --------------------------------------------
 
+
 def test_v2_to_v3_backfills_origin_links():
-    older = store.add(PNG, source="jarvis-app", origin={"id": "att_01HAAAAAAAAAAAAAAAAAAAAAAA"},
-                      created="2026-10-01T10:00:00+00:00")
-    inbound = store.add(PNG, source="jarvis-app", origin={"id": "att_01HAAAAAAAAAAAAAAAAAAAAAAA"},
-                        created="2026-10-02T10:00:00+00:00")
-    fetched = store.add(b"%PDF-1.4 poster", source="web", origin={"url": "https://example.com/a.pdf"})
-    deleted = store.add(b"gone", source="jarvis-app", origin={"id": "att_01HBBBBBBBBBBBBBBBBBBBBBBB"})
+    older = store.add(
+        PNG,
+        source="jarvis-app",
+        origin={"id": "att_01HAAAAAAAAAAAAAAAAAAAAAAA"},
+        created="2026-10-01T10:00:00+00:00",
+    )
+    inbound = store.add(
+        PNG,
+        source="jarvis-app",
+        origin={"id": "att_01HAAAAAAAAAAAAAAAAAAAAAAA"},
+        created="2026-10-02T10:00:00+00:00",
+    )
+    fetched = store.add(
+        b"%PDF-1.4 poster", source="web", origin={"url": "https://example.com/a.pdf"}
+    )
+    deleted = store.add(
+        b"gone", source="jarvis-app", origin={"id": "att_01HBBBBBBBBBBBBBBBBBBBBBBB"}
+    )
     store.delete(deleted.id, "owner")
 
     # Simulate a pre-v3 database that had no origin_links table yet.

@@ -1,6 +1,7 @@
 import logging
 import re
-from fastapi import FastAPI, Request, HTTPException
+
+from fastapi import FastAPI, HTTPException, Request
 
 from gateway.webhook.notifier import MediaNotificationManager
 
@@ -11,24 +12,24 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 _ARR_ROUTING: dict[str, str] = {
-    "Test":                          "test",
-    "Grab":                          "keepalive",
-    "Download":                      "import_or_upgrade",
-    "DownloadFailed":                "failure",
-    "Health":                        "skip",
-    "HealthIssue":                   "skip",
-    "HealthRestored":                "skip",
-    "ManualInteractionRequired":     "system",
-    "ApplicationUpdate":             "system",
+    "Test": "test",
+    "Grab": "keepalive",
+    "Download": "import_or_upgrade",
+    "DownloadFailed": "failure",
+    "Health": "skip",
+    "HealthIssue": "skip",
+    "HealthRestored": "skip",
+    "ManualInteractionRequired": "system",
+    "ApplicationUpdate": "system",
     # Internal / no user value
-    "Rename":                        "skip",
-    "MovieAdded":                    "skip",
-    "MovieDelete":                   "skip",
-    "MovieFileDelete":               "skip",
-    "MovieFileDeletedForUpgrade":    "skip",
-    "SeriesDelete":                  "skip",
-    "EpisodeFileDelete":             "skip",
-    "EpisodeFileDeletedForUpgrade":  "skip",
+    "Rename": "skip",
+    "MovieAdded": "skip",
+    "MovieDelete": "skip",
+    "MovieFileDelete": "skip",
+    "MovieFileDeletedForUpgrade": "skip",
+    "SeriesDelete": "skip",
+    "EpisodeFileDelete": "skip",
+    "EpisodeFileDeletedForUpgrade": "skip",
 }
 
 
@@ -36,11 +37,10 @@ _ARR_ROUTING: dict[str, str] = {
 # Arr payload helpers
 # ---------------------------------------------------------------------------
 
+
 def _arr_category(payload: dict) -> str:
     return (
-        payload.get("series", {}).get("title")
-        or payload.get("movie", {}).get("title")
-        or "Unknown"
+        payload.get("series", {}).get("title") or payload.get("movie", {}).get("title") or "Unknown"
     )
 
 
@@ -76,6 +76,7 @@ def _season_groups(payload: dict) -> dict[str, list[dict]]:
 # Jellyfin payload helper
 # ---------------------------------------------------------------------------
 
+
 async def _process_jellyfin_payload(payload: dict, notifier: MediaNotificationManager) -> dict:
     logger.info("Jellyfin payload: %s", payload)
 
@@ -86,7 +87,9 @@ async def _process_jellyfin_payload(payload: dict, notifier: MediaNotificationMa
         or payload.get("eventType")
         or ""
     )
-    normalised = notification_type.strip().lower().replace("_", "").replace("-", "").replace(" ", "")
+    normalised = (
+        notification_type.strip().lower().replace("_", "").replace("-", "").replace(" ", "")
+    )
     logger.info("Jellyfin event: raw=%r normalised=%r", notification_type, normalised)
 
     if normalised != "itemadded":
@@ -103,15 +106,19 @@ async def _process_jellyfin_payload(payload: dict, notifier: MediaNotificationMa
         logger.info("Skipping season container: %r", item_name)
         return {"status": "ignored", "reason": "season container"}
 
-    series_name: str  = payload.get("SeriesName") or payload.get("seriesName") or ""
-    item_id: str | None   = payload.get("ItemId") or payload.get("itemId")
+    series_name: str = payload.get("SeriesName") or payload.get("seriesName") or ""
+    item_id: str | None = payload.get("ItemId") or payload.get("itemId")
     series_id: str | None = payload.get("SeriesId") or payload.get("seriesId")
-    season_raw            = (payload.get("SeasonNumber")
-                            if payload.get("SeasonNumber") is not None
-                            else payload.get("seasonNumber"))
-    episode_raw           = (payload.get("IndexNumber")
-                            if payload.get("IndexNumber") is not None
-                            else payload.get("indexNumber"))
+    season_raw = (
+        payload.get("SeasonNumber")
+        if payload.get("SeasonNumber") is not None
+        else payload.get("seasonNumber")
+    )
+    episode_raw = (
+        payload.get("IndexNumber")
+        if payload.get("IndexNumber") is not None
+        else payload.get("indexNumber")
+    )
 
     if series_name and season_raw is not None:
         try:
@@ -133,10 +140,12 @@ async def _process_jellyfin_payload(payload: dict, notifier: MediaNotificationMa
         # no SeasonNumber) — those look identical to movies but are never backed by
         # a Radarr event, so they would produce a spurious notification.
         if not notifier.has_pending_download("Movies"):
-            logger.info("Skipping Jellyfin item %r — no pending Radarr download for Movies batch", item_name)
+            logger.info(
+                "Skipping Jellyfin item %r — no pending Radarr download for Movies batch", item_name
+            )
             return {"status": "ignored", "reason": "no pending movie download"}
         key = "Movies"
-        image_id = item_id    # use movie's own poster
+        image_id = item_id  # use movie's own poster
 
     await notifier.add_ready_item(key, item_name, image_id=image_id)
     return {"status": "buffered", "key": key, "item": item_name, "image_id": image_id}
@@ -145,6 +154,7 @@ async def _process_jellyfin_payload(payload: dict, notifier: MediaNotificationMa
 # ---------------------------------------------------------------------------
 # App factory
 # ---------------------------------------------------------------------------
+
 
 def create_webhook_app(notifier: MediaNotificationManager) -> FastAPI:
     app = FastAPI(title="Jarvis Webhook Receiver", docs_url=None, redoc_url=None)

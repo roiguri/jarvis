@@ -37,7 +37,9 @@ def _arbox_headers() -> dict:
 def _arbox_post(path: str, body: dict) -> dict:
     resp = requests.post(f"{ARBOX_BASE}{path}", headers=_arbox_headers(), json=body, timeout=15)
     if resp.status_code == 401:
-        raise RuntimeError("Arbox session expired. Please update ARBOX_ACCESS_TOKEN in /app/secrets/.env and restart the service.")
+        raise RuntimeError(
+            "Arbox session expired. Please update ARBOX_ACCESS_TOKEN in /app/secrets/.env and restart the service."
+        )
     resp.raise_for_status()
     return resp.json()
 

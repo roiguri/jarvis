@@ -4,6 +4,7 @@ Import order matters: `specs` must load so every app's `register_app` call runs
 before the first call to `list_apps`.
 """
 
+from gateway.apps import specs as _specs
 from gateway.apps.registry import (
     AppEntry,
     AppError,
@@ -14,7 +15,6 @@ from gateway.apps.registry import (
     list_apps,
     register_app,
 )
-from gateway.apps import specs as _specs  # noqa: F401 — register
 
 __all__ = [
     "AppEntry",

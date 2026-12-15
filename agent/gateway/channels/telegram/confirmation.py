@@ -9,9 +9,9 @@ import logging
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.error import BadRequest
 
-from gateway.confirmation.base import ConfirmationOutcome, ConfirmationUI
-from gateway.channels.telegram.channel import TelegramChannel
 from gateway.channels.telegram._render import render_fences_only
+from gateway.channels.telegram.channel import TelegramChannel
+from gateway.confirmation.base import ConfirmationOutcome, ConfirmationUI
 
 logger = logging.getLogger(__name__)
 
@@ -26,10 +26,14 @@ class TelegramConfirmationUI(ConfirmationUI):
         self._store = store
 
     async def send_prompt(self, callback_id: str, description: str) -> None:
-        keyboard = InlineKeyboardMarkup([[
-            InlineKeyboardButton("✅ Confirm", callback_data=f"confirm:{callback_id}"),
-            InlineKeyboardButton("❌ Cancel", callback_data=f"cancel:{callback_id}"),
-        ]])
+        keyboard = InlineKeyboardMarkup(
+            [
+                [
+                    InlineKeyboardButton("✅ Confirm", callback_data=f"confirm:{callback_id}"),
+                    InlineKeyboardButton("❌ Cancel", callback_data=f"cancel:{callback_id}"),
+                ]
+            ]
+        )
         # The description is a neutral string; only here is it turned into
         # Telegram HTML. Fenced blocks (e.g. ```diff) render monospace so a
         # diff/preview is readable; everything else is escaped verbatim. The
@@ -51,7 +55,8 @@ class TelegramConfirmationUI(ConfirmationUI):
                 raise
             logger.warning(
                 "Confirmation HTML parse failed for %s; sending plain: %s",
-                callback_id, e,
+                callback_id,
+                e,
             )
             message = await self._channel.bot.send_message(
                 chat_id=self._channel.owner_id,

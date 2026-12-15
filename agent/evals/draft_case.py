@@ -13,7 +13,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -66,7 +66,7 @@ def build_draft_case(
         try:
             dt = datetime.fromisoformat(ts_str)
             if dt.tzinfo is None:
-                dt = dt.replace(tzinfo=timezone.utc)
+                dt = dt.replace(tzinfo=UTC)
             hhmm = dt.strftime("%H:%M")
         except ValueError:
             pass
@@ -146,7 +146,9 @@ def draft_from_store(turn_prefix: str, *, out_dir: Path = DRAFTS_DIR) -> Path:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Draft a sanitized eval case YAML from a turn ID.")
-    ap.add_argument("--turn", required=True, help="Turn ID or unique prefix (from scripts/trace.py)")
+    ap.add_argument(
+        "--turn", required=True, help="Turn ID or unique prefix (from scripts/trace.py)"
+    )
     ap.add_argument(
         "--out-dir",
         default=str(DRAFTS_DIR),

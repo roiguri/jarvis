@@ -120,9 +120,7 @@ class Form(Interactive):
     def __post_init__(self):
         object.__setattr__(self, "rows", tuple(self.rows))
         if not _SLUG_RE.match(self.slug or ""):
-            raise ValueError(
-                f"slug {self.slug!r} must be lowercase kebab-case (a-z, 0-9, '-')"
-            )
+            raise ValueError(f"slug {self.slug!r} must be lowercase kebab-case (a-z, 0-9, '-')")
         if not self.title or not self.title.strip():
             raise ValueError("a form needs a title")
         if not self.summary or not self.summary.strip():
@@ -159,9 +157,7 @@ class Form(Interactive):
 
 def _check_field_id(field_id: str) -> None:
     if not _FIELD_ID_RE.match(field_id or ""):
-        raise ValueError(
-            f"field_id {field_id!r} must be lowercase snake_case (a-z, 0-9, '_')"
-        )
+        raise ValueError(f"field_id {field_id!r} must be lowercase snake_case (a-z, 0-9, '_')")
 
 
 def render_submission(callback_id: str, values: dict) -> str:
@@ -171,7 +167,5 @@ def render_submission(callback_id: str, values: dict) -> str:
     goes out of its way to preserve, so the rendering must not collapse it.
     The callback_id ties the submission back to the send recorded in the
     thread (the sending tool's return string)."""
-    rendered = " · ".join(
-        f"{k}: {'(left empty)' if v is None else v}" for k, v in values.items()
-    )
+    rendered = " · ".join(f"{k}: {'(left empty)' if v is None else v}" for k, v in values.items())
     return f"[Submitted form {callback_id}] {rendered}"

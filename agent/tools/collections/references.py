@@ -20,8 +20,9 @@ def collection_files() -> list[str]:
             names = [f["name"] for f in json.loads(coll["schema"])["fields"] if f["type"] == "file"]
             if not names:
                 continue
-            for item in conn.execute("SELECT extra FROM items WHERE collection_id = ?",
-                                     (coll["collection_id"],)):
+            for item in conn.execute(
+                "SELECT extra FROM items WHERE collection_id = ?", (coll["collection_id"],)
+            ):
                 extra = json.loads(item["extra"] or "{}")
                 found += [extra[n] for n in names if extra.get(n)]
     return found

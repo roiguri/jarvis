@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import heartbeat_state
 import homes
@@ -15,7 +15,16 @@ from triggers.model import At, Send, Trigger
 
 def test_skill_stores_discovered_and_hidden_from_chat_skill_block():
     summary = homes.summarize()
-    for name in ("collections", "cookbook", "files", "fitness", "heartbeat", "media", "travel", "triggers"):
+    for name in (
+        "collections",
+        "cookbook",
+        "files",
+        "fitness",
+        "heartbeat",
+        "media",
+        "travel",
+        "triggers",
+    ):
         assert f"- {name}:" in summary
     for stateless in ("web", "google_health", "github"):
         assert f"- {stateless}:" not in summary
@@ -79,11 +88,13 @@ def test_live_providers_render_collections_travel_heartbeat_and_triggers(monkeyp
     monkeypatch.setattr(heartbeat_state, "HEARTBEAT_PATH", str(hb))
 
     # Pending trigger
-    trigger_store.add(Trigger(
-        id="t-home-1",
-        when=At(instant=datetime.now(timezone.utc) + timedelta(hours=2)),
-        action=Send(text="call dentist"),
-    ))
+    trigger_store.add(
+        Trigger(
+            id="t-home-1",
+            when=At(instant=datetime.now(UTC) + timedelta(hours=2)),
+            action=Send(text="call dentist"),
+        )
+    )
 
     summary = homes.summarize()
     assert "Reading List" in summary and "Old Archive" not in summary
@@ -118,6 +129,6 @@ def test_cap_labels_and_line_truncation(monkeypatch):
         homes.HomeProvider("verbose_home", lambda: "x" * 500, fallback="desc"),
     )
     summary = homes.summarize(load_defaults=False)
-    line = next(l for l in summary.splitlines() if l.startswith("- verbose_home:"))
+    line = next(ln for ln in summary.splitlines() if ln.startswith("- verbose_home:"))
     body = line.split(": ", 1)[1]
     assert len(body) <= homes.MAX_LINE_CHARS and body.endswith("…")

@@ -125,7 +125,9 @@ def test_model_client_lazy_construction_and_delegation(monkeypatch):
     # Subsequent calls reuse the same inner instance
     assert client.bind_tools(["t1"]) == ("bound", ["t1"], {})
     assert client.with_structured_output("Schema", include_raw=True) == (
-        "structured", "Schema", {"include_raw": True}
+        "structured",
+        "Schema",
+        {"include_raw": True},
     )
     assert len(created) == 1
 

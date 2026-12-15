@@ -8,9 +8,9 @@ one place.
 import os
 import sqlite3
 from datetime import datetime
-from timeutils import ISRAEL_TZ as ISRAEL_TZ
 
 import config
+from timeutils import ISRAEL_TZ as ISRAEL_TZ
 
 DB_PATH = os.path.join(config.DATA_DIR, "fitness", "fitness.sqlite")
 
@@ -217,7 +217,9 @@ def _fmt_pace(avg_pace_sec: int) -> str:
     return f"{avg_pace_sec // 60}'{avg_pace_sec % 60:02d}\"/km"
 
 
-def _target_for_week(conn: sqlite3.Connection, plan_id: int, week_start: str, fallback: int | None) -> int | None:
+def _target_for_week(
+    conn: sqlite3.Connection, plan_id: int, week_start: str, fallback: int | None
+) -> int | None:
     """The weekly target in force as of `week_start` (YYYY-MM-DD), per `plan_target_history`.
 
     A change made mid-week takes effect the following week, not retroactively

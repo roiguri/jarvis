@@ -83,6 +83,9 @@ def streak_weeks(
 
     this_week_start, this_week_end = israel_week_bounds(now)
     this_week_target = _target_for_week(conn, plan_id, this_week_start, current_target)
-    if this_week_target and completed_count(conn, plan_id, this_week_start, this_week_end) >= this_week_target:
+    if (
+        this_week_target
+        and completed_count(conn, plan_id, this_week_start, this_week_end) >= this_week_target
+    ):
         streak += 1
     return streak

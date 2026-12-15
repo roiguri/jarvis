@@ -27,7 +27,7 @@ def normalize(raw: str) -> str | None:
     I and L read as 1, O as 0 (the Crockford rule), so a misread id still resolves."""
     s = (raw or "").strip().lower()
     if s.startswith(PREFIX):
-        s = s[len(PREFIX):]
+        s = s[len(PREFIX) :]
     s = s.translate(str.maketrans({"i": "1", "l": "1", "o": "0"}))
     if len(s) != _LENGTH or any(c not in _ALPHABET for c in s):
         return None

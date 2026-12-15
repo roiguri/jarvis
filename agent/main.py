@@ -4,41 +4,46 @@ import os
 import signal
 import subprocess
 from uuid import uuid4
+
 import uvicorn
 from dotenv import load_dotenv
 
 # Instance paths — first project import (validates JARVIS_ROOT, derives every path).
 import config
-
-from agent import ask_jarvis, ask_jarvis_once, keep_db_small
-import heartbeat_state
 import dream
-from heartbeat import run_heartbeat
-from triggers import gates as trigger_gates
-from triggers.scheduler import add_dream, add_heartbeat, add_weekly_dream, init_scheduler, restore_pending
+import heartbeat_state
+from agent import ask_jarvis, ask_jarvis_once, keep_db_small
+from episodes import record as episodes_record
+from files import attachments as file_attachments
+from files import startup as file_startup
+from files import store as file_store
+from files import worker as file_worker
 from gateway.base import InboundMessage, ReplyContext
 from gateway.commands import try_handle_command
 from gateway.factory import build_stack, default_outbox
 from gateway.outbox import Outbox
 from gateway.webhook.notifier import MediaNotificationManager
 from gateway.webhook.server import create_webhook_app
+from heartbeat import run_heartbeat
+from observability import store as telemetry_store
+from signals import default_signal_store
 from tools.core import (
+    NOTIFICATION_LOG,
     async_append_notification_log,
     trim_log,
-    NOTIFICATION_LOG,
 )
-from signals import default_signal_store
-from observability import store as telemetry_store
-from episodes import record as episodes_record
-from files import attachments as file_attachments
-from files import startup as file_startup
-from files import store as file_store
-from files import worker as file_worker
+from triggers import gates as trigger_gates
+from triggers.scheduler import (
+    add_dream,
+    add_heartbeat,
+    add_weekly_dream,
+    init_scheduler,
+    restore_pending,
+)
 
 # 1. Enable logging for debugging and monitoring
 logging.basicConfig(
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
-    level=logging.INFO
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s", level=logging.INFO
 )
 # Suppress noisy polling and ASGI request logs
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -61,8 +66,11 @@ async def process_inbound_message(inbound: InboundMessage) -> str | None:
     command_reply = await try_handle_command(inbound)
     if command_reply is not None:
         await asyncio.to_thread(
-            episodes_record.slash_command, thread_id=inbound.thread_id,
-            channel=inbound.channel or None, command=inbound.user_text, reply=command_reply,
+            episodes_record.slash_command,
+            thread_id=inbound.thread_id,
+            channel=inbound.channel or None,
+            command=inbound.user_text,
+            reply=command_reply,
         )
         return command_reply
 
@@ -71,8 +79,10 @@ async def process_inbound_message(inbound: InboundMessage) -> str | None:
     # the turn it arrived in.
     turn_id = uuid4().hex
     records, notes = await asyncio.to_thread(
-        file_attachments.save_attachments, inbound.attachments,
-        caption=inbound.user_text, turn_id=turn_id,
+        file_attachments.save_attachments,
+        inbound.attachments,
+        caption=inbound.user_text,
+        turn_id=turn_id,
     )
     user_text = "\n".join([inbound.user_text, *notes]).strip()
 
@@ -159,7 +169,9 @@ def _running_provenance() -> dict:
     def _git(*args: str) -> str:
         return subprocess.run(
             ["git", "-C", repo, *args],
-            capture_output=True, text=True, timeout=5,
+            capture_output=True,
+            text=True,
+            timeout=5,
         ).stdout.strip()
 
     try:
@@ -184,11 +196,21 @@ def _running_provenance() -> dict:
             "webhook_port": config.WEBHOOK_PORT,
         }
     except Exception:
-        return {"branch": "unknown", "sha": "unknown", "dirty": False,
-                "subject": "unknown", "date": "unknown", "deploy": "none", "detached": False,
-                "root": config.ROOT, "instance": config.INSTANCE,
-                "heartbeat": config.HEARTBEAT_ENABLED, "reminders": config.REMINDERS_ENABLED,
-                "webhook": config.WEBHOOK_ENABLED, "webhook_port": config.WEBHOOK_PORT}
+        return {
+            "branch": "unknown",
+            "sha": "unknown",
+            "dirty": False,
+            "subject": "unknown",
+            "date": "unknown",
+            "deploy": "none",
+            "detached": False,
+            "root": config.ROOT,
+            "instance": config.INSTANCE,
+            "heartbeat": config.HEARTBEAT_ENABLED,
+            "reminders": config.REMINDERS_ENABLED,
+            "webhook": config.WEBHOOK_ENABLED,
+            "webhook_port": config.WEBHOOK_PORT,
+        }
 
 
 def _provenance_block(p: dict) -> str:
@@ -211,7 +233,9 @@ def _provenance_block(p: dict) -> str:
         f"    proactive : heartbeat={hb} reminders={rem} webhook={wh}"
     )
     if p.get("detached"):
-        block += "\n    !! HEADS UP : HEAD is DETACHED (rolled back) — deploy.sh needs --force to leave"
+        block += (
+            "\n    !! HEADS UP : HEAD is DETACHED (rolled back) — deploy.sh needs --force to leave"
+        )
     return block
 
 
@@ -227,7 +251,8 @@ async def main() -> None:
     # says what code it was. The full block is logged last (tail-visible).
     logger.info(
         "Running: %s @ %s%s",
-        provenance["branch"], provenance["sha"],
+        provenance["branch"],
+        provenance["sha"],
         " (uncommitted)" if provenance["dirty"] else "",
     )
 
@@ -237,8 +262,7 @@ async def main() -> None:
         logger.exception("Telemetry store maintenance failed")
     keep_db_small()
     try:
-        logger.info("File store: %s",
-                    await asyncio.to_thread(file_startup.prepare))
+        logger.info("File store: %s", await asyncio.to_thread(file_startup.prepare))
     except Exception:
         logger.exception("File store upkeep failed")
 
@@ -256,9 +280,7 @@ async def main() -> None:
     trim_log(NOTIFICATION_LOG)
     logger.info("Log trimmed: %s", NOTIFICATION_LOG)
 
-    async def on_confirmation_outcome(
-        system_text: str, thread_id: str, outbox: Outbox
-    ) -> None:
+    async def on_confirmation_outcome(system_text: str, thread_id: str, outbox: Outbox) -> None:
         """Feed a resolved confirmation back through the agent on the ORIGIN
         channel's thread so Jarvis acknowledges it conversationally there, then
         reply via that channel's outbox. thread_id/outbox are the origin
@@ -319,7 +341,9 @@ async def main() -> None:
     if config.WEBHOOK_ENABLED:
         fastapi_app = create_webhook_app(notifier)
         webhook_server = uvicorn.Server(
-            uvicorn.Config(fastapi_app, host="0.0.0.0", port=config.WEBHOOK_PORT, log_level="warning")
+            uvicorn.Config(
+                fastapi_app, host="0.0.0.0", port=config.WEBHOOK_PORT, log_level="warning"
+            )
         )
 
     # Init APScheduler and register the heartbeat job before the channel comes
@@ -372,7 +396,9 @@ async def main() -> None:
         else:
             logger.info("Scheduler started. Heartbeat disabled.")
         if webhook_server is not None:
-            logger.info("Jarvis is online. Channel active. Webhook server on :%d.", config.WEBHOOK_PORT)
+            logger.info(
+                "Jarvis is online. Channel active. Webhook server on :%d.", config.WEBHOOK_PORT
+            )
         else:
             logger.info("Jarvis is online. Channel active. Webhook disabled.")
         # The full provenance block is the LAST startup line, so `journalctl -n`/

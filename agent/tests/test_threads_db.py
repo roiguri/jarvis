@@ -35,6 +35,6 @@ def test_a_locked_file_is_left_as_it_is(tmp_path):
     holder.execute("CREATE TABLE t (b BLOB)")
     holder.execute("BEGIN EXCLUSIVE")
     conn = sqlite3.connect(path, timeout=0)
-    agent.keep_db_small(conn)   # logs and returns instead of raising
+    agent.keep_db_small(conn)  # logs and returns instead of raising
     holder.rollback()
     assert conn.execute("PRAGMA auto_vacuum").fetchone()[0] == 0

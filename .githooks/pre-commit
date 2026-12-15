@@ -84,7 +84,11 @@ if [[ "$run_agent" -eq 1 ]]; then
     if [[ -n "$AGENT_RUFF" ]]; then
         if ! out="$(cd "$REPO/agent" && "$AGENT_RUFF" check . 2>&1)"; then
             echo "$out" >&2
-            fail "agent ruff boundary"
+            fail "agent ruff lint"
+        fi
+        if ! out="$(cd "$REPO/agent" && "$AGENT_RUFF" format --check . 2>&1)"; then
+            echo "$out" >&2
+            fail "agent ruff format"
         fi
     else
         echo "pre-commit: NOTE — ruff not found in agent/venv or PATH; skipping local agent ruff check." >&2

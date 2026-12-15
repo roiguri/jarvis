@@ -17,9 +17,9 @@ partial answer.
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
-from typing import Callable, Iterable
+from datetime import UTC, datetime, timedelta
 
 from files import ids, index, store
 
@@ -51,6 +51,7 @@ def holder(name: str, *, strength: str):
             raise ValueError(f"holder {name!r} is already registered")
         _HOLDERS[name] = Holder(name, strength, fn)
         return fn
+
     return register
 
 
@@ -76,15 +77,16 @@ def where_used(file_id: str) -> list[Holder]:
     return scan().get(fid, []) if fid else []
 
 
-def sweep_candidates(eligible: Callable[[store.FileRecord], bool],
-                     *, grace: timedelta = SWEEP_GRACE) -> list[store.FileRecord]:
+def sweep_candidates(
+    eligible: Callable[[store.FileRecord], bool], *, grace: timedelta = SWEEP_GRACE
+) -> list[store.FileRecord]:
     """What a retention policy would remove — a report; nothing is changed.
 
     A file qualifies when the policy says so, it is available, it is older than
     `grace`, and no strong holder uses it. Raises ReferenceScanFailed rather than
     report on a partial scan."""
     used = scan()
-    cutoff = datetime.now(timezone.utc) - grace
+    cutoff = datetime.now(UTC) - grace
     out = []
     for row in index.rows("SELECT id FROM files WHERE state = 'available' ORDER BY created"):
         rec = store.get(row["id"])

@@ -4,7 +4,7 @@ the note."""
 import asyncio
 import json
 import os
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 
 import pytest
 
@@ -19,7 +19,7 @@ from gateway.outbox import EVENT_HEARTBEAT, EVENT_LLM_MEDIA, EVENT_MEDIA, EVENT_
 from tests.fakes import frozen_datetime
 
 DAY = date(2026, 10, 15)
-NOW = datetime(2026, 10, 16, 5, 30, tzinfo=timezone.utc)  # 08:30 Israel
+NOW = datetime(2026, 10, 16, 5, 30, tzinfo=UTC)  # 08:30 Israel
 
 
 @pytest.fixture
@@ -31,9 +31,11 @@ def turn(monkeypatch):
         def fake(user_input, thread_id, **kwargs):
             calls.append({"input": user_input, "thread_id": thread_id, **kwargs})
             return turn_budget.TurnOutcome(kind=kind, text=text)
+
         monkeypatch.setattr(agent, "ask_jarvis", fake)
         monkeypatch.setattr(ms, "datetime", frozen_datetime(NOW))
         return calls
+
     return install
 
 
@@ -63,26 +65,91 @@ def memory_files():
 def seed_day():
     with store.write() as con:
         common = dict(thread_id=OWNER_THREAD_ID, scope="user", source="chat")
-        store.insert(con, ts="2026-10-08T05:30:00+00:00", role="jarvis_sent", source="outbox",
-                     meta={"job": "memory_suggestions"}, content="🧠 Memory suggestions — 2026-10-07\n\nA WEEK-OLD NOTE")
-        store.insert(con, ts="2026-10-14T05:30:00+00:00", role="jarvis_sent", source="outbox",
-                     meta={"job": "memory_suggestions"}, content="🧠 Memory suggestions — 2026-10-13\n\n1. make a list file")
-        store.insert(con, ts="2026-10-15T05:00:00+00:00", role="jarvis_sent", source="outbox",
-                     content="Morning readiness: slept 7h.")
-        store.insert(con, ts="2026-10-15T05:30:00+00:00", role="jarvis_sent", source="outbox",
-                     meta={"job": "memory_suggestions"}, content="🧠 Memory suggestions — 2026-10-14\n\n1. YESTERDAYS NOTE")
-        store.insert(con, ts="2026-10-15T09:00:00+00:00", turn_id="t", role="owner",
-                     content="from now on keep briefings to two lines", **common)
-        store.insert(con, ts="2026-10-15T09:00:01+00:00", turn_id="t", role="tool_call",
-                     tool_name="read_memory", meta={"call_id": "c1"}, content='{"filename": "USER.md"}', **common)
-        store.insert(con, ts="2026-10-15T09:00:02+00:00", turn_id="t", role="tool_result",
-                     tool_name="read_memory", meta={"call_id": "c1"}, content="SECRET TOOL OUTPUT", **common)
-        store.insert(con, ts="2026-10-15T09:00:03+00:00", turn_id="t", role="jarvis",
-                     content="Got it, two lines.", **common)
-        store.insert(con, ts="2026-10-15T10:00:00+00:00", turn_id="h", thread_id="heartbeat",
-                     scope="heartbeat", role="jarvis", source="heartbeat", content="HEARTBEAT INNER WORK")
-        store.insert(con, ts="2026-10-16T04:00:00+00:00", turn_id="n", role="owner",
-                     content="a message from the next day", **common)
+        store.insert(
+            con,
+            ts="2026-10-08T05:30:00+00:00",
+            role="jarvis_sent",
+            source="outbox",
+            meta={"job": "memory_suggestions"},
+            content="🧠 Memory suggestions — 2026-10-07\n\nA WEEK-OLD NOTE",
+        )
+        store.insert(
+            con,
+            ts="2026-10-14T05:30:00+00:00",
+            role="jarvis_sent",
+            source="outbox",
+            meta={"job": "memory_suggestions"},
+            content="🧠 Memory suggestions — 2026-10-13\n\n1. make a list file",
+        )
+        store.insert(
+            con,
+            ts="2026-10-15T05:00:00+00:00",
+            role="jarvis_sent",
+            source="outbox",
+            content="Morning readiness: slept 7h.",
+        )
+        store.insert(
+            con,
+            ts="2026-10-15T05:30:00+00:00",
+            role="jarvis_sent",
+            source="outbox",
+            meta={"job": "memory_suggestions"},
+            content="🧠 Memory suggestions — 2026-10-14\n\n1. YESTERDAYS NOTE",
+        )
+        store.insert(
+            con,
+            ts="2026-10-15T09:00:00+00:00",
+            turn_id="t",
+            role="owner",
+            content="from now on keep briefings to two lines",
+            **common,
+        )
+        store.insert(
+            con,
+            ts="2026-10-15T09:00:01+00:00",
+            turn_id="t",
+            role="tool_call",
+            tool_name="read_memory",
+            meta={"call_id": "c1"},
+            content='{"filename": "USER.md"}',
+            **common,
+        )
+        store.insert(
+            con,
+            ts="2026-10-15T09:00:02+00:00",
+            turn_id="t",
+            role="tool_result",
+            tool_name="read_memory",
+            meta={"call_id": "c1"},
+            content="SECRET TOOL OUTPUT",
+            **common,
+        )
+        store.insert(
+            con,
+            ts="2026-10-15T09:00:03+00:00",
+            turn_id="t",
+            role="jarvis",
+            content="Got it, two lines.",
+            **common,
+        )
+        store.insert(
+            con,
+            ts="2026-10-15T10:00:00+00:00",
+            turn_id="h",
+            thread_id="heartbeat",
+            scope="heartbeat",
+            role="jarvis",
+            source="heartbeat",
+            content="HEARTBEAT INNER WORK",
+        )
+        store.insert(
+            con,
+            ts="2026-10-16T04:00:00+00:00",
+            turn_id="n",
+            role="owner",
+            content="a message from the next day",
+            **common,
+        )
 
 
 def test_the_turn_reads_the_conversation_memory_files_and_homes(turn, memory_files, fake_outbox):
@@ -99,15 +166,28 @@ def test_the_turn_reads_the_conversation_memory_files_and_homes(turn, memory_fil
     assert "[2026-10-15 12:00 jarvis] Got it, two lines." in text
     assert "[2026-10-15 08:00 jarvis-sent] Morning readiness: slept 7h." in text
     for absent in (
-        "SECRET TOOL OUTPUT", "HEARTBEAT INNER WORK", "next day",
-        "YESTERDAYS NOTE", "make a list file", "A WEEK-OLD NOTE",
-        "Your notes from the past", "Owner preferences for memory suggestions",
+        "SECRET TOOL OUTPUT",
+        "HEARTBEAT INNER WORK",
+        "next day",
+        "YESTERDAYS NOTE",
+        "make a list file",
+        "A WEEK-OLD NOTE",
+        "Your notes from the past",
+        "Owner preferences for memory suggestions",
     ):
         assert absent not in text
     assert "Other homes (already tracked outside memory):" in text
     assert "--- fitness/plan.md (changed " in text and "Runs on Tuesdays." in text
-    for absent in ("notes of a task", "an old daily log", "the task list", "--- SOUL.md", "USER.md body"):
-        assert absent not in text, "core files are in the system prompt; the heartbeat's own files are not shown"
+    for absent in (
+        "notes of a task",
+        "an old daily log",
+        "the task list",
+        "--- SOUL.md",
+        "USER.md body",
+    ):
+        assert absent not in text, (
+            "core files are in the system prompt; the heartbeat's own files are not shown"
+        )
     assert "SOUL.md (read-only)" in text and "(not shown: HEARTBEAT.md" in text
 
 
@@ -129,8 +209,13 @@ def test_dream_preferences_injected_only_when_non_empty(turn, memory_files, fake
 
 def test_a_day_without_an_owner_message_runs_no_turn(turn, fake_outbox):
     with store.write() as con:
-        store.insert(con, ts="2026-10-15T05:00:00+00:00", role="jarvis_sent", source="outbox",
-                     content="Morning readiness: slept 7h.")
+        store.insert(
+            con,
+            ts="2026-10-15T05:00:00+00:00",
+            role="jarvis_sent",
+            source="outbox",
+            content="Morning readiness: slept 7h.",
+        )
     calls = turn("x")
     assert asyncio.run(ms.send(DAY)) == "nothing"
     assert calls == [] and fake_outbox.sent == []
@@ -147,8 +232,13 @@ def test_the_note_goes_through_the_outbox(turn, fake_outbox):
     seed_day()
     turn("Facts\n1. ...")
     assert asyncio.run(ms.send(DAY)) == "sent"
-    assert fake_outbox.sent == [(EVENT_MEDIA, "🧠 Memory suggestions — 2026-10-15\n\nFacts\n1. ...\n\n"
-                                              "Suggestions only — apply one only when Roi asks.")]
+    assert fake_outbox.sent == [
+        (
+            EVENT_MEDIA,
+            "🧠 Memory suggestions — 2026-10-15\n\nFacts\n1. ...\n\n"
+            "Suggestions only — apply one only when Roi asks.",
+        )
+    ]
     assert fake_outbox.meta == [{"job": "memory_suggestions"}]
 
 
@@ -162,8 +252,17 @@ def test_an_unfinished_turn_is_reported_not_sent(turn, fake_outbox):
 def test_the_mirror_carries_the_whole_note():
     note = "🧠 Memory suggestions\n" + "x" * 5000
     with open(pending_mirrors._NOTIF_LOG, "w", encoding="utf-8") as f:
-        f.write(json.dumps({"ts": datetime.now(timezone.utc).isoformat(), "event": EVENT_MEDIA,
-                            "message": note, "job": "memory_suggestions"}) + "\n")
+        f.write(
+            json.dumps(
+                {
+                    "ts": datetime.now(UTC).isoformat(),
+                    "event": EVENT_MEDIA,
+                    "message": note,
+                    "job": "memory_suggestions",
+                }
+            )
+            + "\n"
+        )
     block, _ = pending_mirrors.drain_pending()
     assert f"[Notification] {note}" in block
 
@@ -171,16 +270,46 @@ def test_the_mirror_carries_the_whole_note():
 def test_media_alerts_dropped_while_conversational_sends_kept():
     with store.write() as con:
         common = dict(thread_id=OWNER_THREAD_ID, scope="user", source="chat")
-        store.insert(con, ts="2026-10-15T06:00:00+00:00", role="jarvis_sent", source="outbox",
-                     meta={"event": EVENT_MEDIA}, content="**Solaris** upgraded to 4K.")
-        store.insert(con, ts="2026-10-15T06:10:00+00:00", role="jarvis_sent", source="outbox",
-                     meta={"event": EVENT_LLM_MEDIA}, content="New episode ready.")
-        store.insert(con, ts="2026-10-15T06:20:00+00:00", role="jarvis_sent", source="outbox",
-                     meta={"event": EVENT_HEARTBEAT}, content="Daily readiness: 7h sleep.")
-        store.insert(con, ts="2026-10-15T06:30:00+00:00", role="jarvis_sent", source="outbox",
-                     meta={"event": EVENT_REMINDER}, content="Reminder: dentist at 16:00.")
-        store.insert(con, ts="2026-10-15T09:00:00+00:00", turn_id="t", role="owner",
-                     content="thanks", **common)
+        store.insert(
+            con,
+            ts="2026-10-15T06:00:00+00:00",
+            role="jarvis_sent",
+            source="outbox",
+            meta={"event": EVENT_MEDIA},
+            content="**Solaris** upgraded to 4K.",
+        )
+        store.insert(
+            con,
+            ts="2026-10-15T06:10:00+00:00",
+            role="jarvis_sent",
+            source="outbox",
+            meta={"event": EVENT_LLM_MEDIA},
+            content="New episode ready.",
+        )
+        store.insert(
+            con,
+            ts="2026-10-15T06:20:00+00:00",
+            role="jarvis_sent",
+            source="outbox",
+            meta={"event": EVENT_HEARTBEAT},
+            content="Daily readiness: 7h sleep.",
+        )
+        store.insert(
+            con,
+            ts="2026-10-15T06:30:00+00:00",
+            role="jarvis_sent",
+            source="outbox",
+            meta={"event": EVENT_REMINDER},
+            content="Reminder: dentist at 16:00.",
+        )
+        store.insert(
+            con,
+            ts="2026-10-15T09:00:00+00:00",
+            turn_id="t",
+            role="owner",
+            content="thanks",
+            **common,
+        )
     transcript = ms.conversation(DAY, until=NOW)
     assert transcript is not None
     assert "Solaris" not in transcript
@@ -193,20 +322,49 @@ def test_tool_trail_truncates_args_and_marks_errors_without_bodies():
     long_val = "A" * 200
     with store.write() as con:
         common = dict(thread_id=OWNER_THREAD_ID, scope="user", source="chat", turn_id="t")
-        store.insert(con, ts="2026-10-15T09:00:00+00:00", role="owner",
-                     content="update the heartbeat task", **common)
-        store.insert(con, ts="2026-10-15T09:00:01+00:00", role="tool_call",
-                     tool_name="manage_heartbeat_task", meta={"call_id": "c-ok"},
-                     content=json.dumps({"action": "update", "instruction": long_val}), **common)
-        store.insert(con, ts="2026-10-15T09:00:02+00:00", role="tool_result",
-                     tool_name="manage_heartbeat_task", meta={"call_id": "c-ok"},
-                     content="OK_RESULT_BODY_SHOULD_NOT_LEAK", **common)
-        store.insert(con, ts="2026-10-15T09:00:03+00:00", role="tool_call",
-                     tool_name="save_recipe", meta={"call_id": "c-err"},
-                     content=json.dumps({"name": "Lentil Soup"}), **common)
-        store.insert(con, ts="2026-10-15T09:00:04+00:00", role="tool_result",
-                     tool_name="save_recipe", meta={"call_id": "c-err", "status": "error"},
-                     content="ERR_RESULT_BODY_SHOULD_NOT_LEAK", **common)
+        store.insert(
+            con,
+            ts="2026-10-15T09:00:00+00:00",
+            role="owner",
+            content="update the heartbeat task",
+            **common,
+        )
+        store.insert(
+            con,
+            ts="2026-10-15T09:00:01+00:00",
+            role="tool_call",
+            tool_name="manage_heartbeat_task",
+            meta={"call_id": "c-ok"},
+            content=json.dumps({"action": "update", "instruction": long_val}),
+            **common,
+        )
+        store.insert(
+            con,
+            ts="2026-10-15T09:00:02+00:00",
+            role="tool_result",
+            tool_name="manage_heartbeat_task",
+            meta={"call_id": "c-ok"},
+            content="OK_RESULT_BODY_SHOULD_NOT_LEAK",
+            **common,
+        )
+        store.insert(
+            con,
+            ts="2026-10-15T09:00:03+00:00",
+            role="tool_call",
+            tool_name="save_recipe",
+            meta={"call_id": "c-err"},
+            content=json.dumps({"name": "Lentil Soup"}),
+            **common,
+        )
+        store.insert(
+            con,
+            ts="2026-10-15T09:00:04+00:00",
+            role="tool_result",
+            tool_name="save_recipe",
+            meta={"call_id": "c-err", "status": "error"},
+            content="ERR_RESULT_BODY_SHOULD_NOT_LEAK",
+            **common,
+        )
     transcript = ms.conversation(DAY, until=NOW)
     assert transcript is not None
     assert "manage_heartbeat_task(" in transcript and "-> ok" in transcript
@@ -231,7 +389,9 @@ def test_wrapped_up_with_suggestions_still_sends(turn, fake_outbox):
     assert "USER.md: add x" in fake_outbox.sent[0][1]
 
 
-def test_weekly_turn_reads_daily_logs_memory_files_homes_and_preferences(turn, memory_files, fake_outbox):
+def test_weekly_turn_reads_daily_logs_memory_files_homes_and_preferences(
+    turn, memory_files, fake_outbox
+):
     memory_files("daily/daily_2026-10-08.md", "# Daily Log\n- Too old log.")
     memory_files("daily/daily_2026-10-10.md", "# Daily Log\n- Ran 5 km on Saturday.")
     memory_files("daily/daily_2026-10-15.md", "# Daily Log\n- Mentioned Lisbon trip is over.")
@@ -255,12 +415,14 @@ def test_weekly_turn_reads_daily_logs_memory_files_homes_and_preferences(turn, m
     assert "- Never suggest household appliances." in text
     for absent in ("notes of a task", "the task list", "--- SOUL.md", "USER.md body"):
         assert absent not in text
-    assert fake_outbox.sent == [(
-        EVENT_MEDIA,
-        "🧠 Weekly memory review — 2026-10-09 to 2026-10-15\n\n"
-        "Out of date\n1. `trips.md`: mark Lisbon as past.\n\n"
-        "Suggestions only — apply one only when Roi asks.",
-    )]
+    assert fake_outbox.sent == [
+        (
+            EVENT_MEDIA,
+            "🧠 Weekly memory review — 2026-10-09 to 2026-10-15\n\n"
+            "Out of date\n1. `trips.md`: mark Lisbon as past.\n\n"
+            "Suggestions only — apply one only when Roi asks.",
+        )
+    ]
     assert fake_outbox.meta == [{"job": "memory_suggestions"}]
 
 

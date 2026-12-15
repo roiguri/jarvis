@@ -12,11 +12,11 @@ build_system_prompt itself. Everything is read-only.
 """
 
 import argparse
+import os
 import pathlib
 import sqlite3
 import sys
-import os
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
@@ -82,10 +82,17 @@ def episode_integrity(since: str) -> list[tuple[str, int, int]]:
     started = episode_store.rows("SELECT value FROM meta WHERE key = 'log_import'")
     if started:
         since = max(since, started[0]["value"])
-    turns = store.rows("SELECT turn_id, ts FROM turns WHERE ts >= ? AND ended_at IS NOT NULL "
-                       "AND scope IN ('user', 'heartbeat')", (since,))
-    recorded = {r["turn_id"] for r in episode_store.rows(
-        "SELECT DISTINCT turn_id FROM episodes WHERE ts >= ? AND turn_id IS NOT NULL", (since,))}
+    turns = store.rows(
+        "SELECT turn_id, ts FROM turns WHERE ts >= ? AND ended_at IS NOT NULL "
+        "AND scope IN ('user', 'heartbeat')",
+        (since,),
+    )
+    recorded = {
+        r["turn_id"]
+        for r in episode_store.rows(
+            "SELECT DISTINCT turn_id FROM episodes WHERE ts >= ? AND turn_id IS NOT NULL", (since,)
+        )
+    }
     days: dict[str, list[int]] = {}
     for t in turns:
         day = datetime.fromisoformat(t["ts"]).astimezone(ISRAEL_TZ).date().isoformat()
@@ -135,9 +142,9 @@ def main() -> None:
     ap.add_argument("--days", type=int, default=7)
     args = ap.parse_args()
 
-    since_dt = datetime.now(timezone.utc) - timedelta(days=args.days)
+    since_dt = datetime.now(UTC) - timedelta(days=args.days)
     since = since_dt.isoformat()
-    print(f"# context report — last {args.days} days, {datetime.now(timezone.utc):%Y-%m-%d %H:%M} UTC")
+    print(f"# context report — last {args.days} days, {datetime.now(UTC):%Y-%m-%d %H:%M} UTC")
     print("\n## turns")
     for s in turn_stats(since):
         input_tokens = s["input"] or 0
@@ -181,7 +188,10 @@ def main() -> None:
     if not os.path.exists(episode_store.STORE_PATH):
         print("  (no episode store yet)")
     for day, n, missing in episode_integrity(since):
-        print(f"  {day}: {n:4d} turns, {missing} missing" + ("  <-- check the journal" if missing else ""))
+        print(
+            f"  {day}: {n:4d} turns, {missing} missing"
+            + ("  <-- check the journal" if missing else "")
+        )
 
     print("\n## checkpoint weight (latest blob per thread; ~bytes/4 = tokens re-sent per call)")
     for thread, size in sorted(checkpoint_weights().items()):
@@ -190,7 +200,9 @@ def main() -> None:
     for scope in ("user", "heartbeat"):
         secs = prompt_sections(scope)
         total = sum(c for _, c in secs)
-        print(f"\n## system prompt sections — scope={scope} (total {total:,} chars, ~{total // 4:,} tok)")
+        print(
+            f"\n## system prompt sections — scope={scope} (total {total:,} chars, ~{total // 4:,} tok)"
+        )
         for sec_name, chars in secs:
             print(f"  {chars:>7,}  {sec_name}")
 

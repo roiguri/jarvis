@@ -192,4 +192,3 @@ def _home_summary() -> str | None:
         return None
     count = len(all_triggers())
     return f"{count} pending" if count else None
-

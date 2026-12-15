@@ -2,7 +2,7 @@
 
 import logging
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from langchain_core.tools import tool
 
@@ -85,7 +85,7 @@ def _fetch_registered() -> list[dict]:
     """The classes the user is registered for across the registration
     horizon. Only reads Arbox — never touches the database — so a gate can
     call it every tick without consuming the change it looks for."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     to_dt = now + timedelta(hours=ARBOX_REGISTRATION_HORIZON_HOURS)
     classes = _fetch_schedule(now, to_dt)
     return [c for c in classes if c.get("user_booked") is not None]
@@ -97,9 +97,9 @@ def _apply_registered(registered: list[dict]) -> str:
     user-facing summary."""
     now_il = datetime.now(ISRAEL_TZ)
     now_str = now_il.strftime("%Y-%m-%d %H:%M:%S")
-    horizon_str = (
-        now_il + timedelta(hours=ARBOX_REGISTRATION_HORIZON_HOURS)
-    ).strftime("%Y-%m-%d %H:%M:%S")
+    horizon_str = (now_il + timedelta(hours=ARBOX_REGISTRATION_HORIZON_HOURS)).strftime(
+        "%Y-%m-%d %H:%M:%S"
+    )
 
     conn = _get_db()
     try:
@@ -186,7 +186,7 @@ def fetch_weekly_gym_schedule(days_ahead: int = 7) -> str:
     try:
         # Whole days at both ends: from midnight today through the end of the
         # last day, so the final day's evening classes are included.
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         from_dt = now.replace(hour=0, minute=0, second=0, microsecond=0)
         to_dt = (now + timedelta(days=days_ahead)).replace(
             hour=23, minute=59, second=59, microsecond=0
@@ -233,7 +233,9 @@ def fetch_weekly_gym_schedule(days_ahead: int = 7) -> str:
                 if present:
                     friend_marker = f" + {', '.join(present)}"
             wod_line = wod or "WOD not yet posted"
-            lines.append(f"\n{date_str} {time_str} | {category}{reg_marker}{friend_marker}\n  {wod_line}")
+            lines.append(
+                f"\n{date_str} {time_str} | {category}{reg_marker}{friend_marker}\n  {wod_line}"
+            )
 
         return "\n".join(lines)
 
@@ -286,10 +288,18 @@ def _sync_attendance(now: datetime | None = None) -> tuple[int, int]:
     ATTENDANCE_MISSED_GRACE before marking an unattended class missed, and ignores
     a suspicious empty ``[]`` response when recent completed Arbox workouts exist.
     """
-    now_utc = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    check_cutoff = (now_utc - ATTENDANCE_CHECK_DELAY).astimezone(ISRAEL_TZ).strftime("%Y-%m-%d %H:%M:%S")
-    missed_cutoff = (now_utc - ATTENDANCE_MISSED_GRACE).astimezone(ISRAEL_TZ).strftime("%Y-%m-%d %H:%M:%S")
-    lower_bound = (now_utc - timedelta(days=ATTENDANCE_LOOKBACK_DAYS)).astimezone(ISRAEL_TZ).strftime("%Y-%m-%d 00:00:00")
+    now_utc = (now or datetime.now(UTC)).astimezone(UTC)
+    check_cutoff = (
+        (now_utc - ATTENDANCE_CHECK_DELAY).astimezone(ISRAEL_TZ).strftime("%Y-%m-%d %H:%M:%S")
+    )
+    missed_cutoff = (
+        (now_utc - ATTENDANCE_MISSED_GRACE).astimezone(ISRAEL_TZ).strftime("%Y-%m-%d %H:%M:%S")
+    )
+    lower_bound = (
+        (now_utc - timedelta(days=ATTENDANCE_LOOKBACK_DAYS))
+        .astimezone(ISRAEL_TZ)
+        .strftime("%Y-%m-%d 00:00:00")
+    )
 
     conn = _get_db()
     try:
@@ -301,15 +311,20 @@ def _sync_attendance(now: datetime | None = None) -> tuple[int, int]:
         ).fetchall()
         if not scheduled:
             return 0, 0
-        has_recent_completed = conn.execute(
-            "SELECT 1 FROM workouts WHERE status = 'completed' AND source = 'arbox' "
-            "AND scheduled_time >= ? LIMIT 1",
-            (lower_bound,),
-        ).fetchone() is not None
+        has_recent_completed = (
+            conn.execute(
+                "SELECT 1 FROM workouts WHERE status = 'completed' AND source = 'arbox' "
+                "AND scheduled_time >= ? LIMIT 1",
+                (lower_bound,),
+            ).fetchone()
+            is not None
+        )
     finally:
         conn.close()
 
-    from_dt = (now_utc - timedelta(days=ATTENDANCE_LOOKBACK_DAYS)).strftime("%Y-%m-%dT00:00:00.000Z")
+    from_dt = (now_utc - timedelta(days=ATTENDANCE_LOOKBACK_DAYS)).strftime(
+        "%Y-%m-%dT00:00:00.000Z"
+    )
     to_dt = now_utc.strftime("%Y-%m-%dT23:59:59.999Z")
     body = {
         "from": from_dt,
@@ -322,7 +337,9 @@ def _sync_attendance(now: datetime | None = None) -> tuple[int, int]:
         return 0, 0
     attended_dates = {d for d in resp if isinstance(d, str)}
     if not attended_dates and has_recent_completed:
-        logger.warning("arbox attendance sync: empty attendance list despite recent completed classes; skipping")
+        logger.warning(
+            "arbox attendance sync: empty attendance list despite recent completed classes; skipping"
+        )
         return 0, 0
 
     conn = _get_db()
@@ -346,7 +363,9 @@ def _sync_attendance(now: datetime | None = None) -> tuple[int, int]:
 
         if completed_count or missed_count:
             conn.commit()
-            logger.info("arbox attendance synced: %d completed, %d missed", completed_count, missed_count)
+            logger.info(
+                "arbox attendance synced: %d completed, %d missed", completed_count, missed_count
+            )
         return completed_count, missed_count
     finally:
         conn.close()

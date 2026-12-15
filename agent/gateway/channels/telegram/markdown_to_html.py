@@ -27,7 +27,9 @@ def convert(text: str) -> str:
             else:
                 block = html.escape("\n".join(code_lines))
                 if code_lang:
-                    out.append(f'<pre><code class="language-{html.escape(code_lang)}">{block}</code></pre>')
+                    out.append(
+                        f'<pre><code class="language-{html.escape(code_lang)}">{block}</code></pre>'
+                    )
                 else:
                     out.append(f"<pre>{block}</pre>")
                 in_code_block = False

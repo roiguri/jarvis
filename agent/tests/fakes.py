@@ -77,5 +77,10 @@ def frozen_datetime(now):
 def frozen_datetime_module(now):
     """Stand-in for a module imported as ``import datetime as _dt``, with the
     clock pinned to ``now``."""
-    return types.SimpleNamespace(datetime=frozen_datetime(now), date=_real_dt.date,
-                                 timezone=_real_dt.timezone, timedelta=_real_dt.timedelta)
+    return types.SimpleNamespace(
+        datetime=frozen_datetime(now),
+        date=_real_dt.date,
+        timezone=_real_dt.timezone,
+        timedelta=_real_dt.timedelta,
+        UTC=_real_dt.UTC,
+    )

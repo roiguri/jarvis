@@ -1,5 +1,6 @@
 """Files Jarvis sends: kept in the store once delivered, and their marker reaches
 the notification log, the episode store and the pending-mirror drain."""
+
 import asyncio
 import json
 import os
@@ -38,8 +39,9 @@ class MediaChannel:
         self.att_id = att_id
         self.sent = []
 
-    async def send_to_owner_media(self, kind, payload, caption=None, *, event=None,
-                                  filename=None, mime_type=None):
+    async def send_to_owner_media(
+        self, kind, payload, caption=None, *, event=None, filename=None, mime_type=None
+    ):
         if self.fail:
             raise ConnectionError("offline")
         self.sent.append((kind, caption))
@@ -60,8 +62,11 @@ async def link_origin(file_id, channel, origin_id):
 
 
 def send(outbox, caption):
-    return asyncio.run(outbox.notify_owner_media("image", JPEG, caption, event=EVENT_MEDIA,
-                                                 metadata={"has_image": True}))
+    return asyncio.run(
+        outbox.notify_owner_media(
+            "image", JPEG, caption, event=EVENT_MEDIA, metadata={"has_image": True}
+        )
+    )
 
 
 def logged():
@@ -72,8 +77,12 @@ def logged():
 def test_a_sent_file_is_kept_and_its_marker_reaches_history():
     assert send(Outbox(MediaChannel(), log_sink, save_sent), "New episode of Silo").ok
     (rec,) = [store.get(r["id"]) for r in index.rows("SELECT id FROM files")]
-    assert (rec.source, rec.caption, rec.kind, rec.turn_id) == ("jarvis", "New episode of Silo",
-                                                                "image", None)
+    assert (rec.source, rec.caption, rec.kind, rec.turn_id) == (
+        "jarvis",
+        "New episode of Silo",
+        "image",
+        None,
+    )
     (row,) = logged()
     assert row["message"] == f"New episode of Silo\n{rec.marker()}"
     assert row["media"] == [rec.id] and row["has_image"] is True
@@ -91,6 +100,7 @@ def test_a_failed_send_keeps_nothing():
 def test_a_failed_save_still_logs_the_delivered_send():
     async def broken(attachment, caption):
         raise OSError(28, "No space left on device")
+
     assert send(Outbox(MediaChannel(), log_sink, broken), "poster").ok
     (row,) = logged()
     assert row["message"] == "poster" and "media" not in row
@@ -105,13 +115,19 @@ def test_the_drain_keeps_the_marker_of_a_long_caption():
     assert len(entry) < pending_mirrors.ENTRY_CAP + 100
 
 
-
 def test_a_sent_file_keeps_its_name_and_type():
     pdf = b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n1 0 obj\n<<>>\nendobj\n%%EOF\n"
     outbox = Outbox(MediaChannel(), log_sink, save_sent)
-    assert asyncio.run(outbox.notify_owner_media("document", pdf, "lease", event=EVENT_MEDIA,
-                                                 filename="lease.pdf",
-                                                 mime_type="application/pdf")).ok
+    assert asyncio.run(
+        outbox.notify_owner_media(
+            "document",
+            pdf,
+            "lease",
+            event=EVENT_MEDIA,
+            filename="lease.pdf",
+            mime_type="application/pdf",
+        )
+    ).ok
     (rec,) = [store.get(r["id"]) for r in index.rows("SELECT id FROM files")]
     assert (rec.filename, rec.kind) == ("lease.pdf", "document")
 
@@ -133,10 +149,15 @@ def test_kept_send_links_channel_att_id_without_overwriting_origin_url():
     existing = store.add(JPEG, source="web", origin={"url": "https://example.com/poster.jpg"})
     att_id = "att_01H22222222222222222222222"
     outbox = Outbox(MediaChannel(att_id=att_id), log_sink, save_sent, link_origin)
-    outcome = asyncio.run(outbox.notify_owner_media(
-        "image", JPEG, "Resent poster", event=EVENT_MEDIA,
-        kept=(existing.id, existing.marker()),
-    ))
+    outcome = asyncio.run(
+        outbox.notify_owner_media(
+            "image",
+            JPEG,
+            "Resent poster",
+            event=EVENT_MEDIA,
+            kept=(existing.id, existing.marker()),
+        )
+    )
     assert outcome.ok
     assert len(index.rows("SELECT id FROM files")) == 1
     assert store.get_by_origin("test", att_id) == existing

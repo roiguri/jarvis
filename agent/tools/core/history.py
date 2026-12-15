@@ -3,7 +3,7 @@ import json
 import os
 import tempfile
 import threading
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from langchain_core.tools import tool
 
@@ -35,9 +35,9 @@ def trim_log(path: str, retention_days: int = LOG_RETENTION_DAYS) -> None:
     """
     if not os.path.exists(path):
         return
-    cutoff = datetime.now(timezone.utc) - timedelta(days=retention_days)
+    cutoff = datetime.now(UTC) - timedelta(days=retention_days)
     kept = []
-    with open(path, "r", encoding="utf-8") as f:
+    with open(path, encoding="utf-8") as f:
         for line in f:
             line = line.strip()
             if not line:
@@ -46,15 +46,16 @@ def trim_log(path: str, retention_days: int = LOG_RETENTION_DAYS) -> None:
                 record = json.loads(line)
                 ts = datetime.fromisoformat(record["ts"])
                 if ts.tzinfo is None:
-                    ts = ts.replace(tzinfo=timezone.utc)
+                    ts = ts.replace(tzinfo=UTC)
                 if ts < cutoff:
                     continue
             except (KeyError, ValueError, json.JSONDecodeError):
                 pass  # keep lines we can't parse or date
             kept.append(line)
     dir_ = os.path.dirname(path)
-    with tempfile.NamedTemporaryFile("w", dir=dir_, delete=False,
-                                     encoding="utf-8", suffix=".tmp") as tmp:
+    with tempfile.NamedTemporaryFile(
+        "w", dir=dir_, delete=False, encoding="utf-8", suffix=".tmp"
+    ) as tmp:
         tmp.write("\n".join(kept) + ("\n" if kept else ""))
         tmp_path = tmp.name
     os.replace(tmp_path, path)
@@ -71,7 +72,7 @@ def _append_line(path: str, record: dict) -> None:
 def append_notification_log(event_type: str, message: str, metadata: dict | None = None) -> None:
     """Append one notification event to notifications.jsonl. Synchronous."""
     record = {
-        "ts": datetime.now(timezone.utc).isoformat(),
+        "ts": datetime.now(UTC).isoformat(),
         "event": event_type,
         "message": message,
     }
@@ -80,15 +81,22 @@ def append_notification_log(event_type: str, message: str, metadata: dict | None
     _append_line(NOTIFICATION_LOG, record)
 
 
-async def async_append_notification_log(event_type: str, message: str, metadata: dict | None = None) -> None:
+async def async_append_notification_log(
+    event_type: str, message: str, metadata: dict | None = None
+) -> None:
     """Async wrapper around append_notification_log for use in async contexts."""
     await asyncio.to_thread(append_notification_log, event_type, message, metadata)
 
 
 @tool_register(namespace="core")
 @tool
-def search_history(query: str = "", since: str | None = None, until: str | None = None,
-                   kind: str = "all", limit: int = 10) -> str:
+def search_history(
+    query: str = "",
+    since: str | None = None,
+    until: str | None = None,
+    kind: str = "all",
+    limit: int = 10,
+) -> str:
     """Search past activity: Roi's messages and your replies, tool calls and
     their results, messages sent to Roi, and heartbeat activity. Use it for
     anything no longer in this conversation. Each hit includes its turn's

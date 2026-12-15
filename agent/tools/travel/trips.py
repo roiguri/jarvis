@@ -5,7 +5,6 @@ import sqlite3
 from langchain_core.tools import tool
 
 from tools.registry import tool_register
-from tools.travel.destinations import _require_destination
 from tools.travel._db import (
     TravelError,
     _get_db,
@@ -14,6 +13,7 @@ from tools.travel._db import (
     _trip_lines,
     _validate_window,
 )
+from tools.travel.destinations import _require_destination
 
 
 def _set_current(conn: sqlite3.Connection, trip_id: str) -> None:
@@ -22,8 +22,6 @@ def _set_current(conn: sqlite3.Connection, trip_id: str) -> None:
     the trip already holding it."""
     conn.execute("UPDATE trips SET is_current = 0 WHERE is_current = 1")
     conn.execute("UPDATE trips SET is_current = 1 WHERE trip_id = ?", (trip_id,))
-
-
 
 
 def _outside_window(conn: sqlite3.Connection, trip_id: str, start: str, end: str) -> list[str]:
@@ -84,7 +82,14 @@ def manage_trip(
         notes: free text about the trip as a whole.
     """
     action = (action or "").strip().lower()
-    if action not in ("list", "create", "update", "set_current", "archive", "delete",):
+    if action not in (
+        "list",
+        "create",
+        "update",
+        "set_current",
+        "archive",
+        "delete",
+    ):
         # Checked before anything else is required: an unknown action must not
         # be reported as a missing id, which is what the model would then try to
         # fix.
@@ -96,9 +101,7 @@ def manage_trip(
                 return _trip_lines(conn)
 
             if action == "create":
-                return _create_trip(
-                    conn, trip_id, destination, start_date, end_date, notes, title
-                )
+                return _create_trip(conn, trip_id, destination, start_date, end_date, notes, title)
 
             trip = _require_trip(conn, trip_id)
             tid = trip["trip_id"]
@@ -145,9 +148,7 @@ def _create_trip(
         raise TravelError("create needs both trip_id and destination.")
     dest = _require_destination(conn, destination.strip())
     if conn.execute("SELECT 1 FROM trips WHERE trip_id = ?", (tid,)).fetchone():
-        raise TravelError(
-            f"Trip {tid!r} already exists. Use action='update', or pick another id."
-        )
+        raise TravelError(f"Trip {tid!r} already exists. Use action='update', or pick another id.")
     s, e = _validate_window(start_date, end_date)
     # Claimed only when nothing holds it: a new trip must not yank the tile away
     # from the one being looked at.
@@ -155,15 +156,20 @@ def _create_trip(
     conn.execute(
         "INSERT INTO trips(trip_id, title, destination_id, start_date, end_date, "
         "notes, is_current) VALUES(?,?,?,?,?,?,?)",
-        (tid, title.strip() or None, dest["destination_id"], s, e,
-         notes.strip() or None, 0 if held else 1),
+        (
+            tid,
+            title.strip() or None,
+            dest["destination_id"],
+            s,
+            e,
+            notes.strip() or None,
+            0 if held else 1,
+        ),
     )
     conn.commit()
     claim = "" if held else " It is now the current trip."
     when = f"{s} to {e}" if s else "no dates yet (cannot schedule until dates are set)"
-    return (
-        f"Created trip {tid!r} — {dest['name']} ({dest['timezone']}), {when}.{claim}"
-    )
+    return f"Created trip {tid!r} — {dest['name']} ({dest['timezone']}), {when}.{claim}"
 
 
 def _update_trip(
@@ -180,19 +186,24 @@ def _update_trip(
 
     if destination.strip():
         dest = _require_destination(conn, destination.strip())
-        sets.append("destination_id = ?"); args.append(dest["destination_id"])
+        sets.append("destination_id = ?")
+        args.append(dest["destination_id"])
         said.append(f"destination → {dest['name']}")
     if title.strip():
-        sets.append("title = ?"); args.append(title.strip())
+        sets.append("title = ?")
+        args.append(title.strip())
         said.append(f"title → {title.strip()}")
     if notes.strip():
-        sets.append("notes = ?"); args.append(notes.strip())
+        sets.append("notes = ?")
+        args.append(notes.strip())
         said.append("notes updated")
 
     if start_date.strip() or end_date.strip():
         new_s, new_e = _validate_window(start_date, end_date)
-        sets.append("start_date = ?"); args.append(new_s)
-        sets.append("end_date = ?"); args.append(new_e)
+        sets.append("start_date = ?")
+        args.append(new_s)
+        sets.append("end_date = ?")
+        args.append(new_e)
         said.append(f"dates → {new_s} to {new_e}")
 
         # Changing a trip's dates changes the trip's dates. It used to drag
@@ -203,9 +214,7 @@ def _update_trip(
         stray = _outside_window(conn, tid, new_s, new_e)
         said.append("nothing scheduled was moved")
         if stray:
-            said.append(
-                "these now fall outside the trip window:\n  " + "\n  ".join(stray)
-            )
+            said.append("these now fall outside the trip window:\n  " + "\n  ".join(stray))
 
     if not sets:
         return f"Nothing to update on {tid} — pass a field to change."

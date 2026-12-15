@@ -10,10 +10,10 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 
-from timeutils import ISRAEL_TZ
 from episodes import store
+from timeutils import ISRAEL_TZ
 
 KINDS = ("all", "chat", "notifications", "background")
 _KIND_FILTER = {
@@ -22,9 +22,9 @@ _KIND_FILTER = {
     "notifications": "e.role = 'jarvis_sent'",
     "background": "e.scope = 'heartbeat'",
 }
-_OUTPUT_CAP = 8000      # chars for the whole answer
-_LINE_CAP = 400         # chars for an owner or Jarvis line
-_RESULT_CAP = 600       # chars for a matched tool result or call
+_OUTPUT_CAP = 8000  # chars for the whole answer
+_LINE_CAP = 400  # chars for an owner or Jarvis line
+_RESULT_CAP = 600  # chars for a matched tool result or call
 
 
 def parse_bound(value: str | None, *, end: bool = False) -> tuple[datetime | None, str | None]:
@@ -42,11 +42,15 @@ def parse_bound(value: str | None, *, end: bool = False) -> tuple[datetime | Non
     try:
         dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
     except ValueError:
-        return None, (f"Invalid date {value!r}. Use 'YYYY-MM-DD' for an Israel day, "
-                      "or a full ISO 8601 timestamp with an offset.")
+        return None, (
+            f"Invalid date {value!r}. Use 'YYYY-MM-DD' for an Israel day, "
+            "or a full ISO 8601 timestamp with an offset."
+        )
     if dt.tzinfo is None:
-        return None, (f"Ambiguous date {value!r}: no UTC offset. Pass a plain 'YYYY-MM-DD' "
-                      "for an Israel day, or include an offset.")
+        return None, (
+            f"Ambiguous date {value!r}: no UTC offset. Pass a plain 'YYYY-MM-DD' "
+            "for an Israel day, or include an offset."
+        )
     return dt, None
 
 
@@ -74,8 +78,11 @@ def _label(row: dict) -> str:
         return "sent to you" + (f", {event}" if event else "")
     if row["scope"] == "heartbeat":
         return row["source"]  # heartbeat | wake
-    return "chat" + (f", {row['channel']}" if row.get("channel") else "") + \
-        (", slash command" if row["source"] == "slash_command" else "")
+    return (
+        "chat"
+        + (f", {row['channel']}" if row.get("channel") else "")
+        + (", slash command" if row["source"] == "slash_command" else "")
+    )
 
 
 def _render_line(row: dict, cap: int) -> str:
@@ -93,8 +100,13 @@ def _render_line(row: dict, cap: int) -> str:
     return f"[{row['tool_name']} result] {_cut(content, cap)}"
 
 
-def search(query: str = "", since: str | None = None, until: str | None = None,
-           kind: str = "all", limit: int = 10) -> str:
+def search(
+    query: str = "",
+    since: str | None = None,
+    until: str | None = None,
+    kind: str = "all",
+    limit: int = 10,
+) -> str:
     if kind not in KINDS:
         return f"Unknown kind {kind!r}. Use one of: {', '.join(KINDS)}."
     since_dt, err = parse_bound(since)
@@ -110,10 +122,10 @@ def search(query: str = "", since: str | None = None, until: str | None = None,
     params: list = []
     if since_dt:
         where.append("e.ts >= ?")
-        params.append(since_dt.astimezone(timezone.utc).isoformat())
+        params.append(since_dt.astimezone(UTC).isoformat())
     if until_dt:
         where.append("e.ts < ?")
-        params.append(until_dt.astimezone(timezone.utc).isoformat())
+        params.append(until_dt.astimezone(UTC).isoformat())
 
     hits: list[dict] = []
     for any_term in (False, True):
@@ -121,13 +133,15 @@ def search(query: str = "", since: str | None = None, until: str | None = None,
         if expr is None:
             hits = store.rows(
                 f"SELECT e.* FROM episodes e WHERE {' AND '.join(where)} ORDER BY e.ts DESC, e.id DESC LIMIT 300",
-                tuple(params))
+                tuple(params),
+            )
             break
         hits = store.rows(
             "SELECT e.* FROM episodes_fts f JOIN episodes e ON e.id = f.rowid "
             f"WHERE episodes_fts MATCH ? AND {' AND '.join(where)} "
             "ORDER BY bm25(episodes_fts), e.ts DESC LIMIT 300",
-            (expr, *params))
+            (expr, *params),
+        )
         if hits:
             break
     if not hits:
@@ -150,7 +164,9 @@ def search(query: str = "", since: str | None = None, until: str | None = None,
         lines = _render_group(key, matched)
         block = "\n".join(lines)
         if used + len(block) > _OUTPUT_CAP and out:
-            out.append(f"({len(groups) - shown} more matching entries not shown; narrow the search.)")
+            out.append(
+                f"({len(groups) - shown} more matching entries not shown; narrow the search.)"
+            )
             break
         out.append(block)
         used += len(block)
@@ -161,7 +177,9 @@ def _render_group(key: str, matched: list[dict]) -> list[str]:
     first = min(matched, key=lambda r: r["id"])
     header = f"── {_local(first['ts'])} ({_label(first)})"
     if key.startswith("row"):
-        return [header] + [_render_line(r, _RESULT_CAP) for r in sorted(matched, key=lambda r: r["id"])]
+        return [header] + [
+            _render_line(r, _RESULT_CAP) for r in sorted(matched, key=lambda r: r["id"])
+        ]
     turn = store.rows("SELECT * FROM episodes WHERE turn_id = ? ORDER BY id", (key,))
     matched_ids = {r["id"] for r in matched}
     inputs = [r for r in turn if r["role"] in ("owner", "system")]

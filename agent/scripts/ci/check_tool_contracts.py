@@ -18,6 +18,7 @@ Pure AST scan over ``agent/tools/`` (no app imports, no external deps):
 
 Run:  python3 scripts/ci/check_tool_contracts.py   (exit 0 = clean, 1 = violation)
 """
+
 from __future__ import annotations
 
 import ast
@@ -209,8 +210,12 @@ def check_stamp_isolation(repo_root: Path = REPO_ROOT) -> list[str]:
     for path in _iter_tool_files(repo_root):
         rel = path.relative_to(repo_root).as_posix()
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=rel)
-        violations.extend(_check_module_allowlist(rel, tree, "heartbeat_state", HEARTBEAT_STATE_ALLOW))
-        violations.extend(_check_module_allowlist(rel, tree, "triggers.store", TRIGGERS_STORE_ALLOW))
+        violations.extend(
+            _check_module_allowlist(rel, tree, "heartbeat_state", HEARTBEAT_STATE_ALLOW)
+        )
+        violations.extend(
+            _check_module_allowlist(rel, tree, "triggers.store", TRIGGERS_STORE_ALLOW)
+        )
     return violations
 
 
@@ -229,7 +234,9 @@ def main() -> int:
                 print("   ", v)
     if failed:
         return 1
-    print("OK: tool contracts — all tools sync, destructive tools confirm inline, stamp state isolated")
+    print(
+        "OK: tool contracts — all tools sync, destructive tools confirm inline, stamp state isolated"
+    )
     return 0
 
 

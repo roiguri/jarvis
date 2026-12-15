@@ -58,8 +58,13 @@ def _notes_of(header: str) -> str | None:
 
 
 def _build_block(
-    name: str, cadence: str, due: str, instruction: str, notes: str,
-    paused: bool = False, gate: str | None = None,
+    name: str,
+    cadence: str,
+    due: str,
+    instruction: str,
+    notes: str,
+    paused: bool = False,
+    gate: str | None = None,
 ) -> list[str]:
     """A canonical task block: header line + two-space-indented body.
 
@@ -168,8 +173,7 @@ def manage_heartbeat_task(
 
     if action not in ("create", "update", "delete", "pause", "resume"):
         return (
-            f"Error: unknown action '{action}'. Use create, update, delete, "
-            "pause, resume or list."
+            f"Error: unknown action '{action}'. Use create, update, delete, pause, resume or list."
         )
     if not _NAME_RE.match(name.strip()):
         return (
@@ -208,7 +212,8 @@ def manage_heartbeat_task(
         new_blocks = [(n, b) for n, b in blocks if n != name]
         new_text = _render(preamble, new_blocks)
         ok_text = (
-            f"Heartbeat task '{name}' deleted:\n\n" + "\n".join(removed)
+            f"Heartbeat task '{name}' deleted:\n\n"
+            + "\n".join(removed)
             + "\n\n(Its notes file in heartbeat/ is kept and can be cleaned up separately.)"
         )
     else:
@@ -220,8 +225,7 @@ def manage_heartbeat_task(
             norm_cadence = _normalize_cadence(cadence)
             if norm_cadence is None:
                 return (
-                    f"Error: unrecognizable cadence {cadence!r}. "
-                    "Use forms like '1h', '24h', '7d'."
+                    f"Error: unrecognizable cadence {cadence!r}. Use forms like '1h', '24h', '7d'."
                 )
             new_due = due.strip()
             notes = _default_notes(name)
@@ -243,13 +247,13 @@ def manage_heartbeat_task(
             elif prior.cadence is not None:
                 total_h = int(prior.cadence.total_seconds() // 3600)
                 norm_cadence = (
-                    f"every {total_h // 24}d" if total_h % 24 == 0 and total_h >= 24
+                    f"every {total_h // 24}d"
+                    if total_h % 24 == 0 and total_h >= 24
                     else f"every {total_h}h"
                 )
             else:
                 return (
-                    f"Error: '{name}' has no parseable cadence to keep — "
-                    "pass an explicit cadence."
+                    f"Error: '{name}' has no parseable cadence to keep — pass an explicit cadence."
                 )
             if due.strip().lower() == "none":
                 new_due = ""
@@ -259,8 +263,7 @@ def manage_heartbeat_task(
                 new_due = prior.due or ""
             if not instruction.strip():
                 instruction = "\n".join(
-                    line[2:] if line.startswith("  ") else line
-                    for line in prior_block[1:]
+                    line[2:] if line.startswith("  ") else line for line in prior_block[1:]
                 ).strip()
                 if not instruction:
                     return f"Error: '{name}' has no body to keep — pass an instruction."
@@ -299,9 +302,7 @@ def manage_heartbeat_task(
             "pause": "paused — it will be skipped entirely until resumed",
             "resume": "resumed — it is due again from the next tick",
         }[action]
-        ok_text = (
-            f"Heartbeat task '{name}' {verb}:\n\n" + "\n".join(new_block)
-        )
+        ok_text = f"Heartbeat task '{name}' {verb}:\n\n" + "\n".join(new_block)
 
     # Validate the full candidate exactly as the gate will read it: the
     # mutated task must round-trip with a parseable cadence (+ window when

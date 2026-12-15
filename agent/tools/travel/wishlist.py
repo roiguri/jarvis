@@ -45,9 +45,7 @@ def _clearable(value: str) -> tuple[bool, str | None]:
     return (True, value.strip() or None) if value != "__unset__" else (False, None)
 
 
-def _wishlist_lines(
-    conn: sqlite3.Connection, dest: sqlite3.Row, include_done: bool = False
-) -> str:
+def _wishlist_lines(conn: sqlite3.Connection, dest: sqlite3.Row, include_done: bool = False) -> str:
     """The destination's list, grouped by city and then by category."""
     rows = conn.execute(
         _SELECT + "WHERE w.destination_id = ?", (dest["destination_id"],)
@@ -60,7 +58,7 @@ def _wishlist_lines(
     ordered = sorted(
         rows,
         key=lambda r: (
-            (r["group_city"] or "￿").lower(),          # no city sorts last
+            (r["group_city"] or "￿").lower(),  # no city sorts last
             _CATEGORY_ORDER.get(r["category"], len(CATEGORIES)),
             r["priority"] or 3,
             (r["label"] or "").lower(),
@@ -188,9 +186,12 @@ def manage_wishlist(
                         f"no place yet. Saved places:\n{_place_lines(conn)}"
                     )
                 if place_id:
-                    if conn.execute(
-                        "SELECT 1 FROM places WHERE place_id = ?", (place_id,)
-                    ).fetchone() is None:
+                    if (
+                        conn.execute(
+                            "SELECT 1 FROM places WHERE place_id = ?", (place_id,)
+                        ).fetchone()
+                        is None
+                    ):
                         raise TravelError(
                             f"No place with id {place_id}. Saved places:\n{_place_lines(conn)}"
                         )
@@ -202,9 +203,16 @@ def manage_wishlist(
                     if existing:
                         # Re-adding is how a note gets attached in practice, so
                         # this updates rather than refusing and stranding it.
-                        return _update(conn, _require_entry(conn, existing["wishlist_id"]),
-                                       title, city, notes, priority, done_at,
-                                       prefix="was already on the list — ")
+                        return _update(
+                            conn,
+                            _require_entry(conn, existing["wishlist_id"]),
+                            title,
+                            city,
+                            notes,
+                            priority,
+                            done_at,
+                            prefix="was already on the list — ",
+                        )
                 _, c = _clearable(city)
                 _, n = _clearable(notes)
                 cur = conn.execute(
@@ -213,9 +221,12 @@ def manage_wishlist(
                     (dest["destination_id"], place_id or None, name, c, n, priority or 3),
                 )
                 conn.commit()
-                label = name or conn.execute(
-                    "SELECT title FROM places WHERE place_id = ?", (place_id,)
-                ).fetchone()["title"]
+                label = (
+                    name
+                    or conn.execute(
+                        "SELECT title FROM places WHERE place_id = ?", (place_id,)
+                    ).fetchone()["title"]
+                )
                 return f"Added {label} to {dest['name']}'s wishlist [id {cur.lastrowid}]."
 
             entry = _require_entry(conn, wishlist_id)
@@ -253,12 +264,14 @@ def _update(
     for col, raw in (("title", title), ("city", city), ("notes", notes)):
         given, value = _clearable(raw)
         if given:
-            sets.append(f"{col} = ?"); args.append(value)
+            sets.append(f"{col} = ?")
+            args.append(value)
             said.append(f"{col} {'cleared' if value is None else '→ ' + value}")
     if priority:
         if not 1 <= priority <= 5:
             raise TravelError(f"priority must be 1..5, got {priority}.")
-        sets.append("priority = ?"); args.append(priority)
+        sets.append("priority = ?")
+        args.append(priority)
         said.append(f"priority → {priority}")
     given, value = _clearable(done_at)
     if given:
@@ -267,7 +280,8 @@ def _update(
                 date.fromisoformat(value)
             except ValueError as err:
                 raise TravelError(f"done_at must be YYYY-MM-DD, got {value!r}.") from err
-        sets.append("done_at = ?"); args.append(value)
+        sets.append("done_at = ?")
+        args.append(value)
         said.append("marked done" if value else "no longer marked done")
 
     if not sets:

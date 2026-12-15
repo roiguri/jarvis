@@ -8,7 +8,6 @@ import asyncio
 import shutil
 
 import pytest
-
 from jarvis_bot_contract import BOT_CONTRACT_VERSION
 
 import config
@@ -45,8 +44,11 @@ def clean_store():
 
 
 class FakeHubClient:
-    def __init__(self, blobs_by_id: dict[str, bytes | Exception] | None = None,
-                 upload_ids: list[str] | None = None):
+    def __init__(
+        self,
+        blobs_by_id: dict[str, bytes | Exception] | None = None,
+        upload_ids: list[str] | None = None,
+    ):
         self.blobs = dict(blobs_by_id or {})
         self.upload_ids = list(upload_ids or [ATT_OUT])
         self.downloads: list[str] = []
@@ -130,12 +132,19 @@ async def test_channel_and_outbox_record_origin_links_for_fresh_and_kept_sends()
     assert store.get_by_origin("jarvis", ATT_1) is None
 
     # Kept send (e.g. send_file on an existing web-fetched image)
-    fetched = store.add(PNG_1, source="web", filename="poster.png",
-                        origin={"url": "https://example.com/poster.png"})
-    assert (await outbox.notify_owner_media(
-        "image", PNG_1, "From web", filename="poster.png", mime_type="image/png",
-        kept=(fetched.id, fetched.marker()),
-    )).ok
+    fetched = store.add(
+        PNG_1, source="web", filename="poster.png", origin={"url": "https://example.com/poster.png"}
+    )
+    assert (
+        await outbox.notify_owner_media(
+            "image",
+            PNG_1,
+            "From web",
+            filename="poster.png",
+            mime_type="image/png",
+            kept=(fetched.id, fetched.marker()),
+        )
+    ).ok
     assert store.get_by_origin("jarvis-app", ATT_2) == fetched
     assert store.get(fetched.id).origin == {"url": "https://example.com/poster.png"}
     assert len(index.rows("SELECT * FROM origin_links")) == 2
@@ -153,36 +162,45 @@ async def test_non_reply_leaves_reply_to_none_and_ignores_meta_reply_to():
     router = _make_router(client, captured)
 
     # Plain non-reply with reply_to_message: None
-    await router._handle({
-        "update_id": 1,
-        "type": "message",
-        "message": {"id": 10, "role": "user", "text": "hello", "attachments": []},
-        "reply_to_message": None,
-    })
+    await router._handle(
+        {
+            "update_id": 1,
+            "type": "message",
+            "message": {"id": 10, "role": "user", "text": "hello", "attachments": []},
+            "reply_to_message": None,
+        }
+    )
     assert captured[0].reply_to is None and captured[0].user_text == "hello"
 
     # Empty dict reply_to_message is also treated as a non-reply
-    await router._handle({
-        "update_id": 2,
-        "type": "message",
-        "message": {"id": 11, "role": "user", "text": "empty reply dict", "attachments": []},
-        "reply_to_message": {},
-    })
+    await router._handle(
+        {
+            "update_id": 2,
+            "type": "message",
+            "message": {"id": 11, "role": "user", "text": "empty reply dict", "attachments": []},
+            "reply_to_message": {},
+        }
+    )
     assert captured[1].reply_to is None
 
     # Even if message.meta.reply_to is populated, router reads ONLY reply_to_message.
-    await router._handle({
-        "update_id": 3,
-        "type": "message",
-        "message": {
-            "id": 12,
-            "role": "user",
-            "text": "still plain",
-            "attachments": [],
-            "meta": {"source": "user", "reply_to": {"id": 5, "role": "assistant", "excerpt": "should be ignored"}},
-        },
-        "reply_to_message": None,
-    })
+    await router._handle(
+        {
+            "update_id": 3,
+            "type": "message",
+            "message": {
+                "id": 12,
+                "role": "user",
+                "text": "still plain",
+                "attachments": [],
+                "meta": {
+                    "source": "user",
+                    "reply_to": {"id": 5, "role": "assistant", "excerpt": "should be ignored"},
+                },
+            },
+            "reply_to_message": None,
+        }
+    )
     assert captured[2].reply_to is None
 
 
@@ -198,34 +216,54 @@ async def test_reply_to_cached_gallery_resolves_markers_without_downloading():
     captured = []
     router = _make_router(client, captured)
 
-    await router._handle({
-        "update_id": 42,
-        "type": "message",
-        "message": {
-            "id": 105,
-            "role": "user",
-            "text": "What's in the second one?",
-            "attachments": [],
-            "blocks": None,
-            "meta": {
-                "source": "user",
-                "reply_to": {"id": 98, "role": "assistant", "excerpt": "3 photos · Trip pics"},
+    await router._handle(
+        {
+            "update_id": 42,
+            "type": "message",
+            "message": {
+                "id": 105,
+                "role": "user",
+                "text": "What's in the second one?",
+                "attachments": [],
+                "blocks": None,
+                "meta": {
+                    "source": "user",
+                    "reply_to": {"id": 98, "role": "assistant", "excerpt": "3 photos · Trip pics"},
+                },
             },
-        },
-        "reply_to_message": {
-            "id": 98,
-            "role": "assistant",
-            "text": "Trip pics",
-            "created_at": "2026-10-18T11:02:41+00:00",
-            "attachments": [
-                {"id": ATT_1, "kind": "image", "mime_type": "image/jpeg", "filename": "1.jpg", "size": len(JPEG_1)},
-                {"id": ATT_2, "kind": "image", "mime_type": "image/jpeg", "filename": "2.jpg", "size": len(JPEG_2)},
-                {"id": ATT_3, "kind": "image", "mime_type": "image/jpeg", "filename": "3.jpg", "size": len(JPEG_3)},
-            ],
-            "blocks": None,
-            "meta": {"source": "agent"},
-        },
-    })
+            "reply_to_message": {
+                "id": 98,
+                "role": "assistant",
+                "text": "Trip pics",
+                "created_at": "2026-10-18T11:02:41+00:00",
+                "attachments": [
+                    {
+                        "id": ATT_1,
+                        "kind": "image",
+                        "mime_type": "image/jpeg",
+                        "filename": "1.jpg",
+                        "size": len(JPEG_1),
+                    },
+                    {
+                        "id": ATT_2,
+                        "kind": "image",
+                        "mime_type": "image/jpeg",
+                        "filename": "2.jpg",
+                        "size": len(JPEG_2),
+                    },
+                    {
+                        "id": ATT_3,
+                        "kind": "image",
+                        "mime_type": "image/jpeg",
+                        "filename": "3.jpg",
+                        "size": len(JPEG_3),
+                    },
+                ],
+                "blocks": None,
+                "meta": {"source": "agent"},
+            },
+        }
+    )
 
     (inbound,) = captured
     assert client.downloads == [], "all 3 attachments hit origin_links — zero downloads"
@@ -243,8 +281,9 @@ async def test_reply_to_cached_gallery_resolves_markers_without_downloading():
 @pytest.mark.asyncio
 async def test_reply_fallback_downloads_once_and_dedups_by_sha256():
     # Pre-existing record with same bytes, not yet linked to ATT_1 (e.g. pre-migration send)
-    existing = store.add(JPEG_1, source="web", filename="trip.jpg",
-                         origin={"url": "https://example.com/trip.jpg"})
+    existing = store.add(
+        JPEG_1, source="web", filename="trip.jpg", origin={"url": "https://example.com/trip.jpg"}
+    )
 
     client = FakeHubClient(blobs_by_id={ATT_1: JPEG_1, ATT_2: PDF_1})
     captured = []
@@ -261,7 +300,12 @@ async def test_reply_fallback_downloads_once_and_dedups_by_sha256():
             "created_at": "2026-10-10T08:00:00+00:00",
             "attachments": [
                 {"id": ATT_1, "kind": "image", "mime_type": "image/jpeg", "filename": "trip.jpg"},
-                {"id": ATT_2, "kind": "file", "mime_type": "application/pdf", "filename": "doc.pdf"},
+                {
+                    "id": ATT_2,
+                    "kind": "file",
+                    "mime_type": "application/pdf",
+                    "filename": "doc.pdf",
+                },
             ],
             "blocks": None,
             "meta": {"source": "notifier"},
@@ -296,25 +340,27 @@ async def test_reply_skips_malformed_ids_and_notes_failed_downloads_and_blocks()
     captured = []
     router = _make_router(client, captured)
 
-    await router._handle({
-        "update_id": 60,
-        "type": "message",
-        "message": {"id": 210, "role": "user", "text": "about this", "attachments": []},
-        "reply_to_message": {
-            "id": 205,
-            "role": "assistant",
-            "text": "Log workout",
-            "created_at": "2026-10-18T12:00:00+00:00",
-            "attachments": [
-                {"id": "../../etc/passwd", "kind": "file", "mime_type": "text/plain"},
-                {"id": ATT_1, "kind": "image", "mime_type": "image/jpeg"},
-            ],
-            "blocks": [
-                {"kind": "form", "summary": "Push day: 2 to log", "state": "logged"},
-            ],
-            "meta": {"source": "reminder"},
-        },
-    })
+    await router._handle(
+        {
+            "update_id": 60,
+            "type": "message",
+            "message": {"id": 210, "role": "user", "text": "about this", "attachments": []},
+            "reply_to_message": {
+                "id": 205,
+                "role": "assistant",
+                "text": "Log workout",
+                "created_at": "2026-10-18T12:00:00+00:00",
+                "attachments": [
+                    {"id": "../../etc/passwd", "kind": "file", "mime_type": "text/plain"},
+                    {"id": ATT_1, "kind": "image", "mime_type": "image/jpeg"},
+                ],
+                "blocks": [
+                    {"kind": "form", "summary": "Push day: 2 to log", "state": "logged"},
+                ],
+                "meta": {"source": "reminder"},
+            },
+        }
+    )
 
     (inbound,) = captured
     assert client.downloads == [ATT_1], "malformed id was skipped before hitting client"
@@ -330,29 +376,41 @@ async def test_reply_with_new_attachment_keeps_new_bytes_separate_from_quoted_ma
     captured = []
     router = _make_router(client, captured)
 
-    await router._handle({
-        "update_id": 70,
-        "type": "message",
-        "message": {
-            "id": 300,
-            "role": "user",
-            "text": "Compare with this new one",
-            "attachments": [
-                {"id": ATT_NEW, "kind": "image", "mime_type": "image/jpeg", "filename": "new.jpg"},
-            ],
-        },
-        "reply_to_message": {
-            "id": 100,
-            "role": "user",
-            "text": "Old photo",
-            "created_at": "2026-10-01T09:00:00+00:00",
-            "attachments": [
-                {"id": ATT_1, "kind": "image", "mime_type": "image/jpeg", "filename": "old.jpg"},
-            ],
-            "blocks": None,
-            "meta": {"source": "user"},
-        },
-    })
+    await router._handle(
+        {
+            "update_id": 70,
+            "type": "message",
+            "message": {
+                "id": 300,
+                "role": "user",
+                "text": "Compare with this new one",
+                "attachments": [
+                    {
+                        "id": ATT_NEW,
+                        "kind": "image",
+                        "mime_type": "image/jpeg",
+                        "filename": "new.jpg",
+                    },
+                ],
+            },
+            "reply_to_message": {
+                "id": 100,
+                "role": "user",
+                "text": "Old photo",
+                "created_at": "2026-10-01T09:00:00+00:00",
+                "attachments": [
+                    {
+                        "id": ATT_1,
+                        "kind": "image",
+                        "mime_type": "image/jpeg",
+                        "filename": "old.jpg",
+                    },
+                ],
+                "blocks": None,
+                "meta": {"source": "user"},
+            },
+        }
+    )
 
     (inbound,) = captured
     assert client.downloads == [ATT_NEW], "only the new attachment is downloaded"
@@ -370,20 +428,22 @@ async def test_quoting_deleted_file_keeps_tombstone_without_redownloading():
     captured = []
     router = _make_router(client, captured)
 
-    await router._handle({
-        "update_id": 80,
-        "type": "message",
-        "message": {"id": 310, "role": "user", "text": "what was that?", "attachments": []},
-        "reply_to_message": {
-            "id": 110,
-            "role": "user",
-            "text": "old",
-            "attachments": [
-                {"id": ATT_1, "kind": "image", "mime_type": "image/jpeg"},
-                {"id": ATT_2, "kind": "image", "mime_type": "image/jpeg"},
-            ],
-        },
-    })
+    await router._handle(
+        {
+            "update_id": 80,
+            "type": "message",
+            "message": {"id": 310, "role": "user", "text": "what was that?", "attachments": []},
+            "reply_to_message": {
+                "id": 110,
+                "role": "user",
+                "text": "old",
+                "attachments": [
+                    {"id": ATT_1, "kind": "image", "mime_type": "image/jpeg"},
+                    {"id": ATT_2, "kind": "image", "mime_type": "image/jpeg"},
+                ],
+            },
+        }
+    )
 
     (inbound,) = captured
     assert client.downloads == [ATT_2], "deleted file is never re-downloaded from hub"

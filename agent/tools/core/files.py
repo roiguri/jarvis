@@ -20,8 +20,9 @@ RECORD_PREVIEW_CHARS = 1500
 def _about(rec: store.FileRecord) -> str:
     when = datetime.fromisoformat(rec.created).astimezone(ISRAEL_TZ).strftime("%Y-%m-%d %H:%M")
     origin = rec.origin_text()
-    lines = [f"Stored {when} (Israel time), source: {rec.source}"
-             + (f", {origin}." if origin else ".")]
+    lines = [
+        f"Stored {when} (Israel time), source: {rec.source}" + (f", {origin}." if origin else ".")
+    ]
     if rec.caption:
         lines.append(f"With the message: {rec.caption}")
     return "\n".join(lines)
@@ -34,15 +35,15 @@ def _record_previews(rec: store.FileRecord) -> str:
             continue  # the page below is the same text
         content = derived["content"]
         if len(content) > RECORD_PREVIEW_CHARS:
-            content = (content[:RECORD_PREVIEW_CHARS]
-                       + f" […cut; {len(content):,} characters in all]")
+            content = (
+                content[:RECORD_PREVIEW_CHARS] + f" […cut; {len(content):,} characters in all]"
+            )
         lines.append(f"Record ({derived['kind']}):\n<file record>\n{content}\n</file record>")
     return "\n".join(lines)
 
 
 def _records_text(rec: store.FileRecord) -> str:
-    return "\n\n".join(f"Record ({d['kind']}):\n{d['content']}"
-                        for d in store.get_derived(rec.id))
+    return "\n\n".join(f"Record ({d['kind']}):\n{d['content']}" for d in store.get_derived(rec.id))
 
 
 @tool_register(namespace="core")
@@ -69,8 +70,10 @@ def open_file(file_id: str, start: int = 0, length: int = model_input.PAGE_CHARS
         written = _records_text(rec)
         if not written:
             return head
-        return (f"{head} What was recorded of it:\n"
-                f"{model_input.page(written, rec.id, start, length, tag='file record')}")
+        return (
+            f"{head} What was recorded of it:\n"
+            f"{model_input.page(written, rec.id, start, length, tag='file record')}"
+        )
     about = "\n".join(p for p in (about, _record_previews(rec)) if p)
     if rec.kind == "text":
         return f"{rec.marker()}\n{about}\n{model_input.text_page(rec, start, length)}"

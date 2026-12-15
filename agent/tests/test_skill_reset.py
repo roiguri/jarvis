@@ -1,7 +1,7 @@
 """The idle skill reset: a user turn after SKILL_IDLE_RESET of silence starts
 with no skills active; a shorter gap, and the heartbeat, keep them."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from langchain_core.messages import AIMessage
 
@@ -16,20 +16,29 @@ def state(thread_id):
 
 
 def set_state(thread_id, **values):
-    agent.agent_executor.update_state({"configurable": {"thread_id": thread_id}}, values, as_node="llm")
+    agent.agent_executor.update_state(
+        {"configurable": {"thread_id": thread_id}}, values, as_node="llm"
+    )
 
 
 def activate_fitness(use_llm, thread_id, scope="user"):
-    use_llm(FakeLLM([
-        AIMessage(content="", tool_calls=[tool_call("activate_skill", {"namespaces": ["fitness"]}, 1)]),
-        AIMessage(content="activated"),
-    ]))
+    use_llm(
+        FakeLLM(
+            [
+                AIMessage(
+                    content="",
+                    tool_calls=[tool_call("activate_skill", {"namespaces": ["fitness"]}, 1)],
+                ),
+                AIMessage(content="activated"),
+            ]
+        )
+    )
     agent.ask_jarvis("track my workout", thread_id, scope=scope)
     assert state(thread_id)["active_skills"] == {"fitness"}
 
 
 def ago(hours):
-    return (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+    return (datetime.now(UTC) - timedelta(hours=hours)).isoformat()
 
 
 def test_long_silence_resets_skills(use_llm):
@@ -52,14 +61,18 @@ def test_short_gap_keeps_skills(use_llm):
 
 def test_every_user_turn_records_its_time(use_llm):
     use_llm(FakeLLM([AIMessage(content="ok")]))
-    before = datetime.now(timezone.utc)
+    before = datetime.now(UTC)
     agent.ask_jarvis("hi", "t_stamp")
     recorded = datetime.fromisoformat(state("t_stamp")["last_user_turn_at"])
-    assert before <= recorded <= datetime.now(timezone.utc)
+    assert before <= recorded <= datetime.now(UTC)
 
 
 def test_no_recorded_last_turn_counts_as_idle(use_llm):
-    set_state("t_unrecorded", messages=[AIMessage(content="an old reply")], active_skills={"fitness", "travel"})
+    set_state(
+        "t_unrecorded",
+        messages=[AIMessage(content="an old reply")],
+        active_skills={"fitness", "travel"},
+    )
     assert "last_user_turn_at" not in state("t_unrecorded")
     use_llm(FakeLLM([AIMessage(content="ok")]))
     agent.ask_jarvis("hi", "t_unrecorded")
@@ -76,34 +89,64 @@ def test_heartbeat_is_not_reset_and_records_no_turn_time(use_llm):
 def test_needed_skill_comes_back_in_the_same_turn(use_llm):
     activate_fitness(use_llm, "t_back")
     set_state("t_back", last_user_turn_at=ago(5))
-    use_llm(FakeLLM([
-        AIMessage(content="", tool_calls=[tool_call("activate_skill", {"namespaces": ["fitness/plans"]}, 2)]),
-        AIMessage(content="", tool_calls=[tool_call("query_fitness_db", {"sql": "select 1"}, 3)]),
-        AIMessage(content="here are your lifts"),
-    ]))
+    use_llm(
+        FakeLLM(
+            [
+                AIMessage(
+                    content="",
+                    tool_calls=[tool_call("activate_skill", {"namespaces": ["fitness/plans"]}, 2)],
+                ),
+                AIMessage(
+                    content="", tool_calls=[tool_call("query_fitness_db", {"sql": "select 1"}, 3)]
+                ),
+                AIMessage(content="here are your lifts"),
+            ]
+        )
+    )
     out = agent.ask_jarvis("what did I lift last week?", "t_back")
     assert out.text == "here are your lifts"
     assert state("t_back")["active_skills"] == {"fitness/plans"}
     turn = load_turns()[-1]
-    bound = {r["tool"]: r["first_call_index"] for r in store.rows(
-        "SELECT tool, first_call_index FROM bound_tools WHERE turn_id = ?", (turn["turn_id"],))}
-    assert bound["query_fitness_db"] == 2, "the first call ran without fitness/plans; it rejoined after activation"
+    bound = {
+        r["tool"]: r["first_call_index"]
+        for r in store.rows(
+            "SELECT tool, first_call_index FROM bound_tools WHERE turn_id = ?", (turn["turn_id"],)
+        )
+    }
+    assert bound["query_fitness_db"] == 2, (
+        "the first call ran without fitness/plans; it rejoined after activation"
+    )
     assert (turn["active_skills_start"], turn["active_skills_end"]) == ([], ["fitness/plans"])
 
 
 def test_calling_an_inactive_skills_tool_activates_it_without_running(use_llm):
-    use_llm(FakeLLM([
-        AIMessage(content="", tool_calls=[tool_call("query_fitness_db", {"sql": "select 1"}, 4)]),
-        AIMessage(content="", tool_calls=[tool_call("query_fitness_db", {"sql": "select 1"}, 5)]),
-        AIMessage(content="here are your lifts"),
-    ]))
+    use_llm(
+        FakeLLM(
+            [
+                AIMessage(
+                    content="", tool_calls=[tool_call("query_fitness_db", {"sql": "select 1"}, 4)]
+                ),
+                AIMessage(
+                    content="", tool_calls=[tool_call("query_fitness_db", {"sql": "select 1"}, 5)]
+                ),
+                AIMessage(content="here are your lifts"),
+            ]
+        )
+    )
     agent.ask_jarvis("what did I lift last week?", "t_direct")
     turn = load_turns()[-1]
-    calls = store.rows("SELECT llm_call_index, status FROM tool_calls WHERE turn_id = ? ORDER BY id",
-                       (turn["turn_id"],))
-    assert [(c["llm_call_index"], c["status"]) for c in calls] == [(1, "not_active"), (2, "ok")], \
+    calls = store.rows(
+        "SELECT llm_call_index, status FROM tool_calls WHERE turn_id = ? ORDER BY id",
+        (turn["turn_id"],),
+    )
+    assert [(c["llm_call_index"], c["status"]) for c in calls] == [(1, "not_active"), (2, "ok")], (
         "refused first, ran once the skill's rules were in the prompt"
-    bound = {r["tool"]: r["first_call_index"] for r in store.rows(
-        "SELECT tool, first_call_index FROM bound_tools WHERE turn_id = ?", (turn["turn_id"],))}
+    )
+    bound = {
+        r["tool"]: r["first_call_index"]
+        for r in store.rows(
+            "SELECT tool, first_call_index FROM bound_tools WHERE turn_id = ?", (turn["turn_id"],)
+        )
+    }
     assert bound["query_fitness_db"] == 2
     assert turn["active_skills_end"] == ["fitness/plans"]

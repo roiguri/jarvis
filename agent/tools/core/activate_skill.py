@@ -12,7 +12,7 @@ stays generic so skill names live in exactly one place (the registry).
 
 from langchain_core.tools import tool
 
-from tools.registry import tool_register, skill_namespaces
+from tools.registry import skill_namespaces, tool_register
 
 
 def _split_known(namespaces: list[str]) -> tuple[list[str], list[str]]:
@@ -47,10 +47,7 @@ def activate_skill(namespaces: list[str]) -> dict:
         parts.append(f"Activated: {', '.join(known)}. Tools are now available.")
     if unknown:
         avail = ", ".join(sorted(skill_namespaces())) or "(none)"
-        parts.append(
-            f"Unknown skill(s) ignored: {', '.join(unknown)}. "
-            f"Available skills: {avail}."
-        )
+        parts.append(f"Unknown skill(s) ignored: {', '.join(unknown)}. Available skills: {avail}.")
     if not known and not unknown:
         parts.append("No skills specified.")
     return {"_activate": known, "content": " ".join(parts)}

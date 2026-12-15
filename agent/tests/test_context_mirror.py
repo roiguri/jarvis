@@ -3,7 +3,7 @@ user-role block, cursor-tracked, bounded, and safe under the message reducer."""
 
 import json
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from langchain_core.messages import AIMessage, HumanMessage
 
@@ -19,19 +19,21 @@ def seed(rows):
 
 
 def ts(minutes_ago: float) -> str:
-    return (datetime.now(timezone.utc) - timedelta(minutes=minutes_ago)).isoformat()
+    return (datetime.now(UTC) - timedelta(minutes=minutes_ago)).isoformat()
 
 
 def test_drain_and_cursor():
-    yesterday = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
-    seed([
-        (yesterday, "heartbeat", "old briefing — must not drain"),
-        (ts(30), "heartbeat", "Morning readiness: HRV good"),
-        (ts(20), "reminder", "Register for Thursday's WOD"),
-        (ts(15), "heartbeat_outcome", "silent sync — must not drain"),
-        (ts(10), "llm_notification", "New episode of Silo"),
-        (ts(5), "someday_new_event", "unknown kind"),
-    ])
+    yesterday = (datetime.now(UTC) - timedelta(days=2)).isoformat()
+    seed(
+        [
+            (yesterday, "heartbeat", "old briefing — must not drain"),
+            (ts(30), "heartbeat", "Morning readiness: HRV good"),
+            (ts(20), "reminder", "Register for Thursday's WOD"),
+            (ts(15), "heartbeat_outcome", "silent sync — must not drain"),
+            (ts(10), "llm_notification", "New episode of Silo"),
+            (ts(5), "someday_new_event", "unknown kind"),
+        ]
+    )
 
     block, cursor = mirror_mod.drain_pending()
     assert block is not None and cursor is not None, "drains pending rows"
@@ -72,7 +74,9 @@ def test_entry_cap_keeps_newest():
 def test_entry_length_cap():
     seed([(ts(1), "heartbeat", "x" * 5000)])
     block, _ = mirror_mod.drain_pending()
-    assert len(block.split("\n")[1]) == len("[Heartbeat] ") + mirror_mod.ENTRY_CAP, "per-entry length cap"
+    assert len(block.split("\n")[1]) == len("[Heartbeat] ") + mirror_mod.ENTRY_CAP, (
+        "per-entry length cap"
+    )
 
 
 def test_reducer_keeps_user_role_block():
@@ -80,23 +84,27 @@ def test_reducer_keeps_user_role_block():
     user_msg = HumanMessage("what did you just remind me about?")
 
     merged = agent._add_and_trim([], [mirror_msg, user_msg])
-    assert [m.content for m in merged] == [mirror_msg.content, user_msg.content], \
+    assert [m.content for m in merged] == [mirror_msg.content, user_msg.content], (
         "fresh thread keeps both"
+    )
 
     full = [HumanMessage(f"m{i}") if i % 2 == 0 else AIMessage(f"a{i}") for i in range(60)]
     merged = agent._add_and_trim(full, [mirror_msg, user_msg])
-    assert [m.content for m in merged[-2:]] == [mirror_msg.content, user_msg.content], \
+    assert [m.content for m in merged[-2:]] == [mirror_msg.content, user_msg.content], (
         "full-window trim keeps the drain tail"
+    )
     assert merged[0].type == "human", "window starts user-role after trim"
 
     # An assistant-role mirror WOULD be dropped on a fresh thread — the reason
     # the block is user-role.
     dropped = agent._add_and_trim([], [AIMessage("[Reminder] stretch"), user_msg])
-    assert [m.content for m in dropped] == [user_msg.content], \
+    assert [m.content for m in dropped] == [user_msg.content], (
         "assistant-role mirror is dropped by the reducer (documented hazard)"
+    )
 
 
 def test_user_prompt_has_no_notification_slice():
     assert not hasattr(agent, "_load_recent_heartbeat_notifications"), "prompt slice loader deleted"
-    assert "Heartbeat activity today" not in agent.build_system_prompt("user", set()), \
+    assert "Heartbeat activity today" not in agent.build_system_prompt("user", set()), (
         "user prompt has no notification slice"
+    )

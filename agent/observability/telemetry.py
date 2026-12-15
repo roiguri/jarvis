@@ -13,39 +13,57 @@ never finished stays visible as an open row.
 Every write is guarded: a failed write is logged and dropped, never raised into
 a turn. See docs/architecture/OBSERVABILITY.md for the schema.
 """
+
 import contextvars
 import hashlib
 import logging
 import time
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
 from observability import store
 
-TURN_ID: contextvars.ContextVar[str | None] = contextvars.ContextVar(
-    "turn_id", default=None
-)
-TURN_ACC: contextvars.ContextVar[dict | None] = contextvars.ContextVar(
-    "turn_acc", default=None
-)
+TURN_ID: contextvars.ContextVar[str | None] = contextvars.ContextVar("turn_id", default=None)
+TURN_ACC: contextvars.ContextVar[dict | None] = contextvars.ContextVar("turn_acc", default=None)
 
 logger = logging.getLogger(__name__)
 
 _TRACEBACK_MAX = 3000  # chars; truncated before write.
 
 _TURN_FIELDS = (
-    "ts", "turn_id", "thread_id", "scope", "job", "channel", "trigger_id", "due_tasks",
-    "started_at", "ended_at", "duration_ms", "llm_calls", "tool_calls", "input_tokens",
-    "cache_read_tokens", "output_tokens", "reasoning_tokens", "total_tokens", "model",
-    "active_skills_start", "active_skills_end", "no_action", "outcome", "error", "budget",
+    "ts",
+    "turn_id",
+    "thread_id",
+    "scope",
+    "job",
+    "channel",
+    "trigger_id",
+    "due_tasks",
+    "started_at",
+    "ended_at",
+    "duration_ms",
+    "llm_calls",
+    "tool_calls",
+    "input_tokens",
+    "cache_read_tokens",
+    "output_tokens",
+    "reasoning_tokens",
+    "total_tokens",
+    "model",
+    "active_skills_start",
+    "active_skills_end",
+    "no_action",
+    "outcome",
+    "error",
+    "budget",
 )
 _JSON_FIELDS = ("due_tasks", "active_skills_start", "active_skills_end", "budget")
 
 
 def _now_utc() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def _guarded(what: str, fn, *args) -> None:
@@ -187,15 +205,30 @@ def _write_llm_call(call: dict, prompt: dict | None, bound: list[dict]) -> None:
                 "INSERT INTO prompts (prompt_hash, scope, chars, text, first_seen, last_seen) "
                 "VALUES (?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(prompt_hash) DO UPDATE SET last_seen = excluded.last_seen",
-                (prompt["hash"], prompt["scope"], len(prompt["text"]), prompt["text"],
-                 call["ts"], call["ts"]),
+                (
+                    prompt["hash"],
+                    prompt["scope"],
+                    len(prompt["text"]),
+                    prompt["text"],
+                    call["ts"],
+                    call["ts"],
+                ),
             )
         con.executemany(
             "INSERT OR IGNORE INTO bound_tools "
             "(ts, turn_id, tool, namespace, schema_chars, first_call_index) "
             "VALUES (?, ?, ?, ?, ?, ?)",
-            [(call["ts"], call["turn_id"], b["tool"], b["namespace"], b["schema_chars"],
-              call["call_index"]) for b in bound],
+            [
+                (
+                    call["ts"],
+                    call["turn_id"],
+                    b["tool"],
+                    b["namespace"],
+                    b["schema_chars"],
+                    call["call_index"],
+                )
+                for b in bound
+            ],
         )
 
 
@@ -301,8 +334,7 @@ def record_tool_call(
     def write(rec):
         with store.write() as con:
             con.execute(
-                f"INSERT INTO tool_calls ({', '.join(rec)}) "
-                f"VALUES ({', '.join('?' for _ in rec)})",
+                f"INSERT INTO tool_calls ({', '.join(rec)}) VALUES ({', '.join('?' for _ in rec)})",
                 tuple(rec.values()),
             )
 

@@ -15,25 +15,24 @@ else — the host process never sees channel-specific configuration.
 import asyncio
 import logging
 import os
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-
-from typing import Awaitable, Callable, Protocol
+from typing import Protocol
 
 import turn_context
-
 from gateway import outbox as outbox_mod
 from gateway.base import Channel, OnMessage, ResolveAttachment
-from gateway.confirmation.base import Confirmation
-from gateway.confirmation.store import InMemoryConfirmationStore
-from gateway.outbox import LinkOrigin, LogSink, Outbox, SaveFile
-from gateway.channels.telegram.channel import TelegramChannel
-from gateway.channels.telegram.confirmation import TelegramConfirmationUI
-from gateway.channels.telegram.host import TelegramHost
-from gateway.channels.telegram.router import TelegramInboundRouter
 from gateway.channels.jarvis_app.channel import JarvisAppChannel
 from gateway.channels.jarvis_app.client import HubClient
 from gateway.channels.jarvis_app.confirmation import AppConfirmationUI
 from gateway.channels.jarvis_app.router import JarvisAppInboundRouter
+from gateway.channels.telegram.channel import TelegramChannel
+from gateway.channels.telegram.confirmation import TelegramConfirmationUI
+from gateway.channels.telegram.host import TelegramHost
+from gateway.channels.telegram.router import TelegramInboundRouter
+from gateway.confirmation.base import Confirmation
+from gateway.confirmation.store import InMemoryConfirmationStore
+from gateway.outbox import LinkOrigin, LogSink, Outbox, SaveFile
 
 logger = logging.getLogger(__name__)
 
@@ -248,8 +247,12 @@ def _build_telegram_stack(
     register_confirmation(channel.name, store)
     logger.info("Telegram stack built (owner_id=%d)", owner_id)
     return TelegramStack(
-        channel=channel, router=router, store=store,
-        confirmation_ui=confirmation_ui, outbox=outbox, host=host,
+        channel=channel,
+        router=router,
+        store=store,
+        confirmation_ui=confirmation_ui,
+        outbox=outbox,
+        host=host,
     )
 
 
@@ -297,7 +300,10 @@ def _build_jarvis_app_stack(
     )
     confirmation_ui.bind_store(store)
     router = JarvisAppInboundRouter(
-        channel, client, on_message, confirmation_ui,
+        channel,
+        client,
+        on_message,
+        confirmation_ui,
         resolve_attachment=resolve_attachment,
         on_device_signal=on_device_signal,
         on_signals_sync=on_signals_sync,
@@ -307,8 +313,12 @@ def _build_jarvis_app_stack(
     register_confirmation(channel.name, store)
     logger.info("jarvis-app stack built (owner=%s)", owner)
     return JarvisAppStack(
-        channel=channel, client=client, router=router,
-        store=store, confirmation_ui=confirmation_ui, outbox=outbox,
+        channel=channel,
+        client=client,
+        router=router,
+        store=store,
+        confirmation_ui=confirmation_ui,
+        outbox=outbox,
     )
 
 
@@ -337,6 +347,12 @@ def build_stack(
     except KeyError:
         raise ValueError(f"Unknown channel: {name!r}") from None
     return builder(
-        on_message, on_confirmation_outcome, log_sink, save_file,
-        link_origin, resolve_attachment, on_device_signal, on_signals_sync,
+        on_message,
+        on_confirmation_outcome,
+        log_sink,
+        save_file,
+        link_origin,
+        resolve_attachment,
+        on_device_signal,
+        on_signals_sync,
     )

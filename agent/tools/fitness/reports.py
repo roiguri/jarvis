@@ -83,7 +83,9 @@ def get_weekly_fitness_summary() -> str:
             lines.append("\nLogged lifts:")
             for lg in logs:
                 notes_str = f" ({lg['notes']})" if lg["notes"] else ""
-                lines.append(f"  {lg['logged_at'][:10]} — {lg['sets']}×{lg['reps']} {lg['exercise_name']} @ {lg['weight']}kg{notes_str}")
+                lines.append(
+                    f"  {lg['logged_at'][:10]} — {lg['sets']}×{lg['reps']} {lg['exercise_name']} @ {lg['weight']}kg{notes_str}"
+                )
         else:
             lines.append("\nNo lifts logged this week yet.")
 

@@ -7,6 +7,7 @@ Run from the code root, for one instance:
 Run it after any `backup_state.sh --restore`: an older index can name files whose bytes
 were collected since. Exit 1 when anything is missing or corrupt.
 """
+
 import argparse
 import os
 import sys
@@ -22,12 +23,18 @@ def main() -> int:
     report = store.verify(check_hashes=ap.parse_args().hashes)
     gb = 1024**3
     print(f"records: {report['records']}")
-    print(f"stored : {report['stored_bytes'] / gb:.2f} GB, free {report['free_bytes'] / gb:.1f} GB"
-          + ("  (LOW)" if report["low"] else ""))
+    print(
+        f"stored : {report['stored_bytes'] / gb:.2f} GB, free {report['free_bytes'] / gb:.1f} GB"
+        + ("  (LOW)" if report["low"] else "")
+    )
     print(f"missing bytes : {len(report['missing'])}  {' '.join(report['missing'][:20])}")
     print(f"corrupt bytes : {len(report['corrupt'])}  {' '.join(report['corrupt'][:5])}")
-    print(f"unused bytes  : {len(report['unused'])} (released; the store collects these after a grace period)")
-    print(f"unknown bytes : {len(report['unknown'])} (no record names them; kept — expected after a restore)")
+    print(
+        f"unused bytes  : {len(report['unused'])} (released; the store collects these after a grace period)"
+    )
+    print(
+        f"unknown bytes : {len(report['unknown'])} (no record names them; kept — expected after a restore)"
+    )
     queue = worker.queue_status()
     print(f"records queued: {queue['queued']}, given up: {queue['given_up']}")
     for job in queue["given_up_jobs"][:10]:

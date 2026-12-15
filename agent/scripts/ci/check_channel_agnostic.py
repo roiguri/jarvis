@@ -28,6 +28,7 @@ channel it builds (build_stack("telegram", ...)).
 
 Run:  python3 scripts/ci/check_channel_agnostic.py   (exit 0 = clean, 1 = leak)
 """
+
 import ast
 import os
 import sys
@@ -129,12 +130,17 @@ def check_domain_imports():
     leaks = []
     for path in _py_files("."):
         rel = _rel(path)
-        if (rel == _CHANNEL_IMPORT_EXEMPT_FILE or rel.startswith(_CHANNEL_IMPORT_EXEMPT_TREE)
-                or rel.startswith(_CHANNEL_IMPORT_EXEMPT_TESTS)):
+        if (
+            rel == _CHANNEL_IMPORT_EXEMPT_FILE
+            or rel.startswith(_CHANNEL_IMPORT_EXEMPT_TREE)
+            or rel.startswith(_CHANNEL_IMPORT_EXEMPT_TESTS)
+        ):
             continue
         for mod, line in _imports(path):
             if mod == _FORBIDDEN_IMPORT or mod.startswith(_FORBIDDEN_IMPORT + "."):
-                leaks.append(f"{_rel(path)}:{line} imports {mod} — reach the gateway via gateway.factory")
+                leaks.append(
+                    f"{_rel(path)}:{line} imports {mod} — reach the gateway via gateway.factory"
+                )
     return leaks
 
 
@@ -147,7 +153,9 @@ def check_reverse_imports():
             continue
         for mod, line in _imports(path):
             if mod.split(".")[0] in _REVERSE_ROOTS:
-                leaks.append(f"{_rel(path)}:{line} imports {mod} — gateway must stay a thin adapter")
+                leaks.append(
+                    f"{_rel(path)}:{line} imports {mod} — gateway must stay a thin adapter"
+                )
     return leaks
 
 
@@ -160,7 +168,9 @@ def check_tool_channel_names():
                 low = raw.lower()
                 for tok in _FORBIDDEN_TOOL_TOKENS:
                     if tok in low:
-                        leaks.append(f"{_rel(path)}:{i} names a channel ({tok!r}): {raw.strip()[:80]}")
+                        leaks.append(
+                            f"{_rel(path)}:{i} names a channel ({tok!r}): {raw.strip()[:80]}"
+                        )
     return leaks
 
 
@@ -174,7 +184,9 @@ def check_agent_channel_names():
                 low = raw.lower()
                 for tok in _FORBIDDEN_AGENT_TOKENS:
                     if tok in low:
-                        leaks.append(f"{_rel(path)}:{i} names a channel ({tok!r}): {raw.strip()[:80]}")
+                        leaks.append(
+                            f"{_rel(path)}:{i} names a channel ({tok!r}): {raw.strip()[:80]}"
+                        )
     return leaks
 
 
@@ -188,7 +200,9 @@ def check_core_gateway_channel_names():
                 low = raw.lower()
                 for tok in _FORBIDDEN_CORE_GATEWAY_TOKENS:
                     if tok in low:
-                        leaks.append(f"{_rel(path)}:{i} names a channel ({tok!r}): {raw.strip()[:80]}")
+                        leaks.append(
+                            f"{_rel(path)}:{i} names a channel ({tok!r}): {raw.strip()[:80]}"
+                        )
     return leaks
 
 
@@ -215,7 +229,10 @@ def main():
         ("gateway/ reverse-imports the app", check_reverse_imports),
         ("tools/ names a channel", check_tool_channel_names),
         ("agent.py names a channel", check_agent_channel_names),
-        ("core gateway (confirmation/, outbox.py) names a channel", check_core_gateway_channel_names),
+        (
+            "core gateway (confirmation/, outbox.py) names a channel",
+            check_core_gateway_channel_names,
+        ),
         ("ALLOWED_USER_ID referenced outside gateway factory/channels", check_owner_env_seam),
     )
     failed = False
@@ -227,7 +244,9 @@ def main():
             for leak in leaks:
                 print("   ", leak)
     if failed:
-        print("\nChannel-specific code and config live behind gateway.factory — keep the app channel-agnostic.")
+        print(
+            "\nChannel-specific code and config live behind gateway.factory — keep the app channel-agnostic."
+        )
         return 1
     print("OK: channel-agnostic — import boundaries clean, no channel names in tools/ or agent.py")
     return 0

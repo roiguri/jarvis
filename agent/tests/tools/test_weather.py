@@ -15,7 +15,9 @@ from tools import registry
 from tools.weather import weather as weather_mod
 
 
-def _mock_response(status_code: int = 200, payload: dict | None = None, text: str = "") -> MagicMock:
+def _mock_response(
+    status_code: int = 200, payload: dict | None = None, text: str = ""
+) -> MagicMock:
     resp = MagicMock()
     resp.status_code = status_code
     resp.json.return_value = payload if payload is not None else {}
@@ -52,8 +54,12 @@ def test_registered_as_tier2_skill():
 
 
 def test_validation_errors():
-    assert "Unknown mode" in weather_mod.get_weather.invoke({"location": "Tel Aviv", "mode": "radar"})
-    assert "Unknown units" in weather_mod.get_weather.invoke({"location": "Tel Aviv", "units": "kelvin"})
+    assert "Unknown mode" in weather_mod.get_weather.invoke(
+        {"location": "Tel Aviv", "mode": "radar"}
+    )
+    assert "Unknown units" in weather_mod.get_weather.invoke(
+        {"location": "Tel Aviv", "units": "kelvin"}
+    )
     assert "both lat and lng" in weather_mod.get_weather.invoke({"lat": 32.08})
     assert "Provide a location" in weather_mod.get_weather.invoke({})
     assert "out of range" in weather_mod.get_weather.invoke({"lat": 95.0, "lng": 34.8})
@@ -188,15 +194,23 @@ def test_hourly_forecast_and_clamping(monkeypatch):
                         "temperature": {"degrees": 17.5, "unit": "CELSIUS"},
                         "feelsLikeTemperature": {"degrees": 17.0, "unit": "CELSIUS"},
                         "weatherCondition": {"description": {"text": "Partly cloudy"}},
-                        "precipitation": {"probability": {"percent": 20}, "qpf": {"quantity": 0.4, "unit": "MILLIMETERS"}},
-                        "wind": {"speed": {"value": 12.0, "unit": "KILOMETERS_PER_HOUR"}, "direction": {"cardinal": "WEST"}},
+                        "precipitation": {
+                            "probability": {"percent": 20},
+                            "qpf": {"quantity": 0.4, "unit": "MILLIMETERS"},
+                        },
+                        "wind": {
+                            "speed": {"value": 12.0, "unit": "KILOMETERS_PER_HOUR"},
+                            "direction": {"cardinal": "WEST"},
+                        },
                     }
                 ],
             },
         )
 
     monkeypatch.setattr(weather_mod.requests, "get", fake_get)
-    out = weather_mod.get_weather.invoke({"lat": 38.72, "lng": -9.14, "mode": "hourly", "hours": 99})
+    out = weather_mod.get_weather.invoke(
+        {"lat": 38.72, "lng": -9.14, "mode": "hourly", "hours": 99}
+    )
     assert seen_params["hours"] == 24
     assert seen_params["pageSize"] == 24
     assert "Hourly forecast" in out
@@ -222,7 +236,10 @@ def test_daily_forecast_imperial_and_clamping(monkeypatch):
                         "maxTemperature": {"degrees": 52.0, "unit": "FAHRENHEIT"},
                         "daytimeForecast": {
                             "weatherCondition": {"description": {"text": "Light rain"}},
-                            "precipitation": {"probability": {"percent": 70}, "qpf": {"quantity": 0.3, "unit": "INCHES"}},
+                            "precipitation": {
+                                "probability": {"percent": 70},
+                                "qpf": {"quantity": 0.3, "unit": "INCHES"},
+                            },
                         },
                         "nighttimeForecast": {
                             "weatherCondition": {"description": {"text": "Cloudy"}},
@@ -238,7 +255,14 @@ def test_daily_forecast_imperial_and_clamping(monkeypatch):
 
     monkeypatch.setattr(weather_mod.requests, "get", fake_get)
     out = weather_mod.get_weather.invoke(
-        {"lat": 40.71, "lng": -74.00, "location": "New York", "mode": "daily", "days": 20, "units": "imperial"}
+        {
+            "lat": 40.71,
+            "lng": -74.00,
+            "location": "New York",
+            "mode": "daily",
+            "days": 20,
+            "units": "imperial",
+        }
     )
     assert seen_params["days"] == 10
     assert seen_params["pageSize"] == 10
@@ -257,7 +281,9 @@ def test_alerts_active_and_empty(monkeypatch):
         "get",
         lambda *a, **kw: _mock_response(200, {"weatherAlerts": []}),
     )
-    out_empty = weather_mod.get_weather.invoke({"lat": 32.08, "lng": 34.78, "location": "Tel Aviv", "mode": "alerts"})
+    out_empty = weather_mod.get_weather.invoke(
+        {"lat": 32.08, "lng": 34.78, "location": "Tel Aviv", "mode": "alerts"}
+    )
     assert "No active weather alerts for Tel Aviv" in out_empty
 
     long_desc = "A" * 500
@@ -280,7 +306,9 @@ def test_alerts_active_and_empty(monkeypatch):
             },
         ),
     )
-    out = weather_mod.get_weather.invoke({"lat": 31.5, "lng": 35.4, "location": "Dead Sea", "mode": "alerts"})
+    out = weather_mod.get_weather.invoke(
+        {"lat": 31.5, "lng": 35.4, "location": "Dead Sea", "mode": "alerts"}
+    )
     assert "Flash Flood Warning" in out
     assert "SEVERE" in out
     assert "2026-11-30 12:00 → 2026-11-30 20:00" in out

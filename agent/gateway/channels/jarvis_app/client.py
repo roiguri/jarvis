@@ -68,9 +68,7 @@ class MessageAlreadyResolved(Exception):
 
 
 class HubClient:
-    def __init__(
-        self, base_url: str, token: str, *, poll_timeout: float = POLL_TIMEOUT_S
-    ) -> None:
+    def __init__(self, base_url: str, token: str, *, poll_timeout: float = POLL_TIMEOUT_S) -> None:
         self._poll_timeout = poll_timeout
         self._client = httpx.AsyncClient(
             base_url=base_url.rstrip("/"),
@@ -130,9 +128,7 @@ class HubClient:
         retries transient transport/5xx failures with bounded backoff so a brief
         hub flap does not drop a reply or double-post it. Raises HubUnavailable
         if all attempts fail; 4xx errors propagate immediately without retry."""
-        payload = BotSendRequest.model_validate(body).model_dump(
-            mode="json", exclude_unset=True
-        )
+        payload = BotSendRequest.model_validate(body).model_dump(mode="json", exclude_unset=True)
         if not payload.get("client_msg_id"):
             payload["client_msg_id"] = str(uuid.uuid4())
 
@@ -236,8 +232,9 @@ class HubClient:
                 raise HubUnavailable(f"hub returned {e.response.status_code}") from e
             raise
         except httpx.TimeoutException as e:
-            raise HubUnavailable(f"the upload timed out after {limit:.0f}s "
-                                 f"({len(payload) / (1024 * 1024):.1f} MB)") from e
+            raise HubUnavailable(
+                f"the upload timed out after {limit:.0f}s ({len(payload) / (1024 * 1024):.1f} MB)"
+            ) from e
         except httpx.HTTPError as e:
             raise HubUnavailable(str(e) or type(e).__name__) from e
         return r.json()["id"]
@@ -277,9 +274,7 @@ class HubClient:
         and must never retry, since no retry can find a park that is gone.
         Raises HubUnavailable on a server error or transport failure.
         """
-        payload = AppQueryResult.model_validate(body).model_dump(
-            mode="json", exclude_unset=True
-        )
+        payload = AppQueryResult.model_validate(body).model_dump(mode="json", exclude_unset=True)
         try:
             r = await self._client.post(
                 BOT_APP_QUERY_RESULTS_PATH.format(query_id=query_id), json=payload

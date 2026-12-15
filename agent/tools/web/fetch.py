@@ -11,6 +11,7 @@ downloaded and watched here; that local fetch is bounded to those sites'
 extractors — any other URL, a home-network address included, still goes only
 to providers.
 """
+
 import os
 import re
 from urllib.parse import urlparse
@@ -34,13 +35,18 @@ def _long_page(text: str, url: str) -> str:
     its first page, with how to read on; if it can't be kept, head and tail."""
     if len(text) <= MAX_CHARS:
         return text
-    rec = attachments.save_fetched(text.encode("utf-8"), source="web",
-                                   filename=_page_filename(url), origin={"url": url},
-                                   mime_hint="text/markdown")
+    rec = attachments.save_fetched(
+        text.encode("utf-8"),
+        source="web",
+        filename=_page_filename(url),
+        origin={"url": url},
+        mime_hint="text/markdown",
+    )
     if rec is None:
         return _truncate(text)
-    return (f"The full text is saved as {rec.marker()}.\n"
-            f"{model_input.page(text, rec.id, 0, MAX_CHARS)}")
+    return (
+        f"The full text is saved as {rec.marker()}.\n{model_input.page(text, rec.id, 0, MAX_CHARS)}"
+    )
 
 
 def _page_filename(url: str) -> str:
@@ -118,9 +124,9 @@ def _read_page(url: str, *, keep: bool = True) -> tuple[str | None, str]:
     try:
         from tavily import TavilyClient
         from tavily.errors import (
-            UsageLimitExceededError,
             InvalidAPIKeyError,
             MissingAPIKeyError,
+            UsageLimitExceededError,
         )
 
         api_key = os.environ.get("TAVILY_API_KEY")

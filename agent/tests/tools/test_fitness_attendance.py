@@ -1,6 +1,6 @@
 """Tests for deterministic Arbox attendance sync (#214)."""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 
@@ -42,14 +42,14 @@ def test_sync_attendance_skips_api_when_no_stale_classes(monkeypatch):
     called = []
     monkeypatch.setattr(classes, "_arbox_post", lambda *a, **kw: called.append(a))
 
-    now = datetime(2026, 11, 25, 20, 0, tzinfo=ISRAEL_TZ).astimezone(timezone.utc)
+    now = datetime(2026, 11, 25, 20, 0, tzinfo=ISRAEL_TZ).astimezone(UTC)
     _insert_workout("2026-11-25 19:00:00")
     assert classes._sync_attendance(now=now) == (0, 0)
     assert called == []
 
 
 def test_sync_attendance_completed_missed_manual_and_idempotent(monkeypatch):
-    now = datetime(2026, 11, 25, 22, 0, tzinfo=ISRAEL_TZ).astimezone(timezone.utc)
+    now = datetime(2026, 11, 25, 22, 0, tzinfo=ISRAEL_TZ).astimezone(UTC)
     attended_id = _insert_workout("2026-11-25 19:00:00")
     old_unattended_id = _insert_workout("2026-11-24 19:00:00")
     manual_id = _insert_workout("2026-11-24 08:00:00", source="manual")
@@ -69,9 +69,9 @@ def test_sync_attendance_completed_missed_manual_and_idempotent(monkeypatch):
 
 
 def test_sync_attendance_waits_12h_grace_before_marking_missed(monkeypatch):
-    now = datetime(2026, 11, 25, 22, 0, tzinfo=ISRAEL_TZ).astimezone(timezone.utc)
-    recent_id = _insert_workout("2026-11-25 19:00:00")   # 3h ago
-    old_id = _insert_workout("2026-11-25 08:00:00")      # 14h ago
+    now = datetime(2026, 11, 25, 22, 0, tzinfo=ISRAEL_TZ).astimezone(UTC)
+    recent_id = _insert_workout("2026-11-25 19:00:00")  # 3h ago
+    old_id = _insert_workout("2026-11-25 08:00:00")  # 14h ago
 
     monkeypatch.setattr(classes, "_arbox_post", lambda *a, **kw: [])
     assert classes._sync_attendance(now=now) == (0, 1)
@@ -80,7 +80,7 @@ def test_sync_attendance_waits_12h_grace_before_marking_missed(monkeypatch):
 
 
 def test_sync_attendance_skips_suspicious_empty_list_when_recent_completed_exists(monkeypatch):
-    now = datetime(2026, 11, 25, 22, 0, tzinfo=ISRAEL_TZ).astimezone(timezone.utc)
+    now = datetime(2026, 11, 25, 22, 0, tzinfo=ISRAEL_TZ).astimezone(UTC)
     _insert_workout("2026-11-20 19:00:00", status="completed")
     old_id = _insert_workout("2026-11-24 19:00:00", status="scheduled")
 
@@ -90,7 +90,7 @@ def test_sync_attendance_skips_suspicious_empty_list_when_recent_completed_exist
 
 
 def test_sync_attendance_does_not_overwrite_concurrent_completion(monkeypatch):
-    now = datetime(2026, 11, 25, 22, 0, tzinfo=ISRAEL_TZ).astimezone(timezone.utc)
+    now = datetime(2026, 11, 25, 22, 0, tzinfo=ISRAEL_TZ).astimezone(UTC)
     old_id = _insert_workout("2026-11-24 19:00:00", status="scheduled")
 
     def arbox_during_user_log(*a, **kw):
@@ -109,7 +109,7 @@ def test_sync_attendance_does_not_overwrite_concurrent_completion(monkeypatch):
 
 
 def test_sync_attendance_ignores_non_list_response(monkeypatch):
-    now = datetime(2026, 11, 25, 22, 0, tzinfo=ISRAEL_TZ).astimezone(timezone.utc)
+    now = datetime(2026, 11, 25, 22, 0, tzinfo=ISRAEL_TZ).astimezone(UTC)
     old_id = _insert_workout("2026-11-24 19:00:00")
     monkeypatch.setattr(classes, "_arbox_post", lambda *a, **kw: {"error": "transient"})
     assert classes._sync_attendance(now=now) == (0, 0)

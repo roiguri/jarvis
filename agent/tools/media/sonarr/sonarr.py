@@ -6,15 +6,16 @@ import os
 import httpx
 from langchain_core.tools import tool
 
-from tools.registry import tool_register
 from tools.media._shared import (
+    _NETWORK_ERRORS,
+    _arr_delete,
     _arr_get,
     _arr_post,
     _arr_put,
-    _arr_delete,
-    _NETWORK_ERRORS,
     _preferred_quality_profile,
 )
+from tools.registry import tool_register
+
 
 def _find_sonarr_series(base_url: str, api_key: str, title: str) -> dict | None:
     """Case-insensitive substring match against existing Sonarr library."""
@@ -24,6 +25,7 @@ def _find_sonarr_series(base_url: str, api_key: str, title: str) -> dict | None:
         (s for s in all_series if title_lower in s.get("title", "").lower()),
         None,
     )
+
 
 @tool_register(namespace="media/sonarr")
 @tool
@@ -63,9 +65,7 @@ def search_sonarr(title: str) -> str:
         lines = []
         for s in results[:3]:
             status = s.get("status", "unknown")
-            lines.append(
-                f"- {s.get('title')} ({s.get('year', '?')}) [not in library]: {status}"
-            )
+            lines.append(f"- {s.get('title')} ({s.get('year', '?')}) [not in library]: {status}")
         return "Sonarr results:\n" + "\n".join(lines)
     except _NETWORK_ERRORS:
         return "Error: Sonarr is unreachable."
@@ -83,7 +83,12 @@ def get_sonarr_queue() -> str:
     if not base_url or not api_key:
         return "Sonarr is not configured (missing SONARR_URL or SONARR_API_KEY)."
     try:
-        data = _arr_get(base_url, api_key, "/api/v3/queue", {"includeUnknownSeriesItems": "false", "pageSize": 50})
+        data = _arr_get(
+            base_url,
+            api_key,
+            "/api/v3/queue",
+            {"includeUnknownSeriesItems": "false", "pageSize": 50},
+        )
         records = data.get("records", []) if isinstance(data, dict) else data
         if not records:
             return "Sonarr download queue is empty."
@@ -113,8 +118,12 @@ def get_sonarr_wanted(limit: int = 20) -> str:
     if not base_url or not api_key:
         return "Sonarr is not configured."
     try:
-        data = _arr_get(base_url, api_key, "/api/v3/wanted/missing",
-                        {"pageSize": limit, "sortKey": "airDateUtc", "sortDirection": "descending"})
+        data = _arr_get(
+            base_url,
+            api_key,
+            "/api/v3/wanted/missing",
+            {"pageSize": limit, "sortKey": "airDateUtc", "sortDirection": "descending"},
+        )
         records = data.get("records", []) if isinstance(data, dict) else data
         if not records:
             return "No missing monitored episodes in Sonarr."
@@ -127,7 +136,9 @@ def get_sonarr_wanted(limit: int = 20) -> str:
             air = (ep.get("airDateUtc") or "?")[:10]
             lines.append(f"- {series} S{s_num:02d}E{e_num:02d} '{title}' (aired {air})")
         total = data.get("totalRecords", len(lines)) if isinstance(data, dict) else len(lines)
-        return f"Sonarr missing episodes ({total} total, showing {len(lines)}):\n" + "\n".join(lines)
+        return f"Sonarr missing episodes ({total} total, showing {len(lines)}):\n" + "\n".join(
+            lines
+        )
     except _NETWORK_ERRORS:
         return "Error: Sonarr is unreachable."
     except httpx.HTTPStatusError as e:
@@ -181,6 +192,7 @@ def get_sonarr_library(status: str | None = None) -> str:
 # Sonarr — action tools
 # ---------------------------------------------------------------------------
 
+
 @tool_register(namespace="media/sonarr")
 @tool
 def add_sonarr_series(title: str, quality_profile: str | None = None) -> str:
@@ -202,28 +214,32 @@ def add_sonarr_series(title: str, quality_profile: str | None = None) -> str:
         if not profiles:
             return "No quality profiles configured in Sonarr."
         if quality_profile:
-            match = next((p for p in profiles if quality_profile.lower() in p["name"].lower()), None)
+            match = next(
+                (p for p in profiles if quality_profile.lower() in p["name"].lower()), None
+            )
             if not match:
                 available = ", ".join(p["name"] for p in profiles)
                 return f"Quality profile '{quality_profile}' not found. Available: {available}"
             profile_id, profile_name = match["id"], match["name"]
         else:
-            profile_id, profile_name = _preferred_quality_profile(base_url, api_key, "/api/v3/series")
+            profile_id, profile_name = _preferred_quality_profile(
+                base_url, api_key, "/api/v3/series"
+            )
         root_folders = _arr_get(base_url, api_key, "/api/v3/rootfolder")
         if not root_folders:
             return "No root folders configured in Sonarr."
 
         payload = {
-            "title":            series["title"],
-            "tvdbId":           series["tvdbId"],
+            "title": series["title"],
+            "tvdbId": series["tvdbId"],
             "qualityProfileId": profile_id,
-            "rootFolderPath":   root_folders[0]["path"],
-            "monitored":        True,
-            "addOptions":       {"monitor": "all", "searchForMissingEpisodes": True},
-            "seasons":          series.get("seasons", []),
-            "titleSlug":        series.get("titleSlug", ""),
-            "images":           series.get("images", []),
-            "year":             series.get("year", 0),
+            "rootFolderPath": root_folders[0]["path"],
+            "monitored": True,
+            "addOptions": {"monitor": "all", "searchForMissingEpisodes": True},
+            "seasons": series.get("seasons", []),
+            "titleSlug": series.get("titleSlug", ""),
+            "images": series.get("images", []),
+            "year": series.get("year", 0),
         }
         result = _arr_post(base_url, api_key, "/api/v3/series", payload)
         return (
@@ -274,8 +290,9 @@ def trigger_sonarr_search(title: str) -> str:
         series = _find_sonarr_series(base_url, api_key, title)
         if not series:
             return f"Series '{title}' not found in Sonarr library."
-        result = _arr_post(base_url, api_key, "/api/v3/command",
-                           {"name": "SeriesSearch", "seriesId": series["id"]})
+        result = _arr_post(
+            base_url, api_key, "/api/v3/command", {"name": "SeriesSearch", "seriesId": series["id"]}
+        )
         return f"Search triggered for '{series['title']}' (command ID: {result.get('id')})."
     except _NETWORK_ERRORS:
         return "Error: Sonarr is unreachable."
@@ -296,8 +313,7 @@ def delete_sonarr_series(title: str) -> str:
         series = _find_sonarr_series(base_url, api_key, title)
         if not series:
             return f"Series '{title}' not found in Sonarr library."
-        _arr_delete(base_url, api_key, f"/api/v3/series/{series['id']}",
-                    {"deleteFiles": "false"})
+        _arr_delete(base_url, api_key, f"/api/v3/series/{series['id']}", {"deleteFiles": "false"})
         return f"'{series['title']}' removed from Sonarr (files kept on disk)."
     except _NETWORK_ERRORS:
         return "Error: Sonarr is unreachable."
@@ -312,6 +328,7 @@ def delete_sonarr_series_with_files(title: str) -> str:
     This is irreversible — sends a confirmation request before executing.
     Use when the user explicitly wants to free up disk space by removing a show entirely."""
     from gateway.factory import get_confirmation
+
     base_url = os.getenv("SONARR_URL")
     api_key = os.getenv("SONARR_API_KEY")
     if not base_url or not api_key:
@@ -340,7 +357,9 @@ def delete_sonarr_series_with_files(title: str) -> str:
         return f"Error: Sonarr returned {e.response.status_code}."
 
 
-def _exec_sonarr_delete_files(base_url: str, api_key: str, series_id: int, series_title: str) -> str:
+def _exec_sonarr_delete_files(
+    base_url: str, api_key: str, series_id: int, series_title: str
+) -> str:
     try:
         _arr_delete(base_url, api_key, f"/api/v3/series/{series_id}", {"deleteFiles": "true"})
         return f"'{series_title}' and all episode files deleted."
@@ -361,20 +380,24 @@ def remove_from_sonarr_queue(title: str) -> str:
     if not base_url or not api_key:
         return "Sonarr is not configured."
     try:
-        data = _arr_get(base_url, api_key, "/api/v3/queue",
-                        {"includeUnknownSeriesItems": "false", "pageSize": 100})
+        data = _arr_get(
+            base_url,
+            api_key,
+            "/api/v3/queue",
+            {"includeUnknownSeriesItems": "false", "pageSize": 100},
+        )
         records = data.get("records", []) if isinstance(data, dict) else data
         title_lower = title.lower()
         matches = [
-            r for r in records
-            if title_lower in r.get("series", {}).get("title", "").lower()
+            r for r in records if title_lower in r.get("series", {}).get("title", "").lower()
         ]
         if not matches:
             return f"No queue items found for '{title}' in Sonarr."
         removed = []
         for item in matches:
-            _arr_delete(base_url, api_key, f"/api/v3/queue/{item['id']}",
-                        {"removeFromClient": "true"})
+            _arr_delete(
+                base_url, api_key, f"/api/v3/queue/{item['id']}", {"removeFromClient": "true"}
+            )
             ep = item.get("episode", {}).get("title", "") or str(item["id"])
             removed.append(ep)
         return f"Removed {len(removed)} item(s) from Sonarr queue: {', '.join(removed)}."
@@ -410,5 +433,3 @@ def set_sonarr_quality_profile(title: str, quality_profile: str) -> str:
         return "Error: Sonarr is unreachable."
     except httpx.HTTPStatusError as e:
         return f"Error: Sonarr returned {e.response.status_code}."
-
-

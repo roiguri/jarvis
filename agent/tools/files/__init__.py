@@ -5,7 +5,7 @@ Importing this package imports each module, running its ``@tool_register``
 side-effects.
 """
 
-from tools.files.library import delete_file, find_files, send_file  # noqa: F401
+from tools.files.library import delete_file, find_files, send_file
 
 __all__ = [
     "delete_file",

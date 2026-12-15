@@ -53,7 +53,12 @@ async def test_send_message_retries_transport_and_5xx_with_same_client_msg_id(
             return httpx.Response(502, json={"error": {"code": "bad_gateway", "message": "flap"}})
         return httpx.Response(
             201,
-            json={"id": 42, "role": "assistant", "text": body["text"], "client_msg_id": body["client_msg_id"]},
+            json={
+                "id": 42,
+                "role": "assistant",
+                "text": body["text"],
+                "client_msg_id": body["client_msg_id"],
+            },
         )
 
     c = _client_with_handler(handler)

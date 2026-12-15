@@ -12,9 +12,9 @@ import logging
 from telegram import Bot, BotCommand
 from telegram.error import BadRequest
 
-from gateway.base import Channel, OWNER_THREAD_ID, media_upload_timeout_s
-from gateway.commands import list_commands as _list_slash_commands
+from gateway.base import OWNER_THREAD_ID, Channel, media_upload_timeout_s
 from gateway.channels.telegram.markdown_to_html import convert as md_to_html
+from gateway.commands import list_commands as _list_slash_commands
 
 logger = logging.getLogger(__name__)
 
@@ -91,8 +91,15 @@ class TelegramChannel(Channel):
                 return
             raise
 
-    async def _send_file(self, chat_id: int, kind: str, payload: bytes, caption: str | None,
-                         filename: str | None = None, mime_type: str | None = None) -> None:
+    async def _send_file(
+        self,
+        chat_id: int,
+        kind: str,
+        payload: bytes,
+        caption: str | None,
+        filename: str | None = None,
+        mime_type: str | None = None,
+    ) -> None:
         """One file, as the Telegram message type that fits its kind: a photo, a video,
         a voice note (ogg audio), an audio file, or else a document with its name."""
         bot = self._require_bot()
@@ -106,12 +113,21 @@ class TelegramChannel(Channel):
         raw_caption = _truncate_markdown(caption, _CAPTION_LIMIT) if caption else ""
         html = md_to_html(raw_caption) if raw_caption else None
         try:
-            await send(chat_id=chat_id, **{field: payload}, caption=html, parse_mode="HTML", **extra)
+            await send(
+                chat_id=chat_id, **{field: payload}, caption=html, parse_mode="HTML", **extra
+            )
         except BadRequest as e:
             if "Can't parse entities" in str(e):
-                logger.warning("HTML caption parse failed for chat %s; sending plain: %s", chat_id, e)
-                await send(chat_id=chat_id, **{field: payload}, caption=raw_caption or None,
-                           parse_mode=None, **extra)
+                logger.warning(
+                    "HTML caption parse failed for chat %s; sending plain: %s", chat_id, e
+                )
+                await send(
+                    chat_id=chat_id,
+                    **{field: payload},
+                    caption=raw_caption or None,
+                    parse_mode=None,
+                    **extra,
+                )
                 return
             raise
 
@@ -123,8 +139,14 @@ class TelegramChannel(Channel):
         await self._send_text(int(chat_id), text)
 
     async def send_media(
-        self, chat_id: str, kind: str, payload: bytes, caption: str | None = None,
-        *, filename: str | None = None, mime_type: str | None = None,
+        self,
+        chat_id: str,
+        kind: str,
+        payload: bytes,
+        caption: str | None = None,
+        *,
+        filename: str | None = None,
+        mime_type: str | None = None,
     ) -> str | None:
         await self._send_file(int(chat_id), kind, payload, caption, filename, mime_type)
         return None
@@ -133,8 +155,14 @@ class TelegramChannel(Channel):
         await self._send_text(self._owner_id, text)
 
     async def send_to_owner_media(
-        self, kind: str, payload: bytes, caption: str | None = None,
-        *, event: str | None = None, filename: str | None = None, mime_type: str | None = None,
+        self,
+        kind: str,
+        payload: bytes,
+        caption: str | None = None,
+        *,
+        event: str | None = None,
+        filename: str | None = None,
+        mime_type: str | None = None,
     ) -> str | None:
         await self._send_file(self._owner_id, kind, payload, caption, filename, mime_type)
         return None
@@ -164,9 +192,7 @@ class TelegramChannel(Channel):
         """Populate the Telegram client's slash-command autocomplete from the
         gateway-shared command registry. Telegram-specific UX, but the list of
         commands comes from `gateway/commands/` so it stays in sync."""
-        cmds = [
-            BotCommand(c.name[:32], c.description[:256]) for c in _list_slash_commands()
-        ]
+        cmds = [BotCommand(c.name[:32], c.description[:256]) for c in _list_slash_commands()]
         try:
             await self._require_bot().set_my_commands(cmds)
             logger.info("Registered %d slash commands with Telegram", len(cmds))
