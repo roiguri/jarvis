@@ -69,6 +69,10 @@ if [[ "$run_agent" -eq 1 ]]; then
         echo "$out" >&2
         fail "agent channel-agnostic"
     fi
+    if ! out="$(cd "$REPO/agent" && "$AGENT_PY" scripts/ci/check_tool_contracts.py 2>&1)"; then
+        echo "$out" >&2
+        fail "agent tool-contracts"
+    fi
     if ! out="$(cd "$REPO/agent" && "$AGENT_PY" scripts/ci/check_timezone_anchors.py 2>&1)"; then
         echo "$out" >&2
         fail "agent timezone-anchors"

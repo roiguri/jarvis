@@ -54,6 +54,15 @@ BANNED_STALE_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     ),
 )
 
+# Retired runtime state paths & deleted plan docs that must never reappear in
+# live agent instruction files (.claude/skills/*/SKILL.md, CLAUDE.md).
+BANNED_INSTRUCTION_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"\bturns\.jsonl\b"), "migrated to observability/telemetry.sqlite"),
+    (re.compile(r"\btool_calls\.jsonl\b"), "migrated to observability/telemetry.sqlite"),
+    (re.compile(r"\bheartbeat/state\.json\b"), "migrated to triggers/triggers.json"),
+    (re.compile(r"\bTESTING_AND_FEEDBACK_LOOP_PLAN\.md\b"), "deleted legacy plan reference"),
+)
+
 _EXTERNAL_SCHEMES = ("http://", "https://", "mailto:", "file://", "jarvisapp://")
 _FENCED_CODE_RE = re.compile(r"```.*?```", re.DOTALL)
 _INLINE_CODE_RE = re.compile(r"`[^`\n]+`")
@@ -183,11 +192,29 @@ def check_mermaid_blocks(repo_root: Path, live_files: list[Path]) -> list[str]:
     return errors
 
 
+def check_stale_instruction_paths(repo_root: Path, live_files: list[Path]) -> list[str]:
+    """Fail if any CLAUDE.md or .claude/skills/ file references a retired runtime path."""
+    errors: list[str] = []
+    for rel in live_files:
+        posix = rel.as_posix()
+        if not (posix.startswith(".claude/skills/") or rel.name == "CLAUDE.md"):
+            continue
+        text = (repo_root / rel).read_text(encoding="utf-8")
+        for lineno, line in enumerate(text.splitlines(), 1):
+            for pattern, hint in BANNED_INSTRUCTION_PATTERNS:
+                if pattern.search(line):
+                    errors.append(
+                        f"{posix}:{lineno}: stale runtime/plan reference in agent instruction ({hint})"
+                    )
+    return errors
+
+
 def run_all_checks(repo_root: Path) -> tuple[int, list[str]]:
     live_files = list_live_markdown_files(repo_root)
     errors = [
         *check_relative_links(repo_root, live_files),
         *check_stale_paths(repo_root, live_files),
+        *check_stale_instruction_paths(repo_root, live_files),
         *check_indexed_docs(repo_root, live_files),
         *check_mermaid_blocks(repo_root, live_files),
     ]

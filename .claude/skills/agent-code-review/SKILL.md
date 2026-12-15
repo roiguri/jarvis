@@ -57,37 +57,7 @@ Only flag things that are clearly wrong or risky. Do not nitpick style.
 
 ## Step 2 — Gateway Architecture checklist (always)
 
-Run the commands; each is a pass/fail signal. Then reason about the items that
-need judgement. Report every item as ✅ pass, ⚠️ warning, or ❌ blocker.
-
-### G1 — No domain code imports a concrete channel
-
-Tools, `agent.py`, `heartbeat.py`, `main.py` reach the gateway only through
-`gateway.factory` (`default_user_channel()`, `get_confirmation()`,
-`build_telegram_stack()`). Nothing imports `gateway.channels.*` or a removed
-monolith.
-
-```bash
-grep -rn "gateway\.channels\|telegram_gateway\|get_gateway" \
-  --include="*.py" agent/agent.py agent/heartbeat.py agent/heartbeat_state.py agent/main.py agent/tools/ 2>/dev/null
-```
-
-Any hit outside `gateway/` is a ❌ blocker. (`main.py` may call
-`build_telegram_stack` from `gateway.factory` — that is allowed; importing
-`gateway.channels.telegram.channel` directly is not.)
-
-### G2 — No reverse imports inside the gateway
-
-A channel is a thin adapter. `gateway/` must not import `agent`, `tools`,
-`main`, or `heartbeat` — the agent/outcome coupling is injected by the host
-(`on_outcome`, `save_media_file_fn`).
-
-```bash
-grep -rn "^\(from\|import\) \(agent\|tools\|main\|heartbeat\)\b" \
-  agent/gateway/ --include="*.py"
-```
-
-Any hit is a ❌ blocker.
+Mechanical checks **G1, G2, G4 (channel-agnostic confirmation & sync tools), and G6 (owner-env seam)** are enforced by CI (`cd agent && venv/bin/python scripts/ci/check_channel_agnostic.py && venv/bin/python scripts/ci/check_tool_contracts.py`). Confirm those scripts are green, then reason about the judgment items below. Report every item as ✅ pass, ⚠️ warning, or ❌ blocker.
 
 ### G3 — New channels are additive only
 
@@ -98,21 +68,6 @@ the `Channel`/`Confirmation`/`ConfirmationUI` ABCs in `gateway/base.py` /
 channel, the abstraction leaked — ❌ blocker. ABC changes that are genuinely
 channel-neutral (new optional method with a default) are ⚠️ — call it out.
 
-### G4 — Confirmation model preserved
-
-- Tools call `get_confirmation().request_confirmation_sync(...)` from sync worker
-  threads and get a **status string back immediately**. No tool was made `async`
-  to await a bool — that is a ❌ blocker (it would block the worker thread).
-- `InMemoryConfirmationStore` stays channel-agnostic: no `telegram` import, no
-  `InlineKeyboard` in `gateway/confirmation/`.
-- Only `ConfirmationUI` (`send_prompt`, `edit_outcome`, optional `expire`) is
-  channel-specific.
-
-```bash
-grep -rn "telegram\|InlineKeyboard" agent/gateway/confirmation/ --include="*.py"
-grep -rn "async def .*confirm\|await .*request_confirmation" agent/tools/ --include="*.py"
-```
-
 ### G5 — Outcome dispatch never imports the agent
 
 Confirmation outcomes (confirm / cancel / fail / **expire** / **undelivered**)
@@ -120,19 +75,6 @@ must all route through `InMemoryConfirmationStore._deliver_outcome`, which calls
 the host-injected `on_outcome`. The store must not call `ask_jarvis` or import
 `agent`. Verify each new outcome path also calls `_deliver_outcome` (the expire
 and prompt-failure paths are easy to miss — they were a real gap).
-
-### G6 — Proactive sends use the owner seam
-
-Heartbeat / scheduler / notifier code must use `send_to_owner` /
-`send_to_owner_media` and must never reference `ALLOWED_USER_ID` or a `chat_id`
-for proactive sends.
-
-```bash
-grep -rn "ALLOWED_USER_ID\|chat_id" agent/heartbeat.py agent/gateway/webhook/ --include="*.py"
-```
-
-Owner-config env may be read **only** at channel construction (via the factory).
-A hit anywhere else is a ❌ blocker.
 
 ### G7 — Send failures propagate (no false delivery)
 
@@ -222,18 +164,10 @@ to accommodate the skill, the registry abstraction leaked — ❌ blocker.
 
 ### R2 — Destructive means confirmed
 
-`destructive=True` is metadata only — it does not wrap the tool. Every tool
-registered destructive (and every tool doing something irreversible, flagged or
-not) must call `get_confirmation().request_confirmation_sync(...)` inline in
-its body. A destructive tool without the inline call is a ❌ blocker.
-
-```bash
-grep -rln "destructive=True" agent/tools/ --include="*.py" | xargs grep -L "get_confirmation"
-```
-
-(A listed file means some file with a destructive registration never calls
-`get_confirmation` — inspect it. The grep is file-granular; when a file mixes
-destructive and safe tools, verify per tool.)
+`scripts/ci/check_tool_contracts.py` enforces per-function that every
+`@tool_register(..., destructive=True)` tool calls `request_confirmation_sync(...)`.
+Review judgment here is whether any **unflagged** tool performs an irreversible
+action and should be marked `destructive=True` + confirmed.
 
 ### R3 — Scope stays one code path
 
@@ -284,16 +218,8 @@ Source of truth: [docs/agent/architecture/HEARTBEAT.md](../../../docs/agent/arch
   `manage_heartbeat_task` → confirmation → atomic-writer path.
 - `heartbeat/<task>.md` (notes): agent-owned narrative; **code never parses
   it** — a gate or runner that reads a notes file is a ❌ blocker.
-- The machine stamps (`last_run` in `/app/jarvis_data/triggers/triggers.json`,
-  read and written through `heartbeat_state.load_state`/`stamp` →
-  `triggers.store.task_stamps`/`stamp_tasks`): code-owned, outside the memory
-  sandbox, and they must stay unreachable from the agent's tool surface:
-
-```bash
-grep -rn "load_state\|\bstamp(\|stamp_tasks\|task_stamps\|set_gate_state\|commit_gate" agent/tools/ --include="*.py"
-```
-
-Any hit (agent-facing tools touching the stamp state) is a ❌ blocker.
+- Machine stamps (`task_stamps` in `$JARVIS_ROOT/jarvis_data/triggers/triggers.json`)
+  are fail-closed isolated from `agent/tools/` by `scripts/ci/check_tool_contracts.py`.
 
 ### H3 — Stamping semantics
 
@@ -319,8 +245,8 @@ Source of truth: [docs/agent/architecture/OBSERVABILITY.md](../../../docs/agent/
 
 ### O1 — No PII in telemetry
 
-Tool args are never stored in `tool_calls.jsonl` — only `args_size`.
-Tracebacks are file-only (the `ToolMessage` to the LLM stays the short
+Tool args are never stored in `telemetry.sqlite` (`tool_calls` table) — only `args_size`.
+Tracebacks are store-only (the `ToolMessage` to the LLM stays the short
 `Error: {e}` string) and truncated before write. A diff that starts recording
 args or echoing tracebacks to the model is a ❌ blocker.
 
@@ -328,16 +254,17 @@ args or echoing tracebacks to the model is a ❌ blocker.
 
 Recorder failures must not crash or change a turn (record calls are wrapped /
 best-effort), and no agent-loop behavior branches on telemetry state. The
-agent never reads `turns.jsonl` / `tool_calls.jsonl` (they are app-only; not in
+agent never reads `observability/telemetry.sqlite` (app-only; not in
 the tool surface). `turn_id` propagates via the `TURN_ID` ContextVar, not
 through `JarvisState`.
 
 ### O3 — Schema & pricing discipline
 
-New JSONL fields default `None`/`0` and every reader uses `.get(...)` (old
-records must stay parseable); the schema section in OBSERVABILITY.md changes in
-the same commit. If the configured model changes, `MODEL_PRICES` gains the new
-entry — a missing entry silently zeros the USD column (⚠️).
+New `telemetry.sqlite` columns are additive (`ALTER TABLE ... ADD COLUMN` with
+safe defaults so existing DBs migrate forward cleanly); the schema section in
+OBSERVABILITY.md changes in the same commit. If the configured model changes,
+`MODEL_PRICES` gains the new entry — a missing entry silently zeros the USD
+column (⚠️).
 
 ## Step 6b — Behavioral Evals (conditional: prompts / SKILL.md / tool docstrings / MODEL)
 
@@ -357,7 +284,7 @@ branch. Contract change without a doc change is ⚠️. Layer → doc:
 - Placement/sandbox/protected files/prompt assembly → `MEMORY.md`
 - Registry/scope/activation/skill block → `RUNTIME.md`
 - Gate/grammar/ack/stamping/authoring → `HEARTBEAT.md`
-- JSONL schemas, turn_id, pricing → `OBSERVABILITY.md`
+- SQLite telemetry schema, turn_id, pricing → `OBSERVABILITY.md`
 
 Check the reverse too: statements in a touched doc that the diff has just made
 false (stale claims are worse than missing ones).
