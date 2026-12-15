@@ -37,6 +37,9 @@ sealed interface NavigationIntent {
      * recomposition and fight whatever the reader did next.
      */
     data class ShowMessage(val id: Int) : NavigationIntent
+
+    /** Debug-only route jump from `scripts/app_verify.py nav <route>`; ignored in release builds. */
+    data class DebugDestination(val route: String) : NavigationIntent
 }
 
 /**

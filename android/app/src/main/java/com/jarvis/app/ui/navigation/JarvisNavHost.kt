@@ -28,6 +28,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import com.jarvis.app.BuildConfig
 import com.jarvis.app.JarvisApplication
 import com.jarvis.app.data.composer.ComposerRequests
 import com.jarvis.app.data.connect.HealthApi
@@ -103,6 +104,26 @@ fun JarvisNavHost(
             launchSingleTop = true
         }
         navigationIntents.consume()
+    }
+
+    // Debug-only route jump (`scripts/app_verify.py nav <route>`). Strictly gated on
+    // BuildConfig.DEBUG and requires the signed-in Chat root on the back stack so it never
+    // bypasses onboarding or authentication.
+    LaunchedEffect(navigationIntent) {
+        val intent = navigationIntent as? NavigationIntent.DebugDestination ?: return@LaunchedEffect
+        navigationIntents.consume()
+        if (!BuildConfig.DEBUG) return@LaunchedEffect
+        val destination = DebugRoute.parse(intent.route) ?: return@LaunchedEffect
+        val hasChatRoot = runCatching { navController.getBackStackEntry<Chat>() }.isSuccess
+        if (!hasChatRoot) return@LaunchedEffect
+        if (destination == Chat) {
+            navController.popBackStack<Chat>(inclusive = false)
+        } else {
+            navController.navigate(destination) {
+                popUpTo<Chat> { inclusive = false }
+                launchSingleTop = true
+            }
+        }
     }
 
     // A tapped notification routes to Chat from wherever the tap actually resumed — an app, a

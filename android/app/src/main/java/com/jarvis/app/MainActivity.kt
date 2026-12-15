@@ -31,6 +31,7 @@ import com.jarvis.app.messaging.EXTRA_NOTIFICATION_TAP
 import com.jarvis.app.ui.components.debugRibbon
 import com.jarvis.app.ui.navigation.Chat
 import com.jarvis.app.ui.navigation.Destination
+import com.jarvis.app.ui.navigation.EXTRA_DEBUG_ROUTE
 import com.jarvis.app.ui.navigation.JarvisNavHost
 import com.jarvis.app.ui.navigation.Welcome
 import com.jarvis.app.ui.navigation.toStartDestination
@@ -201,6 +202,7 @@ class MainActivity : ComponentActivity() {
             readPairingLink(intent)
             readShare(intent)
             readNotificationTap(intent)
+            readDebugRoute(intent)
         }
 
         enableEdgeToEdge()
@@ -266,6 +268,7 @@ class MainActivity : ComponentActivity() {
         readPairingLink(intent)
         readShare(intent)
         readNotificationTap(intent)
+        readDebugRoute(intent)
     }
 
     /**
@@ -289,6 +292,15 @@ class MainActivity : ComponentActivity() {
         intent.removeExtra(EXTRA_NOTIFICATION_TAP)
         val container = (application as JarvisApplication).container
         container.navigationIntents.submit(NavigationIntent.NotificationTap)
+    }
+
+    /** Debug-only route jump from `scripts/app_verify.py nav`; no-op in release builds. */
+    private fun readDebugRoute(intent: Intent?) {
+        if (!BuildConfig.DEBUG) return
+        val route = intent?.getStringExtra(EXTRA_DEBUG_ROUTE)?.takeIf { it.isNotBlank() } ?: return
+        intent.removeExtra(EXTRA_DEBUG_ROUTE)
+        val container = (application as JarvisApplication).container
+        container.navigationIntents.submit(NavigationIntent.DebugDestination(route))
     }
 
     /**

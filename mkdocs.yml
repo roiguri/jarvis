@@ -112,6 +112,7 @@ nav:
       - Onboarding: android/onboarding.md
       - Rich Text & Markdown: android/richtext.md
       - Selection Menu: android/selection-menu.md
+      - Verification Entry Points: android/ENTRY_POINTS.md
   - Wire Contracts:
       - Client Contract (/v1/*): contracts/CLIENT_CONTRACT.md
       - Bot Contract (/bot/v1/*): contracts/BOT_CONTRACT.md
