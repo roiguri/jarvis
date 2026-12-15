@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import logging
 import os
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import UTC, date, datetime, time, timedelta
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
@@ -59,7 +59,7 @@ def build_input(day: date, until: datetime | None = None) -> str | None:
     end = start + timedelta(days=1)
     if until is not None:
         end = min(end, until)
-    background = episodes_today._background_lines(start.astimezone(timezone.utc), end.astimezone(timezone.utc))
+    background = episodes_today._background_lines(start.astimezone(UTC), end.astimezone(UTC))
     rows = [r for r in compaction._span_rows(OWNER_THREAD_ID, start, end)
             if r["role"] in ("owner", "jarvis", "jarvis_sent")]
     if not (background or rows):
@@ -78,7 +78,7 @@ def compose(day: date, now: datetime | None = None) -> str | None:
     import agent
     from observability import telemetry
 
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     user = build_input(day, until=now)
     if user is None:
         logger.info("daily log: nothing happened on %s, nothing written", day)
@@ -86,7 +86,7 @@ def compose(day: date, now: datetime | None = None) -> str | None:
     with open(PROMPT_PATH, encoding="utf-8") as f:
         system = f.read()
     with telemetry.job("daily_log"):
-        t0 = datetime.now(timezone.utc)
+        t0 = datetime.now(UTC)
         try:
             response = _model().invoke([SystemMessage(content=system), HumanMessage(content=user)])
         except Exception as e:
@@ -133,4 +133,4 @@ def _text(content) -> str:
 
 
 def _ms_since(t0: datetime) -> int:
-    return int((datetime.now(timezone.utc) - t0).total_seconds() * 1000)
+    return int((datetime.now(UTC) - t0).total_seconds() * 1000)

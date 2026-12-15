@@ -97,7 +97,7 @@ def _load_tokens_from_disk() -> dict:
             "Run `python -m tools.media.trakt._auth` (see tools/media/trakt/SETUP.md)."
         )
     try:
-        with open(path, "r", encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             data = json.load(f)
     except (OSError, json.JSONDecodeError) as exc:
         raise TraktAuthError(

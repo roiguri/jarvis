@@ -3,7 +3,7 @@ writes, when it is not written, /logs, and the once-a-day schedule."""
 
 import asyncio
 import os
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 
 import pytest
 from langchain_core.messages import AIMessage
@@ -18,7 +18,7 @@ from gateway.base import OWNER_THREAD_ID
 from tests.fakes import FakeLLM
 
 DAY = date(2026, 10, 15)
-NOW = datetime(2026, 10, 16, 5, 30, tzinfo=timezone.utc)  # 08:30 Israel
+NOW = datetime(2026, 10, 16, 5, 30, tzinfo=UTC)  # 08:30 Israel
 
 
 @pytest.fixture
@@ -107,9 +107,9 @@ def test_the_morning_job_runs_once_a_day_and_catches_up(model, fake_outbox, monk
     assert daily_log.read(DAY).startswith("# Daily Log - Thursday")
     assert len(fake_outbox.sent) == 1, "the second run the same day does nothing"
     assert not dream.catch_up_due(NOW)
-    assert not dream.catch_up_due(datetime(2026, 10, 17, 4, 0, tzinfo=timezone.utc)), "before 08:30"
-    assert dream.catch_up_due(datetime(2026, 10, 17, 6, 0, tzinfo=timezone.utc)), "a new day"
-    assert not dream.catch_up_due(datetime(2026, 10, 17, 9, 30, tzinfo=timezone.utc)), "past noon"
+    assert not dream.catch_up_due(datetime(2026, 10, 17, 4, 0, tzinfo=UTC)), "before 08:30"
+    assert dream.catch_up_due(datetime(2026, 10, 17, 6, 0, tzinfo=UTC)), "a new day"
+    assert not dream.catch_up_due(datetime(2026, 10, 17, 9, 30, tzinfo=UTC)), "past noon"
 
 
 def test_logs_shows_a_finished_days_log_and_today_so_far(model):
@@ -130,10 +130,10 @@ def test_logs_shows_a_finished_days_log_and_today_so_far(model):
 
 def test_the_weekly_job_runs_on_sunday_and_catches_up_without_clobbering_daily(model, fake_outbox, monkeypatch):
     # 2026-10-18 is Sunday (Israel is UTC+3 in Oct 2026 before DST switch)
-    sunday_0900 = datetime(2026, 10, 18, 6, 0, tzinfo=timezone.utc)
-    sunday_0830 = datetime(2026, 10, 18, 5, 30, tzinfo=timezone.utc)
-    sunday_1200 = datetime(2026, 10, 18, 9, 0, tzinfo=timezone.utc)
-    saturday_0900 = datetime(2026, 10, 17, 6, 0, tzinfo=timezone.utc)
+    sunday_0900 = datetime(2026, 10, 18, 6, 0, tzinfo=UTC)
+    sunday_0830 = datetime(2026, 10, 18, 5, 30, tzinfo=UTC)
+    sunday_1200 = datetime(2026, 10, 18, 9, 0, tzinfo=UTC)
+    saturday_0900 = datetime(2026, 10, 17, 6, 0, tzinfo=UTC)
 
     weekly_calls = []
 

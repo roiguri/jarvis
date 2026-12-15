@@ -314,6 +314,7 @@ def test_photos_and_step_media_go_as_multipart(created, confirm):
 
 def test_a_large_or_unaccepted_photo_is_re_encoded_as_jpeg(monkeypatch):
     import os
+
     from PIL import Image
 
     noisy = io.BytesIO()

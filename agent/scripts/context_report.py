@@ -12,11 +12,11 @@ build_system_prompt itself. Everything is read-only.
 """
 
 import argparse
+import os
 import pathlib
 import sqlite3
 import sys
-import os
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
@@ -135,9 +135,9 @@ def main() -> None:
     ap.add_argument("--days", type=int, default=7)
     args = ap.parse_args()
 
-    since_dt = datetime.now(timezone.utc) - timedelta(days=args.days)
+    since_dt = datetime.now(UTC) - timedelta(days=args.days)
     since = since_dt.isoformat()
-    print(f"# context report — last {args.days} days, {datetime.now(timezone.utc):%Y-%m-%d %H:%M} UTC")
+    print(f"# context report — last {args.days} days, {datetime.now(UTC):%Y-%m-%d %H:%M} UTC")
     print("\n## turns")
     for s in turn_stats(since):
         input_tokens = s["input"] or 0

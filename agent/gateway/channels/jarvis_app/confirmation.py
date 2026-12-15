@@ -17,8 +17,8 @@ Neither survives a restart and neither has to — a tap names its own message_id
 import logging
 from collections import OrderedDict
 
-from gateway.confirmation.base import ConfirmationOutcome, ConfirmationUI
 from gateway.channels.jarvis_app.client import HubClient, MessageAlreadyResolved
+from gateway.confirmation.base import ConfirmationOutcome, ConfirmationUI
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +44,7 @@ class AppConfirmationUI(ConfirmationUI):
         self._store = None  # set via bind_store() to break the construction cycle
         self._message_ids: dict[str, int] = {}  # callback_id -> prompt message_id
         # callback_id -> the wire state this process settled it to.
-        self._resolved: "OrderedDict[str, str]" = OrderedDict()
+        self._resolved: OrderedDict[str, str] = OrderedDict()
 
     def bind_store(self, store) -> None:
         self._store = store

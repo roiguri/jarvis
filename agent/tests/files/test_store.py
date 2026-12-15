@@ -2,10 +2,10 @@
 import os
 import shutil
 import threading
+from contextlib import closing
 from datetime import timedelta
 
 import pytest
-from contextlib import closing
 
 import config
 from files import blobs, ids, index, references, store

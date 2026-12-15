@@ -17,10 +17,10 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import UTC, date, datetime, time, timedelta
 
-from timeutils import ISRAEL_TZ
 from episodes import store
+from timeutils import ISRAEL_TZ
 
 MAX_LINES = 20
 DAY_CONVERSATION_LINES = 60
@@ -32,7 +32,7 @@ logger = logging.getLogger(__name__)
 def background_today(now: datetime | None = None) -> str:
     """The prompt section, or "" when nothing happened (or the store can't be read)."""
     try:
-        return _build(now or datetime.now(timezone.utc))
+        return _build(now or datetime.now(UTC))
     except Exception:
         logger.exception("today view failed; prompt goes without it")
         return ""
@@ -40,7 +40,7 @@ def background_today(now: datetime | None = None) -> str:
 
 def _build(now: datetime) -> str:
     local = now.astimezone(ISRAEL_TZ)
-    day_start = local.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+    day_start = local.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(UTC)
     lines = _background_lines(day_start, None)
     if not lines:
         return ""
@@ -49,7 +49,7 @@ def _build(now: datetime) -> str:
 
 def _bounds(day: date) -> tuple[datetime, datetime]:
     start = datetime.combine(day, time(), ISRAEL_TZ)
-    return start.astimezone(timezone.utc), (start + timedelta(days=1)).astimezone(timezone.utc)
+    return start.astimezone(UTC), (start + timedelta(days=1)).astimezone(UTC)
 
 
 def _window(start: datetime, end: datetime | None) -> tuple[str, tuple]:

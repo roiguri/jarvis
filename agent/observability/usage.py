@@ -11,12 +11,11 @@ functions stay pure and easy to test.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Literal
-from timeutils import ISRAEL_TZ as _IL_TZ
 
 from observability import store
-
+from timeutils import ISRAEL_TZ as _IL_TZ
 
 GroupBy = Literal["day", "week", "scope", "day+scope", "model", "scope+model"]
 
@@ -136,8 +135,8 @@ def _iso(dt: datetime) -> str:
     """UTC ISO text, the form every row's ``ts`` is stored in, so the range
     filter can compare strings."""
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone(timezone.utc).isoformat()
+        dt = dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC).isoformat()
 
 
 def load_turns(
@@ -193,7 +192,7 @@ def _bucket_key(rec: dict, group_by: GroupBy) -> str:
     bucket boundary matches the user's day, not UTC midnight."""
     ts = datetime.fromisoformat(rec["ts"])
     if ts.tzinfo is None:
-        ts = ts.replace(tzinfo=timezone.utc)
+        ts = ts.replace(tzinfo=UTC)
     local = ts.astimezone(_IL_TZ)
     day = local.date().isoformat()
     scope = rec.get("scope", "?")
@@ -568,12 +567,12 @@ def israel_day_range(day_iso: str) -> tuple[datetime, datetime]:
     d = datetime.fromisoformat(day_iso).date()
     start_local = datetime.combine(d, datetime.min.time(), _IL_TZ)
     end_local = start_local + timedelta(days=1)
-    return start_local.astimezone(timezone.utc), end_local.astimezone(timezone.utc)
+    return start_local.astimezone(UTC), end_local.astimezone(UTC)
 
 
 def israel_last_n_days(n: int) -> tuple[datetime, datetime]:
     """[N days ago at 00:00 Israel, tomorrow 00:00 Israel) in UTC. N=7 = last week."""
-    today_local = datetime.now(timezone.utc).astimezone(_IL_TZ).date()
+    today_local = datetime.now(UTC).astimezone(_IL_TZ).date()
     start_local = datetime.combine(today_local - timedelta(days=n - 1), datetime.min.time(), _IL_TZ)
     end_local = datetime.combine(today_local + timedelta(days=1), datetime.min.time(), _IL_TZ)
-    return start_local.astimezone(timezone.utc), end_local.astimezone(timezone.utc)
+    return start_local.astimezone(UTC), end_local.astimezone(UTC)

@@ -11,9 +11,9 @@ import asyncio
 import concurrent.futures
 import logging
 import threading
-from datetime import datetime
 import uuid
-from typing import Awaitable, Callable
+from collections.abc import Awaitable, Callable
+from datetime import datetime
 
 from gateway import outbox as outbox_mod
 from gateway.confirmation.base import (

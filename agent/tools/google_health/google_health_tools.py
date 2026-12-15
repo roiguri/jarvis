@@ -30,12 +30,12 @@ from zoneinfo import ZoneInfo
 import requests
 from langchain_core.tools import tool
 
+from timeutils import owner_tz, owner_tz_name
+from tools.google_health._auth import GoogleHealthNotConfigured, get_access_token
 from tools.registry import tool_register
-from tools.google_health._auth import get_access_token, GoogleHealthNotConfigured
 
 BASE = "https://health.googleapis.com/v4"
 USER = "users/me"
-from timeutils import owner_tz, owner_tz_name
 
 _UTC = ZoneInfo("UTC")
 
@@ -170,8 +170,10 @@ def check_sleep(nights: int = 1) -> str:
             for k, v in sorted(stage_min.items())
         )
         extras = []
-        if latency_m: extras.append(f"latency {latency_m}m")
-        if waso_m: extras.append(f"awake after wake {waso_m}m")
+        if latency_m:
+            extras.append(f"latency {latency_m}m")
+        if waso_m:
+            extras.append(f"awake after wake {waso_m}m")
 
         lines.append(
             f"Night ending {end:%Y-%m-%d}: {start:%H:%M}→{end:%H:%M} "

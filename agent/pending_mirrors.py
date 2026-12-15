@@ -58,15 +58,15 @@ def drain_pending() -> tuple[str | None, str | None]:
     if not os.path.exists(_NOTIF_LOG):
         return None, None
     try:
-        with open(CURSOR_PATH, "r", encoding="utf-8") as f:
+        with open(CURSOR_PATH, encoding="utf-8") as f:
             cursor = json.load(f).get("last_ts", "")
     except (OSError, ValueError):
         cursor = ""
-    since = _dt.datetime.now(_dt.timezone.utc) - _dt.timedelta(hours=24)
+    since = _dt.datetime.now(_dt.UTC) - _dt.timedelta(hours=24)
     entries: list[str] = []
     last_ts: str | None = None
     try:
-        with open(_NOTIF_LOG, "r", encoding="utf-8") as f:
+        with open(_NOTIF_LOG, encoding="utf-8") as f:
             for line in f:
                 line = line.strip()
                 if not line:
@@ -79,7 +79,7 @@ def drain_pending() -> tuple[str | None, str | None]:
                         continue
                     ts = _dt.datetime.fromisoformat(ts_s)
                     if ts.tzinfo is None:
-                        ts = ts.replace(tzinfo=_dt.timezone.utc)
+                        ts = ts.replace(tzinfo=_dt.UTC)
                     if ts < since or (cursor and ts_s <= cursor):
                         continue
                     text = _cut((rec.get("message") or "").strip(),

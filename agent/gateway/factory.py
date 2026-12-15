@@ -15,25 +15,24 @@ else — the host process never sees channel-specific configuration.
 import asyncio
 import logging
 import os
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-
-from typing import Awaitable, Callable, Protocol
+from typing import Protocol
 
 import turn_context
-
 from gateway import outbox as outbox_mod
 from gateway.base import Channel, OnMessage, ResolveAttachment
-from gateway.confirmation.base import Confirmation
-from gateway.confirmation.store import InMemoryConfirmationStore
-from gateway.outbox import LinkOrigin, LogSink, Outbox, SaveFile
-from gateway.channels.telegram.channel import TelegramChannel
-from gateway.channels.telegram.confirmation import TelegramConfirmationUI
-from gateway.channels.telegram.host import TelegramHost
-from gateway.channels.telegram.router import TelegramInboundRouter
 from gateway.channels.jarvis_app.channel import JarvisAppChannel
 from gateway.channels.jarvis_app.client import HubClient
 from gateway.channels.jarvis_app.confirmation import AppConfirmationUI
 from gateway.channels.jarvis_app.router import JarvisAppInboundRouter
+from gateway.channels.telegram.channel import TelegramChannel
+from gateway.channels.telegram.confirmation import TelegramConfirmationUI
+from gateway.channels.telegram.host import TelegramHost
+from gateway.channels.telegram.router import TelegramInboundRouter
+from gateway.confirmation.base import Confirmation
+from gateway.confirmation.store import InMemoryConfirmationStore
+from gateway.outbox import LinkOrigin, LogSink, Outbox, SaveFile
 
 logger = logging.getLogger(__name__)
 

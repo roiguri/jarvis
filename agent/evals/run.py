@@ -22,7 +22,7 @@ import fnmatch
 import json
 import os
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 EVALS_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(EVALS_DIR))
@@ -77,7 +77,7 @@ def main() -> int:
         with open(BASELINE, encoding="utf-8") as f:
             baseline = json.load(f)
     os.makedirs(RESULTS_DIR, exist_ok=True)
-    started = datetime.now(timezone.utc)
+    started = datetime.now(UTC)
     out_path = os.path.join(RESULTS_DIR, f"{started:%Y%m%dT%H%M%SZ}.jsonl")
 
     summary: dict[str, dict] = {}

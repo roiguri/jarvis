@@ -108,7 +108,7 @@ def _seed(scratch: str) -> None:
         with open(path, "w", encoding="utf-8") as f:
             f.write(body)
 
-    israel_today = dt.datetime.now(dt.timezone.utc).astimezone(
+    israel_today = dt.datetime.now(dt.UTC).astimezone(
         ZoneInfo("Asia/Jerusalem")
     ).date()
 
@@ -117,11 +117,11 @@ def _seed(scratch: str) -> None:
     # One of each kind so /triggers renders both shapes.
     from triggers import store
     from triggers.model import ORIGIN_JARVIS, At, Send, Trigger, Turn
-    soon = dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=2)
+    soon = dt.datetime.now(dt.UTC) + dt.timedelta(hours=2)
     store.add(Trigger("rem00001", At(soon), Send("Call the dentist")))
     store.add(Trigger("wake0001", At(soon), Turn("Check whether the download finished"), ORIGIN_JARVIS, "heartbeat"))
 
-    ts = dt.datetime.combine(israel_today, dt.time(9, 0), tzinfo=dt.timezone.utc).isoformat()
+    ts = dt.datetime.combine(israel_today, dt.time(9, 0), tzinfo=dt.UTC).isoformat()
     with telemetry_store.write() as con:
         for n, rec in enumerate(TURNS_SEED):
             row = {"ts": ts, "turn_id": f"seed{n}", "started_at": ts, "ended_at": ts,

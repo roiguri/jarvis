@@ -18,7 +18,7 @@ from files import index, model_input, store
 from gateway.base import InboundMessage, ReplyContext
 from tests.fakes import FakeLLM, frozen_datetime_module
 
-NOW = real_dt.datetime(2026, 10, 18, 11, 10, tzinfo=real_dt.timezone.utc)  # 14:10 Israel time (IDT)
+NOW = real_dt.datetime(2026, 10, 18, 11, 10, tzinfo=real_dt.UTC)  # 14:10 Israel time (IDT)
 PNG = (
     b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02"
     b"\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc\xf8\x0f\x00\x00\x01\x01\x00\x05"

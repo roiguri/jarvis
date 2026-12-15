@@ -1,10 +1,9 @@
 import asyncio
 import datetime
 import logging
-from timeutils import ISRAEL_TZ
 
 import heartbeat_state
-
+from timeutils import ISRAEL_TZ
 
 logger = logging.getLogger(__name__)
 
@@ -24,7 +23,7 @@ async def run_heartbeat() -> None:
     A model turn only happens when at least one task is cadence-due per the
     code-owned last_run state. The gate fails open: any error in it runs the
     model rather than silently killing the heartbeat."""
-    now_utc = datetime.datetime.now(datetime.timezone.utc)
+    now_utc = datetime.datetime.now(datetime.UTC)
     try:
         due, due_names = await asyncio.to_thread(heartbeat_state.any_due, now_utc)
     except Exception:
@@ -211,7 +210,7 @@ async def run_wake(trigger) -> None:
             logger.info("Heartbeat: wake %s was cancelled before it ran — skipping", trigger.id)
             return
         if task:
-            now_utc = datetime.datetime.now(datetime.timezone.utc)
+            now_utc = datetime.datetime.now(datetime.UTC)
             try:
                 await asyncio.to_thread(store.record_wake_run, task, now_utc.isoformat())
             except Exception:

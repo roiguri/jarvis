@@ -26,6 +26,7 @@ from gateway.apps.registry import AppEntry, AppNotFound, AppSpec, register_app
 # _init_db at import), which is what lets the read-only connection below open at
 # all on an instance that has never used the skill.
 from tools.travel._db import TRAVEL_RO_URI
+
 # The same placement the tools use, imported rather than reimplemented: a second
 # copy of "which days does this touch" is one that can disagree with the first.
 from tools.travel.itinerary import day_span, day_tags, place_rows

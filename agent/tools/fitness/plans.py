@@ -67,15 +67,20 @@ def manage_fitness_plan(
                 return "Error: update requires plan_id."
             fields, values = [], []
             if name:
-                fields.append("name = ?"); values.append(name)
+                fields.append("name = ?")
+                values.append(name)
             if weekly_target_count is not None:
-                fields.append("weekly_target_count = ?"); values.append(weekly_target_count)
+                fields.append("weekly_target_count = ?")
+                values.append(weekly_target_count)
             if status:
-                fields.append("status = ?"); values.append(status)
+                fields.append("status = ?")
+                values.append(status)
             if start_date:
-                fields.append("start_date = ?"); values.append(start_date)
+                fields.append("start_date = ?")
+                values.append(start_date)
             if binding:
-                fields.append("binding = ?"); values.append(binding)
+                fields.append("binding = ?")
+                values.append(binding)
             if not fields:
                 return "Error: provide at least one field to update (name, weekly_target_count, status, start_date, binding)."
 

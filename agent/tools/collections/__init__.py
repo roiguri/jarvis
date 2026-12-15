@@ -6,8 +6,8 @@ helpers, `references.py` the file ids items hold (a `file` field). Importing thi
 ``@tool_register`` side-effects.
 """
 
-from tools.collections import references  # noqa: F401
-from tools.collections.collections import manage_collection  # noqa: F401
-from tools.collections.items import add_items, delete_item, list_items, update_item  # noqa: F401
+from tools.collections import references
+from tools.collections.collections import manage_collection
+from tools.collections.items import add_items, delete_item, list_items, update_item
 
 __all__ = ["add_items", "delete_item", "list_items", "manage_collection", "update_item"]

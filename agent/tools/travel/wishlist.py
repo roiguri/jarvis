@@ -253,12 +253,14 @@ def _update(
     for col, raw in (("title", title), ("city", city), ("notes", notes)):
         given, value = _clearable(raw)
         if given:
-            sets.append(f"{col} = ?"); args.append(value)
+            sets.append(f"{col} = ?")
+            args.append(value)
             said.append(f"{col} {'cleared' if value is None else '→ ' + value}")
     if priority:
         if not 1 <= priority <= 5:
             raise TravelError(f"priority must be 1..5, got {priority}.")
-        sets.append("priority = ?"); args.append(priority)
+        sets.append("priority = ?")
+        args.append(priority)
         said.append(f"priority → {priority}")
     given, value = _clearable(done_at)
     if given:
@@ -267,7 +269,8 @@ def _update(
                 date.fromisoformat(value)
             except ValueError as err:
                 raise TravelError(f"done_at must be YYYY-MM-DD, got {value!r}.") from err
-        sets.append("done_at = ?"); args.append(value)
+        sets.append("done_at = ?")
+        args.append(value)
         said.append("marked done" if value else "no longer marked done")
 
     if not sets:

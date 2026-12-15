@@ -6,13 +6,13 @@ Importing this package imports each module, running its ``@tool_register``
 side-effects (and ``gates.py``'s gate registration).
 """
 
-from tools.fitness import gates  # noqa: F401  (registers the Arbox gate)
-from tools.fitness.classes import (  # noqa: F401
+from tools.fitness import gates
+from tools.fitness.classes import (
     fetch_upcoming_arbox_classes,
     fetch_weekly_gym_schedule,
     get_daily_programming,
 )
-from tools.fitness.logs import (  # noqa: F401
+from tools.fitness.logs import (
     get_today_workout_id,
     log_cardio_stats,
     log_exercise_stats,
@@ -20,9 +20,9 @@ from tools.fitness.logs import (  # noqa: F401
     log_workout,
     query_exercise_history,
 )
-from tools.fitness.plans import manage_fitness_plan  # noqa: F401
-from tools.fitness.query import query_fitness_db  # noqa: F401
-from tools.fitness.reports import (  # noqa: F401
+from tools.fitness.plans import manage_fitness_plan
+from tools.fitness.query import query_fitness_db
+from tools.fitness.reports import (
     get_adherence_report,
     get_weekly_fitness_summary,
 )

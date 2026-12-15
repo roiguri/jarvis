@@ -12,8 +12,8 @@ Usage:
 import argparse
 import json
 import time
-import urllib.request
 import urllib.error
+import urllib.request
 
 # ---------------------------------------------------------------------------
 # Jellyfin image IDs

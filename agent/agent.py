@@ -6,17 +6,21 @@ import os
 import sqlite3
 import time
 import traceback as _tb
+from typing import Annotated, NotRequired, Required
 from uuid import uuid4
-from timeutils import ISRAEL_TZ as _ISRAEL_TZ, owner_tz, owner_tz_name
-from typing import Annotated, Required, NotRequired
+
 from dotenv import load_dotenv
-from langchain_core.utils.function_calling import convert_to_openai_tool
-from langchain_core.messages import (
-    AIMessage, HumanMessage, SystemMessage, ToolMessage, convert_to_messages,
-)
 from langchain.agents import AgentState
+from langchain_core.messages import (
+    AIMessage,
+    HumanMessage,
+    SystemMessage,
+    ToolMessage,
+    convert_to_messages,
+)
+from langchain_core.utils.function_calling import convert_to_openai_tool
 from langgraph.checkpoint.sqlite import SqliteSaver
-from langgraph.graph import StateGraph, START
+from langgraph.graph import START, StateGraph
 from langgraph.graph.message import add_messages
 from langgraph.prebuilt import tools_condition
 
@@ -24,21 +28,24 @@ from langgraph.prebuilt import tools_condition
 # import: it validates the root and creates the state subtrees before any module
 # below resolves a path or reads the environment.
 import config
-
-# The tool registry is the single source of the agent's tool surface.
-from tools import registry
 import heartbeat_state
 import llm as llm_clients
 import pending_mirrors
 import reply_context
 import turn_budget
 import turn_context
+from episodes import record as episodes_record
+from episodes import today as episodes_today
+from files import model_input
 from gateway.base import OWNER_THREAD_ID, ReplyContext
 
 # Per-turn telemetry — ContextVars + recorders for the telemetry store.
 from observability import telemetry
-from episodes import record as episodes_record, today as episodes_today
-from files import model_input
+from timeutils import ISRAEL_TZ as _ISRAEL_TZ
+from timeutils import owner_tz, owner_tz_name
+
+# The tool registry is the single source of the agent's tool surface.
+from tools import registry
 
 # ---------------------------------------------------------------------------
 # State schema — sliding message window + media blob stripping
@@ -307,7 +314,7 @@ def load_or_blank(path: str) -> str:
 
 
 def _today_israel() -> str:
-    return _dt.datetime.now(_dt.timezone.utc).astimezone(_ISRAEL_TZ).strftime("%Y-%m-%d")
+    return _dt.datetime.now(_dt.UTC).astimezone(_ISRAEL_TZ).strftime("%Y-%m-%d")
 
 
 def _turn_stamp(now: _dt.datetime) -> str:
@@ -325,7 +332,7 @@ def _turn_stamp(now: _dt.datetime) -> str:
 def _load_yesterday_daily_log() -> str:
     """Yesterday's daily log (heartbeat scope), written the morning after.
     Older days are reachable via read_memory on demand."""
-    yesterday = (_dt.datetime.now(_dt.timezone.utc).astimezone(_ISRAEL_TZ)
+    yesterday = (_dt.datetime.now(_dt.UTC).astimezone(_ISRAEL_TZ)
                  - _dt.timedelta(days=1)).strftime("%Y-%m-%d")
     fname = f"daily_{yesterday}.md"
     body = load_or_blank(os.path.join(_DAILY_DIR, fname))
@@ -335,9 +342,9 @@ def _load_yesterday_daily_log() -> str:
 def _today_israel_start_utc() -> _dt.datetime:
     """Start of today (Israel time), expressed in UTC. Used to filter
     activity logs to 'today' regardless of the writer's clock."""
-    now = _dt.datetime.now(_dt.timezone.utc).astimezone(_ISRAEL_TZ)
+    now = _dt.datetime.now(_dt.UTC).astimezone(_ISRAEL_TZ)
     start_il = now.replace(hour=0, minute=0, second=0, microsecond=0)
-    return start_il.astimezone(_dt.timezone.utc)
+    return start_il.astimezone(_dt.UTC)
 
 
 _CHAT_ROLE_LABELS = {"owner": "user", "jarvis": "assistant", "system": "user"}
@@ -379,7 +386,7 @@ def _load_recent_user_chat(limit: int = 60) -> str:
         try:
             ts = _dt.datetime.fromisoformat(r["ts"])
             if ts.tzinfo is None:
-                ts = ts.replace(tzinfo=_dt.timezone.utc)
+                ts = ts.replace(tzinfo=_dt.UTC)
         except ValueError:
             continue
         ts_local = ts.astimezone(_ISRAEL_TZ).strftime("%H:%M")
@@ -450,7 +457,7 @@ def build_system_prompt(
         if hb:
             parts.append(f"--- HEARTBEAT.md ---\n{hb}")
         parts.extend(_due_task_notes(due_tasks))
-        parts.append(episodes_today.background_today(_dt.datetime.now(_dt.timezone.utc)))
+        parts.append(episodes_today.background_today(_dt.datetime.now(_dt.UTC)))
         chat = _load_recent_user_chat()
         if chat:
             parts.append(chat)
@@ -459,7 +466,7 @@ def build_system_prompt(
         parts.append(_DREAM_FRAMING)
     else:
         parts.append(_USER_FRAMING)
-        parts.append(episodes_today.background_today(_dt.datetime.now(_dt.timezone.utc)))
+        parts.append(episodes_today.background_today(_dt.datetime.now(_dt.UTC)))
 
 
     parts.append(registry.compact_skill_list(scope, active_skills))
@@ -621,7 +628,7 @@ def _llm_node(state: JarvisState) -> dict:
         # A measuring bug must not stop the turn; the row and /usage show it.
         logger.exception("Telemetry: measuring the call's input failed")
         composition = {"telemetry_error": f"{type(e).__name__}: {e}"}
-    started_at = _dt.datetime.now(_dt.timezone.utc)
+    started_at = _dt.datetime.now(_dt.UTC)
     t0 = time.perf_counter()
     try:
         response = runnable.invoke(
@@ -823,7 +830,7 @@ def ask_jarvis(
     """
     stateless = scope in ("heartbeat", "dream")
     executor = stateless_executor if stateless else agent_executor
-    now = _dt.datetime.now(_dt.timezone.utc)
+    now = _dt.datetime.now(_dt.UTC)
     raw_input = user_input
     if reply_to is not None:
         quoted = reply_context.format_reply_context(reply_to)

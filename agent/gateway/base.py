@@ -10,8 +10,8 @@ channel module.
 """
 
 from abc import ABC, abstractmethod
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import AsyncIterator, Awaitable, Callable
 
 # The one conversation. Every channel stamps this on the owner's inbound
 # messages and shares the LangGraph thread behind it; a channel is a surface

@@ -20,7 +20,7 @@ from __future__ import annotations
 import json
 import logging
 import os
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import UTC, date, datetime, time, timedelta
 
 import config
 from timeutils import ISRAEL_TZ
@@ -187,7 +187,7 @@ def _memory_files() -> list[tuple[str, str, date]]:
             try:
                 with open(path, encoding="utf-8") as f:
                     content = f.read()
-                changed = datetime.fromtimestamp(os.path.getmtime(path), timezone.utc).astimezone(ISRAEL_TZ).date()
+                changed = datetime.fromtimestamp(os.path.getmtime(path), UTC).astimezone(ISRAEL_TZ).date()
             except (OSError, UnicodeDecodeError):
                 logger.warning("memory suggestions: skipped unreadable %s", rel)
                 continue
@@ -304,7 +304,7 @@ async def send(day: date) -> str:
     from gateway.factory import default_outbox
     from gateway.outbox import EVENT_MEDIA
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     transcript = conversation(day, until=now)
     if transcript is None:
         logger.info("memory suggestions: no conversation on %s, nothing sent", day)
@@ -334,7 +334,7 @@ async def send_weekly(end_day: date) -> str:
     from gateway.factory import default_outbox
     from gateway.outbox import EVENT_MEDIA
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     logs = _daily_logs(end_day)
     if not logs and not _memory_files():
         logger.info("weekly memory review: no daily logs or memory files for %s, nothing sent", end_day)

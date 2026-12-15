@@ -8,9 +8,9 @@ one place.
 import os
 import sqlite3
 from datetime import datetime
-from timeutils import ISRAEL_TZ as ISRAEL_TZ
 
 import config
+from timeutils import ISRAEL_TZ as ISRAEL_TZ
 
 DB_PATH = os.path.join(config.DATA_DIR, "fitness", "fitness.sqlite")
 

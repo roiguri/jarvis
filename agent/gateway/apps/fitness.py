@@ -34,7 +34,7 @@ from gateway.apps.registry import (
 )
 from timeutils import israel_week_bounds
 from tools.fitness._adherence import completed_count, completed_count_all, streak_weeks
-from tools.fitness._db import _FITNESS_RO_URI, _fmt_pace, ISRAEL_TZ
+from tools.fitness._db import _FITNESS_RO_URI, ISRAEL_TZ, _fmt_pace
 
 # Marks cover a full year, one block per week (a plan's cadence is weekly, not
 # daily — unlike GitHub's per-day contribution graph). The streak is

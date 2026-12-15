@@ -26,7 +26,7 @@ import logging
 import os
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from langchain_core.messages import HumanMessage, RemoveMessage, SystemMessage, ToolMessage
 from langgraph.graph.message import REMOVE_ALL_MESSAGES
@@ -176,7 +176,7 @@ def prepare(thread_id: str, force: bool = False, now: datetime | None = None) ->
     the window is under the limit (or, forced, has nothing before its kept turns)."""
     from tools import registry
 
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     values = _executor_state(thread_id)
     messages = list(values.get("messages", []))
     before, tail_start = window_chars_before_tail(messages)
@@ -185,7 +185,7 @@ def prepare(thread_id: str, force: bool = False, now: datetime | None = None) ->
     tail = messages[tail_start:]
 
     state = _load_state().get(thread_id, {})
-    span_start = max(now - HORIZON, _last_clear(thread_id) or datetime.min.replace(tzinfo=timezone.utc))
+    span_start = max(now - HORIZON, _last_clear(thread_id) or datetime.min.replace(tzinfo=UTC))
     span_end = _tail_start_ts(thread_id) or now
     rows = _span_rows(thread_id, span_start, span_end)
     owner_rows = [r for r in rows if r["role"] == "owner"]
@@ -240,7 +240,7 @@ def apply(plan: Plan) -> bool:
     st = _load_state()
     entry = st.get(plan.thread_id, {})
     entry["open_requests"] = plan.open_requests
-    entry["compacted_at"] = datetime.now(timezone.utc).isoformat()
+    entry["compacted_at"] = datetime.now(UTC).isoformat()
     if plan.outcome == "fallback":
         entry["last_fallback_at"] = entry["compacted_at"]
     st[plan.thread_id] = entry
@@ -290,7 +290,7 @@ def _summarize(rows: list[dict], carried: list[dict], owner_rows: list[dict],
     for attempt in (1, 2):
         prompt = user if attempt == 1 else (
             user + "\n\nYour previous answer was rejected:\n- " + "\n- ".join(errors) + "\nFix these.")
-        t0 = datetime.now(timezone.utc)
+        t0 = datetime.now(UTC)
         try:
             parsed, raw = _call_model(system, prompt)
         except Exception as e:
@@ -427,7 +427,7 @@ def _skills_today(now: datetime) -> list[str]:
     day_start = now.astimezone(ISRAEL_TZ).replace(hour=0, minute=0, second=0, microsecond=0)
     last: dict[str, str] = {}
     for r in episode_store.rows("SELECT ts, tool_name FROM episodes WHERE role = 'tool_call' AND scope = 'user' "
-                                "AND ts >= ? ORDER BY ts", (day_start.astimezone(timezone.utc).isoformat(),)):
+                                "AND ts >= ? ORDER BY ts", (day_start.astimezone(UTC).isoformat(),)):
         ns = registry.namespace_of(r["tool_name"] or "")
         if ns and ns != "core":
             last[ns] = r["ts"]
@@ -445,7 +445,7 @@ def _span_rows(thread_id: str, start: datetime, end: datetime) -> list[dict]:
         "SELECT * FROM episodes WHERE ts >= ? AND ts < ? AND "
         "((thread_id = ? AND scope = 'user' AND source <> 'slash_command') OR role = 'jarvis_sent') "
         "ORDER BY ts, id",
-        (start.astimezone(timezone.utc).isoformat(), end.astimezone(timezone.utc).isoformat(), thread_id))
+        (start.astimezone(UTC).isoformat(), end.astimezone(UTC).isoformat(), thread_id))
 
 
 def _transcript(rows: list[dict]) -> str:
@@ -511,7 +511,7 @@ def _parse_date(value) -> object | None:
 
 
 def _ms_since(t0: datetime) -> int:
-    return int((datetime.now(timezone.utc) - t0).total_seconds() * 1000)
+    return int((datetime.now(UTC) - t0).total_seconds() * 1000)
 
 
 def _load_state() -> dict:

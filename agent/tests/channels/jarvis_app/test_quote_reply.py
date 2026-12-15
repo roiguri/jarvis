@@ -8,7 +8,6 @@ import asyncio
 import shutil
 
 import pytest
-
 from jarvis_bot_contract import BOT_CONTRACT_VERSION
 
 import config

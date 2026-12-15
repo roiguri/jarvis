@@ -10,7 +10,7 @@ run by heartbeat.run_wake (which owns the heartbeat thread and its delivery).
 
 import asyncio
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from timeutils import ISRAEL_TZ
 from triggers import store
@@ -39,7 +39,7 @@ async def _send(trigger: Trigger, attempt: int) -> None:
     from gateway.outbox import EVENT_REMINDER
 
     text = trigger.action.text
-    if datetime.now(timezone.utc) - trigger.when.instant > _LATE_AFTER:
+    if datetime.now(UTC) - trigger.when.instant > _LATE_AFTER:
         scheduled_local = trigger.when.instant.astimezone(ISRAEL_TZ).strftime("%H:%M Israel time")
         text = f"[Originally scheduled for {scheduled_local}]\n{text}"
 
@@ -63,7 +63,7 @@ def retry(trigger: Trigger, attempt: int, error: str | None) -> None:
     """Re-arm a stored send after a failed delivery, ``_RETRY_DELAY`` from now."""
     from triggers import scheduler
 
-    retry_at = datetime.now(timezone.utc) + _RETRY_DELAY
+    retry_at = datetime.now(UTC) + _RETRY_DELAY
     scheduler.arm(trigger, run_date=retry_at, attempt=attempt + 1)
     logger.warning("Trigger: id=%s send failed (%s) — retry %d/%d at %s",
                    trigger.id, error, attempt + 1, _MAX_RETRIES,

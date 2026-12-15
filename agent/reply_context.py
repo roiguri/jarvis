@@ -12,7 +12,8 @@ import datetime as _dt
 import re
 
 from gateway.base import ReplyContext
-from timeutils import ISRAEL_TZ as _ISRAEL_TZ, owner_tz, owner_tz_name
+from timeutils import ISRAEL_TZ as _ISRAEL_TZ
+from timeutils import owner_tz, owner_tz_name
 
 # Cap quoted message text only when genuinely huge, preserving an honest note.
 QUOTED_TEXT_MAX_CHARS = 4000
@@ -31,7 +32,7 @@ def format_reply_time(created_at: str | None) -> str | None:
     except (ValueError, TypeError):
         return None
     if ts.tzinfo is None:
-        ts = ts.replace(tzinfo=_dt.timezone.utc)
+        ts = ts.replace(tzinfo=_dt.UTC)
     stamp = ts.astimezone(_ISRAEL_TZ).strftime("%Y-%m-%d %H:%M Israel time")
     away = owner_tz_name()
     if away:

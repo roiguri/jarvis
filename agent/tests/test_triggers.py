@@ -9,7 +9,7 @@ and a task-linked wake seeing its task's block."""
 import asyncio
 import json
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 import pytest_asyncio
@@ -27,7 +27,14 @@ from tools.fitness import gates as arbox
 from triggers import gates, runner, scheduler, store
 from triggers.gates import Cancel, GateResult, Upsert
 from triggers.model import (
-    ORIGIN_CODE, ORIGIN_JARVIS, ORIGIN_OWNER, PARENT_TICK, At, Send, Trigger, Turn,
+    ORIGIN_CODE,
+    ORIGIN_JARVIS,
+    ORIGIN_OWNER,
+    PARENT_TICK,
+    At,
+    Send,
+    Trigger,
+    Turn,
 )
 
 GATED_AND_PLAIN = ("# Heartbeat Tasks\n\n"
@@ -59,7 +66,7 @@ def stored_rows():
 
 
 def soon(seconds):
-    return datetime.now(timezone.utc) + timedelta(seconds=seconds)
+    return datetime.now(UTC) + timedelta(seconds=seconds)
 
 
 def trig(action, **kw):
@@ -488,7 +495,7 @@ async def test_arbox_gate(sched, fake_outbox, arbox_fake):
     k = by_key()
     # In UTC: an Israel-local time in the repeated hour when the clocks go back
     # never compares equal across zones, so a local start fails the night of the change.
-    start = il(30)[2].astimezone(timezone.utc)
+    start = il(30)[2].astimezone(UTC)
     assert applied == [[101]], "DB synced with the fetched set"
     assert k["arbox:101:brief"].when.instant == start - timedelta(hours=2), "briefing 2h before the class"
     assert k["arbox:101:checkin"].when.instant == start + timedelta(minutes=60), "check-in when the class ends"
@@ -503,11 +510,11 @@ async def test_arbox_gate(sched, fake_outbox, arbox_fake):
     await gates.evaluate(TASK, arbox.GATE)
     k = by_key()
     brief = k["arbox:102:brief"].when.instant
-    assert abs((brief - datetime.now(timezone.utc)).total_seconds()) < 10, "a class under 2h away is briefed now"
+    assert abs((brief - datetime.now(UTC)).total_seconds()) < 10, "a class under 2h away is briefed now"
     change = [t for x, t in k.items() if x.startswith("arbox:change:")]
     assert len(change) == 1, "a new booking wakes Jarvis now, once"
     assert change[0].action.instruction.startswith("The hourly Arbox check found the bookings changed — new: ") \
-        and (change[0].when.instant - datetime.now(timezone.utc)).total_seconds() < 10, "...naming the change"
+        and (change[0].when.instant - datetime.now(UTC)).total_seconds() < 10, "...naming the change"
     checkin = k["arbox:102:checkin"].when.instant.astimezone(ISRAEL_TZ).strftime("%H:%M")
     assert f"— briefing now, check-in {checkin}." in change[0].action.instruction, \
         "...and the times its wakes were scheduled for"

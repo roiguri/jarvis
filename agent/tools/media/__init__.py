@@ -6,9 +6,9 @@ subpackage import runs its ``@tool_register`` side-effects so the registry is
 populated when ``import_all()`` imports this package.
 """
 
-from tools.media.radarr import radarr  # noqa: F401
-from tools.media.sonarr import sonarr  # noqa: F401
-from tools.media.prowlarr import prowlarr  # noqa: F401
-from tools.media.jellyseerr import jellyseerr  # noqa: F401
-from tools.media.system import system  # noqa: F401
-from tools.media.trakt import trakt  # noqa: F401
+from tools.media.jellyseerr import jellyseerr
+from tools.media.prowlarr import prowlarr
+from tools.media.radarr import radarr
+from tools.media.sonarr import sonarr
+from tools.media.system import system
+from tools.media.trakt import trakt

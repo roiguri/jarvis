@@ -9,9 +9,9 @@ import logging
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.error import BadRequest
 
-from gateway.confirmation.base import ConfirmationOutcome, ConfirmationUI
-from gateway.channels.telegram.channel import TelegramChannel
 from gateway.channels.telegram._render import render_fences_only
+from gateway.channels.telegram.channel import TelegramChannel
+from gateway.confirmation.base import ConfirmationOutcome, ConfirmationUI
 
 logger = logging.getLogger(__name__)
 

@@ -1,9 +1,23 @@
-# Ruff config for agent/: real bug/dead-code rules (F pyflakes, B bugbear)
-# plus cross-component TID251 import boundaries.
+# Ruff config for agent/: full lint parity with hub/ plus TID251 boundaries.
 extend = "../ruff.toml"
 
 [lint]
-select = ["F", "B", "TID251"]
+select = [
+    "E",      # pycodestyle errors
+    "F",      # pyflakes (unused imports/vars)
+    "I",      # import sorting
+    "UP",     # pyupgrade
+    "B",      # bugbear
+    "TID251", # banned cross-component imports
+]
+ignore = [
+    "E501",  # line length is enforced by the formatter, not the linter
+]
+
+[lint.per-file-ignores]
+# Skill/package __init__.py files import submodules to trigger @tool_register /
+# @gate registration side-effects and re-export public symbols.
+"**/__init__.py" = ["F401"]
 
 [lint.flake8-tidy-imports.banned-api]
 "hub".msg = "agent/ must not import from hub/ — use the HTTP bot API."

@@ -11,7 +11,7 @@ record and say so in their marker.
 from __future__ import annotations
 
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from episodes.search import parse_bound
 from files import index, store
@@ -54,9 +54,9 @@ def find(query: str = "", kind: str = "", source: str = "", since: str | None = 
     if (source or "").strip():
         where.append("f.source = ?"), params.append(source.strip().lower())
     if since_dt:
-        where.append("f.created >= ?"), params.append(since_dt.astimezone(timezone.utc).isoformat())
+        where.append("f.created >= ?"), params.append(since_dt.astimezone(UTC).isoformat())
     if until_dt:
-        where.append("f.created < ?"), params.append(until_dt.astimezone(timezone.utc).isoformat())
+        where.append("f.created < ?"), params.append(until_dt.astimezone(UTC).isoformat())
     filters = " AND ".join(where)
 
     words = [t for t in re.findall(r"\w+", query or "") if len(t) >= 3]

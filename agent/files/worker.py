@@ -18,7 +18,7 @@ import asyncio
 import contextvars
 import logging
 import threading
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from files import index, records, store
 
@@ -75,7 +75,7 @@ def next_job() -> dict | None:
 def run_one(job: dict) -> str:
     """Do one job. Returns what happened: made, copied, dropped or failed."""
     file_id = job["file_id"]
-    retry_at = datetime.now(timezone.utc) + timedelta(seconds=BACKOFF_S[min(job["attempts"],
+    retry_at = datetime.now(UTC) + timedelta(seconds=BACKOFF_S[min(job["attempts"],
                                                                            MAX_ATTEMPTS - 1)])
     with index.write() as con:
         con.execute("UPDATE jobs SET attempts = attempts + 1, next_at = ? WHERE id = ?",
@@ -188,7 +188,7 @@ async def _run_forever(wake: asyncio.Event) -> None:
         wake.clear()
         try:
             await asyncio.wait_for(wake.wait(), timeout=POLL_S)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             pass
 
 

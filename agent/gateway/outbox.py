@@ -24,8 +24,8 @@ owner.
 import asyncio
 import concurrent.futures
 import logging
+from collections.abc import Awaitable, Callable, Coroutine
 from dataclasses import dataclass
-from typing import Awaitable, Callable, Coroutine
 
 from gateway.base import Channel
 

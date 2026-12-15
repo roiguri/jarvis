@@ -4,36 +4,42 @@ import os
 import signal
 import subprocess
 from uuid import uuid4
+
 import uvicorn
 from dotenv import load_dotenv
 
 # Instance paths — first project import (validates JARVIS_ROOT, derives every path).
 import config
-
-from agent import ask_jarvis, ask_jarvis_once, keep_db_small
-import heartbeat_state
 import dream
-from heartbeat import run_heartbeat
-from triggers import gates as trigger_gates
-from triggers.scheduler import add_dream, add_heartbeat, add_weekly_dream, init_scheduler, restore_pending
+import heartbeat_state
+from agent import ask_jarvis, ask_jarvis_once, keep_db_small
+from episodes import record as episodes_record
+from files import attachments as file_attachments
+from files import startup as file_startup
+from files import store as file_store
+from files import worker as file_worker
 from gateway.base import InboundMessage, ReplyContext
 from gateway.commands import try_handle_command
 from gateway.factory import build_stack, default_outbox
 from gateway.outbox import Outbox
 from gateway.webhook.notifier import MediaNotificationManager
 from gateway.webhook.server import create_webhook_app
+from heartbeat import run_heartbeat
+from observability import store as telemetry_store
+from signals import default_signal_store
 from tools.core import (
+    NOTIFICATION_LOG,
     async_append_notification_log,
     trim_log,
-    NOTIFICATION_LOG,
 )
-from signals import default_signal_store
-from observability import store as telemetry_store
-from episodes import record as episodes_record
-from files import attachments as file_attachments
-from files import startup as file_startup
-from files import store as file_store
-from files import worker as file_worker
+from triggers import gates as trigger_gates
+from triggers.scheduler import (
+    add_dream,
+    add_heartbeat,
+    add_weekly_dream,
+    init_scheduler,
+    restore_pending,
+)
 
 # 1. Enable logging for debugging and monitoring
 logging.basicConfig(

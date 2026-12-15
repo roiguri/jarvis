@@ -21,8 +21,9 @@ these verbs; that is no harder than mapping out of any other spelling.
 from __future__ import annotations
 
 import re
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import Any, Awaitable, Callable
+from typing import Any
 
 # Namespaces, entry ids and param names are identifiers, not free text. Checked
 # at registration — i.e. at import — because publishing a manifest is

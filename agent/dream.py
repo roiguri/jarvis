@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import logging
 import os
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import UTC, date, datetime, time, timedelta
 
 import config
 from timeutils import ISRAEL_TZ
@@ -86,13 +86,13 @@ def _mark_weekly_run(today: date) -> None:
 def catch_up_due(now: datetime | None = None) -> bool:
     """True when this morning's run was missed and there is still time for it
     (a process started between RUN_AT and CATCH_UP_UNTIL)."""
-    local = (now or datetime.now(timezone.utc)).astimezone(ISRAEL_TZ)
+    local = (now or datetime.now(UTC)).astimezone(ISRAEL_TZ)
     return RUN_AT <= local.time() < CATCH_UP_UNTIL and _last_run() != local.date()
 
 
 def weekly_catch_up_due(now: datetime | None = None) -> bool:
     """True when Sunday's weekly review was missed and there is still time for it."""
-    local = (now or datetime.now(timezone.utc)).astimezone(ISRAEL_TZ)
+    local = (now or datetime.now(UTC)).astimezone(ISRAEL_TZ)
     return (
         local.weekday() == WEEKLY_RUN_DAY
         and WEEKLY_RUN_AT <= local.time() < WEEKLY_CATCH_UP_UNTIL
@@ -103,7 +103,7 @@ def weekly_catch_up_due(now: datetime | None = None) -> bool:
 async def run_scheduled() -> None:
     """Yesterday's log and suggestions, once a day. A failed run is not
     retried; tomorrow's covers its own day."""
-    today = datetime.now(timezone.utc).astimezone(ISRAEL_TZ).date()
+    today = datetime.now(UTC).astimezone(ISRAEL_TZ).date()
     if _last_run() == today:
         return
     yesterday = today - timedelta(days=1)
@@ -115,7 +115,7 @@ async def run_scheduled() -> None:
 async def run_weekly_scheduled() -> None:
     """Sunday weekly maintenance review over the past 7 days (ending yesterday).
     Runs at most once per Sunday; a failed run is not retried."""
-    today = datetime.now(timezone.utc).astimezone(ISRAEL_TZ).date()
+    today = datetime.now(UTC).astimezone(ISRAEL_TZ).date()
     if _last_weekly_run() == today:
         return
     end_day = today - timedelta(days=1)

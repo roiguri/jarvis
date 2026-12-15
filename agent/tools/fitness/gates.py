@@ -17,7 +17,7 @@ believed only when the next tick sees it too.
 
 import hashlib
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from tools.fitness._db import ISRAEL_TZ
 from tools.fitness.classes import _apply_registered, _fetch_registered, _sync_attendance
@@ -35,7 +35,7 @@ CLASS_LENGTH = timedelta(minutes=60)
 def _start(c: dict) -> datetime:
     """The class's start as a UTC instant, so lead times are exact across DST."""
     local = datetime.strptime(f"{c['date']} {c['time']}", "%Y-%m-%d %H:%M").replace(tzinfo=ISRAEL_TZ)
-    return local.astimezone(timezone.utc)
+    return local.astimezone(UTC)
 
 
 def _label(c: dict) -> str:
@@ -54,7 +54,7 @@ def check(state: dict | None) -> GateResult:
         logger.warning("arbox attendance sync failed during gate check", exc_info=True)
     known = (state or {}).get("classes", {})
     registered = _fetch_registered()
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     current = {
         str(c["id"]): {
             "date": c["date"],
@@ -87,7 +87,7 @@ def check(state: dict | None) -> GateResult:
 @gate_handler(GATE)
 def apply(result: GateResult) -> list:
     _apply_registered(result.data["registered"])
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     current = result.data["current"]
     followups, scheduled = [], []
     for i in result.data["changed"]:

@@ -519,7 +519,8 @@ def manage_place(
                 ):
                     if val.strip():
                         value = val.strip().lower() if col == "category" else val.strip()
-                        sets.append(f"{col} = ?"); args.append(value)
+                        sets.append(f"{col} = ?")
+                        args.append(value)
                         said.append(f"{col} → {value}")
                 if not sets:
                     return f"Nothing to update on place {place_id} — pass a field to change."

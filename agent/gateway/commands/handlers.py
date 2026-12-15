@@ -110,7 +110,7 @@ async def _dream(inbound: InboundMessage, args: list[str]) -> str:
     which = (args[0].lower() if args else "yesterday")
     if which not in ("yesterday", "today", "week"):
         return section("Usage", ["`/dream [yesterday|today|week]` — today covers the day so far; week runs the 7-day maintenance review"])
-    today = _dt.datetime.now(_dt.timezone.utc).astimezone(ISRAEL_TZ).date()
+    today = _dt.datetime.now(_dt.UTC).astimezone(ISRAEL_TZ).date()
     if which == "week":
         end_day = today - _dt.timedelta(days=1)
         start_day = end_day - _dt.timedelta(days=6)
@@ -229,6 +229,7 @@ def _memory_list_top_level() -> str:
     """Top-level memory files only — excludes daily/ (older logs) and heartbeat/
     (use /heartbeat list) subdirs, which have their own surfaces."""
     import os
+
     import config
 
     try:
@@ -262,6 +263,7 @@ def _heartbeat_list_tasks() -> str:
     """Per-task state files under heartbeat/ — the curated task list lives in
     HEARTBEAT.md (shown by /heartbeat with no args)."""
     import os
+
     import config
 
     hb_dir = os.path.join(config.MEMORY_DIR, "heartbeat")
@@ -313,9 +315,10 @@ def _parse_log_date(arg: str) -> str | None:
 
     Returns None on invalid input."""
     import datetime as _dt
+
     from timeutils import ISRAEL_TZ
 
-    israel_today = _dt.datetime.now(_dt.timezone.utc).astimezone(ISRAEL_TZ).date()
+    israel_today = _dt.datetime.now(_dt.UTC).astimezone(ISRAEL_TZ).date()
 
     lowered = arg.lower()
     if lowered == "today":
@@ -382,7 +385,7 @@ async def _logs(inbound: InboundMessage, args: list[str]) -> str:
             return join("Invalid date.", _LOGS_USAGE)
 
     day = _dt.date.fromisoformat(iso)
-    if day < _dt.datetime.now(_dt.timezone.utc).astimezone(ISRAEL_TZ).date():
+    if day < _dt.datetime.now(_dt.UTC).astimezone(ISRAEL_TZ).date():
         log = await asyncio.to_thread(daily_log.read, day)
         return log or f"No daily log for {day:%A %Y-%m-%d} (a day's log is written the next morning)."
     background, conversation = await asyncio.to_thread(episodes_today.day_view, day)
@@ -417,10 +420,10 @@ async def _usage(inbound: InboundMessage, args: list[str]) -> str:
     or a /logs-style date (D, D.M, D.M.Y, '/'-or-'.' separator).
     """
     from observability import (
-        summarize_usage,
         format_usage_table,
         israel_day_range,
         israel_last_n_days,
+        summarize_usage,
         telemetry_errors,
     )
 

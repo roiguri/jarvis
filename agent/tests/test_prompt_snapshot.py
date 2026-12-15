@@ -19,7 +19,7 @@ from tests.fakes import frozen_datetime_module
 from tools import registry
 
 FIXTURES = os.path.join(os.path.dirname(__file__), "fixtures")
-NOW = real_dt.datetime(2026, 3, 10, 9, 30, tzinfo=real_dt.timezone.utc)  # 11:30 Israel time
+NOW = real_dt.datetime(2026, 3, 10, 9, 30, tzinfo=real_dt.UTC)  # 11:30 Israel time
 
 
 @pytest.fixture

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import heartbeat_state
 import homes
@@ -81,7 +81,7 @@ def test_live_providers_render_collections_travel_heartbeat_and_triggers(monkeyp
     # Pending trigger
     trigger_store.add(Trigger(
         id="t-home-1",
-        when=At(instant=datetime.now(timezone.utc) + timedelta(hours=2)),
+        when=At(instant=datetime.now(UTC) + timedelta(hours=2)),
         action=Send(text="call dentist"),
     ))
 
@@ -118,6 +118,6 @@ def test_cap_labels_and_line_truncation(monkeypatch):
         homes.HomeProvider("verbose_home", lambda: "x" * 500, fallback="desc"),
     )
     summary = homes.summarize(load_defaults=False)
-    line = next(l for l in summary.splitlines() if l.startswith("- verbose_home:"))
+    line = next(ln for ln in summary.splitlines() if ln.startswith("- verbose_home:"))
     body = line.split(": ", 1)[1]
     assert len(body) <= homes.MAX_LINE_CHARS and body.endswith("…")

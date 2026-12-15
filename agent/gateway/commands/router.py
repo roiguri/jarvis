@@ -14,8 +14,8 @@ for free by reusing this module.
 from __future__ import annotations
 
 import logging
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Awaitable, Callable
 
 from gateway.base import InboundMessage
 

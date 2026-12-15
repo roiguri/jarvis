@@ -11,9 +11,13 @@ import re
 
 import pytest
 
-from tools.collections import _fields
 from tools.collections import (
-    add_items, delete_item, list_items, manage_collection, update_item,
+    _fields,
+    add_items,
+    delete_item,
+    list_items,
+    manage_collection,
+    update_item,
 )
 
 

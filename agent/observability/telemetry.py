@@ -18,7 +18,7 @@ import hashlib
 import logging
 import time
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
@@ -45,7 +45,7 @@ _JSON_FIELDS = ("due_tasks", "active_skills_start", "active_skills_end", "budget
 
 
 def _now_utc() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def _guarded(what: str, fn, *args) -> None:

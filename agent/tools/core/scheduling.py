@@ -1,14 +1,14 @@
 import logging
 import uuid
-from datetime import datetime, timezone
-from timeutils import ISRAEL_TZ, owner_tz
+from datetime import UTC, datetime
 
 from langchain_core.tools import tool
 
 import turn_context
+from timeutils import ISRAEL_TZ, owner_tz
 from tools.registry import tool_register
 from triggers import scheduler, store
-from triggers.model import At, ORIGIN_JARVIS, ORIGIN_OWNER, PARENT_TICK, Send, Trigger, Turn
+from triggers.model import ORIGIN_JARVIS, ORIGIN_OWNER, PARENT_TICK, At, Send, Trigger, Turn
 
 logger = logging.getLogger(__name__)
 
@@ -87,7 +87,7 @@ def manage_trigger(
         if at_dt.tzinfo is None:
             return ("Error: `at` has no timezone offset, so the instant is ambiguous. "
                     "Use ISO 8601 UTC, e.g. '2026-05-08T09:00:00Z'.")
-        if at_dt <= datetime.now(timezone.utc):
+        if at_dt <= datetime.now(UTC):
             return "Error: `at` must be in the future."
 
         origin, parent, refusal = _creator()
@@ -117,7 +117,7 @@ def manage_trigger(
 
         return (
             f"{kind} [{trigger_id}] scheduled for {_local(at_dt)}{_owner_local_note(at_dt)}: \"{body}\". "
-            f"(Current time is {_local(datetime.now(timezone.utc))}. "
+            f"(Current time is {_local(datetime.now(UTC))}. "
             "Do not call manage_trigger again for this request.)"
         )
 
@@ -125,7 +125,7 @@ def manage_trigger(
         triggers = store.all_triggers()
         if not triggers:
             return "Nothing scheduled."
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         lines = []
         for t in sorted(triggers, key=lambda x: x.when.instant):
             total_secs = (t.when.instant - now).total_seconds()

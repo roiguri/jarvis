@@ -9,13 +9,13 @@ delivered out-of-band.
 """
 
 from abc import ABC, abstractmethod
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from enum import Enum
-from typing import Awaitable, Callable
+from enum import StrEnum
 
 
-class ConfirmationOutcome(str, Enum):
+class ConfirmationOutcome(StrEnum):
     """What a resolved confirmation turned out to be, independent of any
     channel's rendered text — a channel whose native protocol tracks
     resolution state (rather than free-form prose) needs this instead of

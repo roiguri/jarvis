@@ -13,7 +13,8 @@ import config
 import heartbeat
 import heartbeat_state
 from episodes import store as episode_store
-from observability import load_turns, store as telemetry_store
+from observability import load_turns
+from observability import store as telemetry_store
 from tests.fakes import FakeLLM, tool_call
 
 HEARTBEAT_MD = """# Tasks

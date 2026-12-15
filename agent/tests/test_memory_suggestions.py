@@ -4,7 +4,7 @@ the note."""
 import asyncio
 import json
 import os
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 
 import pytest
 
@@ -19,7 +19,7 @@ from gateway.outbox import EVENT_HEARTBEAT, EVENT_LLM_MEDIA, EVENT_MEDIA, EVENT_
 from tests.fakes import frozen_datetime
 
 DAY = date(2026, 10, 15)
-NOW = datetime(2026, 10, 16, 5, 30, tzinfo=timezone.utc)  # 08:30 Israel
+NOW = datetime(2026, 10, 16, 5, 30, tzinfo=UTC)  # 08:30 Israel
 
 
 @pytest.fixture
@@ -162,7 +162,7 @@ def test_an_unfinished_turn_is_reported_not_sent(turn, fake_outbox):
 def test_the_mirror_carries_the_whole_note():
     note = "🧠 Memory suggestions\n" + "x" * 5000
     with open(pending_mirrors._NOTIF_LOG, "w", encoding="utf-8") as f:
-        f.write(json.dumps({"ts": datetime.now(timezone.utc).isoformat(), "event": EVENT_MEDIA,
+        f.write(json.dumps({"ts": datetime.now(UTC).isoformat(), "event": EVENT_MEDIA,
                             "message": note, "job": "memory_suggestions"}) + "\n")
     block, _ = pending_mirrors.drain_pending()
     assert f"[Notification] {note}" in block

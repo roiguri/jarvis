@@ -12,7 +12,7 @@ stays generic so skill names live in exactly one place (the registry).
 
 from langchain_core.tools import tool
 
-from tools.registry import tool_register, skill_namespaces
+from tools.registry import skill_namespaces, tool_register
 
 
 def _split_known(namespaces: list[str]) -> tuple[list[str], list[str]]:

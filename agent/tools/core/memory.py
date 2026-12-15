@@ -116,7 +116,7 @@ def _diff_preview(filename: str, new_content: str) -> str:
         existed = os.path.exists(path)
         old = ""
         if existed:
-            with open(path, "r", encoding="utf-8") as f:
+            with open(path, encoding="utf-8") as f:
                 old = f.read()
     except Exception as e:  # noqa: BLE001 — preview is best-effort
         return f"(could not read current '{filename}' for diff: {e})"
@@ -142,7 +142,7 @@ def _delete_preview(path: str, filename: str) -> str:
     """Size + content of a file about to be permanently deleted."""
     try:
         size = os.path.getsize(path)
-        with open(path, "r", encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             content = f.read()
         lines = content.count("\n") + (1 if content and not content.endswith("\n") else 0)
         return (
@@ -245,7 +245,7 @@ def read_memory(filename: str) -> str:
         path = _get_safe_path(filename)
         if not os.path.exists(path):
             return f"Memory file '{filename}' does not exist."
-        with open(path, "r", encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             return f.read()
     except Exception as e:
         return f"Error reading memory: {str(e)}"

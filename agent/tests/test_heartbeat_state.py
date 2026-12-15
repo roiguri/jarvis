@@ -2,7 +2,7 @@
 windows (Israel time), and whether a task is due at a given moment."""
 
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from hypothesis import HealthCheck, given, settings
@@ -12,7 +12,7 @@ import heartbeat_state as hs
 from timeutils import ISRAEL_TZ
 from triggers import store
 
-UTC = timezone.utc
+UTC = UTC
 
 
 def il(y, m, d, h, mi=0):

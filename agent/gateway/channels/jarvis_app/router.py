@@ -24,10 +24,10 @@ import turn_context
 from gateway.apps import AppError, dispatch, list_apps
 from gateway.base import InboundMessage, OnMessage, ReplyContext, ResolveAttachment
 from gateway.blocks import BlockAction, render_submission
-from gateway.commands import list_commands
 from gateway.channels.jarvis_app.channel import JarvisAppChannel
 from gateway.channels.jarvis_app.client import HubClient
 from gateway.channels.jarvis_app.confirmation import AppConfirmationUI
+from gateway.commands import list_commands
 
 logger = logging.getLogger(__name__)
 

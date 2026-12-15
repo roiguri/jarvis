@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 import config
@@ -43,7 +43,7 @@ _MAX_READ_BYTES = 1024 * 1024
 def _iso(ts: float) -> str:
     """Epoch seconds as ISO-8601 UTC, whole seconds."""
     return (
-        datetime.fromtimestamp(ts, tz=timezone.utc)
+        datetime.fromtimestamp(ts, tz=UTC)
         .replace(microsecond=0)
         .isoformat()
         .replace("+00:00", "Z")
@@ -135,7 +135,7 @@ def _read_sync(path: str) -> dict[str, Any]:
             f"File is {st.st_size} bytes, over the {_MAX_READ_BYTES} limit"
         )
     try:
-        with open(resolved, "r", encoding="utf-8") as fh:
+        with open(resolved, encoding="utf-8") as fh:
             content = fh.read()
     except UnicodeDecodeError as exc:
         # Better a clear refusal than mojibake presented as the file's contents.

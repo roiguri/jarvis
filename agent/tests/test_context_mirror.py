@@ -3,7 +3,7 @@ user-role block, cursor-tracked, bounded, and safe under the message reducer."""
 
 import json
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from langchain_core.messages import AIMessage, HumanMessage
 
@@ -19,11 +19,11 @@ def seed(rows):
 
 
 def ts(minutes_ago: float) -> str:
-    return (datetime.now(timezone.utc) - timedelta(minutes=minutes_ago)).isoformat()
+    return (datetime.now(UTC) - timedelta(minutes=minutes_ago)).isoformat()
 
 
 def test_drain_and_cursor():
-    yesterday = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
+    yesterday = (datetime.now(UTC) - timedelta(days=2)).isoformat()
     seed([
         (yesterday, "heartbeat", "old briefing — must not drain"),
         (ts(30), "heartbeat", "Morning readiness: HRV good"),

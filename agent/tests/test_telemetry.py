@@ -5,7 +5,7 @@ never reaches the turn."""
 import json
 import os
 import types
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from langchain_core.messages import AIMessage
@@ -181,8 +181,8 @@ def test_call_outside_turn_or_job_is_not_recorded():
 # --- Retention ------------------------------------------------------------------
 
 def test_trim_drops_rows_past_retention():
-    old = (datetime.now(timezone.utc) - timedelta(days=200)).isoformat()
-    new = datetime.now(timezone.utc).isoformat()
+    old = (datetime.now(UTC) - timedelta(days=200)).isoformat()
+    new = datetime.now(UTC).isoformat()
     with store.write() as con:
         for ts, tid in ((old, "old"), (new, "new")):
             con.execute("INSERT INTO turns (ts, turn_id, ended_at) VALUES (?, ?, ?)", (ts, tid, ts))
@@ -231,7 +231,7 @@ def test_message_chars_tolerates_empty_text_blocks():
 def test_mirror_block_counts_as_this_turns_input(use_llm):
     from gateway.base import OWNER_THREAD_ID
 
-    sent = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
+    sent = (datetime.now(UTC) - timedelta(minutes=5)).isoformat()
     _write_jsonl("notifications.jsonl", [{"ts": sent, "event": "heartbeat", "message": "Morning briefing"}])
     use_llm(FakeLLM([ai("answer")]))
     agent.ask_jarvis("about that briefing", OWNER_THREAD_ID)
@@ -272,7 +272,7 @@ def test_hydrogen_pricing_and_cost_parts():
 
 
 def test_summarize_usage_by_model_and_scope_model():
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
     with store.write() as con:
         con.execute(
             "INSERT INTO turns (ts, turn_id, scope, ended_at, llm_calls, input_tokens, "
@@ -319,10 +319,11 @@ def test_summarize_usage_by_model_and_scope_model():
 
 def test_usage_command_supports_models_month_and_dream():
     import asyncio
+
     from gateway.base import InboundMessage
     from gateway.commands import try_handle_command
 
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
     with store.write() as con:
         con.execute(
             "INSERT INTO turns (ts, turn_id, scope, ended_at, llm_calls, input_tokens, "

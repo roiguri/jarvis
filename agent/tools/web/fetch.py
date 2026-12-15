@@ -118,9 +118,9 @@ def _read_page(url: str, *, keep: bool = True) -> tuple[str | None, str]:
     try:
         from tavily import TavilyClient
         from tavily.errors import (
-            UsageLimitExceededError,
             InvalidAPIKeyError,
             MissingAPIKeyError,
+            UsageLimitExceededError,
         )
 
         api_key = os.environ.get("TAVILY_API_KEY")

@@ -4,7 +4,7 @@ starts — around midnight, across daylight-saving switches, and away from home.
 
 import json
 import os
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import pytest
@@ -14,14 +14,14 @@ from hypothesis import strategies as st
 import agent
 import pending_mirrors
 import timeutils
+from episodes import store as episode_store
 from tests.conftest import LOG_DIR
 from tests.fakes import frozen_datetime, frozen_datetime_module
 from timeutils import ISRAEL_TZ
-from episodes import store as episode_store
 from tools.core.history import search_history
 from tools.google_health import google_health_tools as health
 
-UTC = timezone.utc
+UTC = UTC
 NEW_YORK = "America/New_York"
 
 

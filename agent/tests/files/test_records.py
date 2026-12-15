@@ -2,7 +2,7 @@
 queues, makes, copies, retries and drops them."""
 import asyncio
 import shutil
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -110,7 +110,7 @@ def test_a_failure_backs_off_and_stops_after_the_last_attempt(model):
     (job,) = jobs()
     assert job["attempts"] == 1 and job["last_error"] == "TimeoutError: slow"
     retry_at = datetime.fromisoformat(job["next_at"])
-    assert timedelta(seconds=50) < retry_at - datetime.now(timezone.utc) < timedelta(seconds=70)
+    assert timedelta(seconds=50) < retry_at - datetime.now(UTC) < timedelta(seconds=70)
     assert worker.run_pending() == [], "not due yet"
     for _ in range(worker.MAX_ATTEMPTS - 1):
         with index.write() as con:

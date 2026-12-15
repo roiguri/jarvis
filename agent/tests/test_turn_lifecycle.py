@@ -8,7 +8,7 @@ import json
 import os
 import sqlite3
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
@@ -183,7 +183,7 @@ def test_mirror_cursor_advances_on_failed_turn(use_llm):
     """A failed turn still consumes its mirror block, so it isn't mirrored twice."""
     with open(os.path.join(LOG_DIR, "notifications.jsonl"), "w", encoding="utf-8") as f:
         f.write(json.dumps({
-            "ts": datetime.now(timezone.utc).isoformat(), "event": "heartbeat",
+            "ts": datetime.now(UTC).isoformat(), "event": "heartbeat",
             "message": "morning briefing",
         }) + "\n")
     use_llm(FakeLLM([upstream_503()]))

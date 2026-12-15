@@ -5,15 +5,15 @@ import asyncio
 import httpx
 from langchain_core.tools import tool
 
-from tools.registry import tool_register
 from tools.core.memory import _fenced
 from tools.github._shared import (
+    _NETWORK_ERRORS,
     _gh_get,
     _gh_patch,
     _gh_post,
     _gh_token,
-    _NETWORK_ERRORS,
 )
+from tools.registry import tool_register
 
 _NOT_CONFIGURED = "GitHub is not configured (missing GITHUB_TOKEN)."
 

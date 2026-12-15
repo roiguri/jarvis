@@ -6,15 +6,16 @@ import os
 import httpx
 from langchain_core.tools import tool
 
-from tools.registry import tool_register
 from tools.media._shared import (
+    _NETWORK_ERRORS,
+    _arr_delete,
     _arr_get,
     _arr_post,
     _arr_put,
-    _arr_delete,
-    _NETWORK_ERRORS,
     _preferred_quality_profile,
 )
+from tools.registry import tool_register
+
 
 def _find_sonarr_series(base_url: str, api_key: str, title: str) -> dict | None:
     """Case-insensitive substring match against existing Sonarr library."""

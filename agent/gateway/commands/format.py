@@ -26,7 +26,7 @@ formatting.
 from __future__ import annotations
 
 import re
-from typing import Iterable, Sequence
+from collections.abc import Iterable, Sequence
 
 # An empty section says so on its own plain line rather than as a bullet — a
 # lone "- (none)" reads as an entry in the list it is denying.

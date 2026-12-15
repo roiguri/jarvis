@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock
 
 import pytest
@@ -14,7 +14,7 @@ from timeutils import ISRAEL_TZ
 
 @pytest.mark.asyncio
 async def test_router_hydrates_and_routes_device_signals() -> None:
-    now = datetime(2026, 11, 29, 23, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 11, 29, 23, 0, tzinfo=UTC)
     sig = {
         "device_id": "dev_phone",
         "kind": "next_alarm",

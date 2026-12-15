@@ -21,11 +21,12 @@ import logging
 import os
 import re
 from dataclasses import dataclass
-from datetime import datetime, time as dt_time, timedelta, timezone
-from timeutils import ISRAEL_TZ as _ISRAEL_TZ
+from datetime import UTC, datetime, timedelta
+from datetime import time as dt_time
 
 import config
 import homes
+from timeutils import ISRAEL_TZ as _ISRAEL_TZ
 
 logger = logging.getLogger(__name__)
 
@@ -365,7 +366,7 @@ def any_due(
     than one tick, with both ends rounded down to the tick lattice) AND its
     ``due:`` window — if it has a parseable one — is open at ``now``.
     """
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     tasks = parse_tasks(heartbeat_path)
     if not tasks:
         logger.warning(
@@ -395,7 +396,7 @@ def any_due(
                 try:
                     prev = datetime.fromisoformat(raw)
                     if prev.tzinfo is None:
-                        prev = prev.replace(tzinfo=timezone.utc)
+                        prev = prev.replace(tzinfo=UTC)
                     threshold = t.cadence - CADENCE_GRACE
                     cadence_due = now - prev >= threshold
                     # A stamp that landed off the lattice reads short at every
@@ -407,8 +408,8 @@ def any_due(
                     # is one tick is due from the raw comparison anyway.
                     if not cadence_due and t.cadence > _TICK_INTERVAL:
                         cadence_due = _floor_to_tick(
-                            now.astimezone(timezone.utc)
-                        ) - _floor_to_tick(prev.astimezone(timezone.utc)) >= threshold
+                            now.astimezone(UTC)
+                        ) - _floor_to_tick(prev.astimezone(UTC)) >= threshold
                 except ValueError:
                     logger.warning(
                         "heartbeat_state: unreadable last_run for %r — treating as due",
@@ -431,7 +432,7 @@ def stamp(
     Only names present in HEARTBEAT.md are stamped; unknown names are logged
     and skipped. Nothing valid → no write. Returns the names actually stamped.
     """
-    when = when or datetime.now(timezone.utc)
+    when = when or datetime.now(UTC)
     known = {t.name for t in parse_tasks(heartbeat_path)}
     valid = [n.strip() for n in task_names if n and n.strip()]
     stamped = [n for n in valid if n in known]

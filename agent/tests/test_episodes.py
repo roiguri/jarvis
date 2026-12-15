@@ -6,7 +6,7 @@ import asyncio
 import json
 import os
 import types
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 
 from langchain_core.messages import AIMessage
 
@@ -80,7 +80,7 @@ def test_failed_turn_keeps_the_owner_message(use_llm):
 
 
 def test_forwarded_notification_block_is_not_recorded_as_owner(use_llm):
-    sent = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
+    sent = (datetime.now(UTC) - timedelta(minutes=5)).isoformat()
     with open(os.path.join(LOG_DIR, "notifications.jsonl"), "w", encoding="utf-8") as f:
         f.write(json.dumps({"ts": sent, "event": "heartbeat", "message": "Morning briefing: HRV good"}) + "\n")
     use_llm(FakeLLM([AIMessage(content="glad to hear")]))
@@ -224,7 +224,7 @@ def ack(ts, turn_id, acted, notify, summary, source="heartbeat", task=None):
 
 
 def test_today_view_lists_what_the_heartbeat_did_today():
-    now = datetime(2026, 10, 16, 14, 0, tzinfo=timezone.utc)  # 17:00 Israel
+    now = datetime(2026, 10, 16, 14, 0, tzinfo=UTC)  # 17:00 Israel
     ack("2026-10-15T06:00:00+00:00", "y", ["daily-log"], False, "yesterday's log")
     ack("2026-10-16T05:00:00+00:00", "a", ["morning-readiness-check"], True, "sent the readiness briefing")
     ack("2026-10-16T06:00:00+00:00", "b", [], False, "nothing due")
@@ -239,7 +239,7 @@ def test_today_view_lists_what_the_heartbeat_did_today():
 
 def test_today_view_is_empty_without_activity_and_in_both_prompts(use_llm):
     assert today.background_today() == ""
-    ack(datetime.now(timezone.utc).isoformat(), "x", ["inbox-check"], False, "inbox cleared")
+    ack(datetime.now(UTC).isoformat(), "x", ["inbox-check"], False, "inbox cleared")
     assert "inbox cleared" in agent.build_system_prompt("user", set(), None)
     assert "inbox cleared" in agent.build_system_prompt("heartbeat", set(), []), \
         "a tick keeps no conversation; the today view tells it what earlier ticks did"
@@ -277,7 +277,7 @@ def test_day_view_shows_background_and_the_conversation():
 def test_heartbeat_today_chat_slice_reads_episode_store(monkeypatch):
     from tests.fakes import frozen_datetime_module
 
-    now = datetime(2026, 10, 16, 10, 0, tzinfo=timezone.utc)  # 13:00 Israel (UTC+3)
+    now = datetime(2026, 10, 16, 10, 0, tzinfo=UTC)  # 13:00 Israel (UTC+3)
     monkeypatch.setattr(agent, "_dt", frozen_datetime_module(now))
     with store.write() as con:
         # Excluded: yesterday

@@ -10,8 +10,8 @@ Importing this package imports each module, running its ``@tool_register``
 side-effects.
 """
 
-from tools.web.fetch import fetch_url  # noqa: F401
-from tools.web.search import web_search  # noqa: F401
+from tools.web.fetch import fetch_url
+from tools.web.search import web_search
 
 __all__ = [
     "fetch_url",

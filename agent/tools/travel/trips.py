@@ -5,7 +5,6 @@ import sqlite3
 from langchain_core.tools import tool
 
 from tools.registry import tool_register
-from tools.travel.destinations import _require_destination
 from tools.travel._db import (
     TravelError,
     _get_db,
@@ -14,6 +13,7 @@ from tools.travel._db import (
     _trip_lines,
     _validate_window,
 )
+from tools.travel.destinations import _require_destination
 
 
 def _set_current(conn: sqlite3.Connection, trip_id: str) -> None:
@@ -180,19 +180,24 @@ def _update_trip(
 
     if destination.strip():
         dest = _require_destination(conn, destination.strip())
-        sets.append("destination_id = ?"); args.append(dest["destination_id"])
+        sets.append("destination_id = ?")
+        args.append(dest["destination_id"])
         said.append(f"destination → {dest['name']}")
     if title.strip():
-        sets.append("title = ?"); args.append(title.strip())
+        sets.append("title = ?")
+        args.append(title.strip())
         said.append(f"title → {title.strip()}")
     if notes.strip():
-        sets.append("notes = ?"); args.append(notes.strip())
+        sets.append("notes = ?")
+        args.append(notes.strip())
         said.append("notes updated")
 
     if start_date.strip() or end_date.strip():
         new_s, new_e = _validate_window(start_date, end_date)
-        sets.append("start_date = ?"); args.append(new_s)
-        sets.append("end_date = ?"); args.append(new_e)
+        sets.append("start_date = ?")
+        args.append(new_s)
+        sets.append("end_date = ?")
+        args.append(new_e)
         said.append(f"dates → {new_s} to {new_e}")
 
         # Changing a trip's dates changes the trip's dates. It used to drag

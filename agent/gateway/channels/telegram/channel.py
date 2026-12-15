@@ -12,9 +12,9 @@ import logging
 from telegram import Bot, BotCommand
 from telegram.error import BadRequest
 
-from gateway.base import Channel, OWNER_THREAD_ID, media_upload_timeout_s
-from gateway.commands import list_commands as _list_slash_commands
+from gateway.base import OWNER_THREAD_ID, Channel, media_upload_timeout_s
 from gateway.channels.telegram.markdown_to_html import convert as md_to_html
+from gateway.commands import list_commands as _list_slash_commands
 
 logger = logging.getLogger(__name__)
 

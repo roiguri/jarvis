@@ -24,7 +24,7 @@ except ImportError:
     # without Pillow must still import cleanly — metadata just degrades to none.
     Image = None
 
-from gateway.base import Channel, OWNER_THREAD_ID
+from gateway.base import OWNER_THREAD_ID, Channel
 from gateway.blocks import Form
 from gateway.channels.jarvis_app import media_meta
 from gateway.channels.jarvis_app.client import HubClient

@@ -17,7 +17,7 @@ import shutil
 import tempfile
 import types
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 EVALS_DIR = os.path.dirname(os.path.abspath(__file__))
 FIXTURES = os.path.join(EVALS_DIR, "fixtures", "memory")
@@ -146,10 +146,11 @@ def _reset():
 def _seed(case: dict, now: datetime):
     import json
 
+    from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+
     import agent
     import config
     from episodes import store as episode_store
-    from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
     from tools.core.history import NOTIFICATION_LOG
 
     for rel, body in (case.get("files") or {}).items():
@@ -176,13 +177,13 @@ def _seed(case: dict, now: datetime):
     history = []
     with episode_store.write() as con, open(NOTIFICATION_LOG, "w", encoding="utf-8") as notes:
         for row in case.get("chat") or []:
-            ts = at(row["time"]).astimezone(timezone.utc).isoformat()
+            ts = at(row["time"]).astimezone(UTC).isoformat()
             episode_store.insert(
                 con, ts=ts, thread_id="owner", scope="user", source="chat",
                 role=role_map.get(row["role"], row["role"]), content=row["text"],
             )
         for i, e in enumerate(case.get("earlier") or []):
-            ts = at(e["time"]).astimezone(timezone.utc).isoformat()
+            ts = at(e["time"]).astimezone(UTC).isoformat()
             source = e.get("kind", "tick")
             source = "wake" if source == "wake" else "heartbeat"
             turn_id = f"earlier{i}"
@@ -227,11 +228,12 @@ def _seed_chat(case: dict, now: datetime) -> None:
     turns fall out of the window."""
     import json
 
+    from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+
     import agent
     import pending_mirrors
     from episodes import store as episode_store
     from gateway.base import OWNER_THREAD_ID
-    from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
     def at(hhmm: str) -> datetime:
         hh, mm = map(int, hhmm.split(":"))
@@ -252,7 +254,7 @@ def _seed_chat(case: dict, now: datetime) -> None:
     messages, pending_sent = [], []
     with episode_store.write() as con:
         for i, turn in enumerate(turns):
-            ts = (at(turn["time"]) - timedelta(days=turn.get("days_ago", 0))).astimezone(timezone.utc).isoformat()
+            ts = (at(turn["time"]) - timedelta(days=turn.get("days_ago", 0))).astimezone(UTC).isoformat()
             if "sent" in turn:
                 meta = {"event": turn.get("event", "heartbeat")}
                 if turn.get("job"):
@@ -293,7 +295,7 @@ def _seed_chat(case: dict, now: datetime) -> None:
         # as a day of real turns would have.
         agent.agent_executor.update_state({"configurable": {"thread_id": OWNER_THREAD_ID}},
                                           {"messages": messages, "scope": "user",
-                                           "last_user_turn_at": at(turns[-1]["time"]).astimezone(timezone.utc).isoformat()},
+                                           "last_user_turn_at": at(turns[-1]["time"]).astimezone(UTC).isoformat()},
                                           as_node="llm")
 
 
@@ -301,6 +303,7 @@ def _stub_tools(case: dict, patches: _Patches):
     from dataclasses import replace
 
     from langchain_core.tools import StructuredTool
+
     from tools import registry
 
     stubs = case.get("stubs") or {}
@@ -340,7 +343,7 @@ def run_case(case: dict) -> Result:
     result = Result()
     try:
         _stub_tools(case, patches)
-        frozen = _frozen_module(now.astimezone(timezone.utc))
+        frozen = _frozen_module(now.astimezone(UTC))
         patches.set(agent, "_dt", frozen)
         patches.set(heartbeat, "datetime", frozen)
         from triggers import scheduler as trigger_scheduler
@@ -386,7 +389,7 @@ def run_case(case: dict) -> Result:
             from triggers.model import ORIGIN_JARVIS, At, Trigger, Turn
 
             w = case["wake"]
-            trigger = Trigger("evalwake", At(now.astimezone(timezone.utc)),
+            trigger = Trigger("evalwake", At(now.astimezone(UTC)),
                               Turn(w["instruction"], w.get("task")), ORIGIN_JARVIS, "heartbeat")
             trigger_store.add(trigger)
             asyncio.run(heartbeat.run_wake(trigger))

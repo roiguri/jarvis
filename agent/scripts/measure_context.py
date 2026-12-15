@@ -37,7 +37,7 @@ import random
 import secrets
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -211,14 +211,14 @@ def main() -> int:
                   "Re-run with --yes.")
         return 1
 
-    result: dict = {"model": agent.llm.model, "at": datetime.now(timezone.utc).isoformat(),
+    result: dict = {"model": agent.llm.model, "at": datetime.now(UTC).isoformat(),
                     "mode": "cache" if args.cache else "cost"}
     result.update(run_cache(args, agent, registry) if args.cache else run_cost(args, agent, registry))
 
     out_dir = os.path.join(config.DATA_DIR, "observability")
     os.makedirs(out_dir, exist_ok=True)
     out = os.path.join(out_dir, f"measure_context-{result['mode']}-"
-                                f"{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}.json")
+                                f"{datetime.now(UTC):%Y%m%dT%H%M%SZ}.json")
     with open(out, "w", encoding="utf-8") as f:
         json.dump(result, f, indent=2)
     print(f"\nSaved {out}")

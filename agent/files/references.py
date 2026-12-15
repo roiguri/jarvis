@@ -17,9 +17,9 @@ partial answer.
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
-from typing import Callable, Iterable
+from datetime import UTC, datetime, timedelta
 
 from files import ids, index, store
 
@@ -84,7 +84,7 @@ def sweep_candidates(eligible: Callable[[store.FileRecord], bool],
     `grace`, and no strong holder uses it. Raises ReferenceScanFailed rather than
     report on a partial scan."""
     used = scan()
-    cutoff = datetime.now(timezone.utc) - grace
+    cutoff = datetime.now(UTC) - grace
     out = []
     for row in index.rows("SELECT id FROM files WHERE state = 'available' ORDER BY created"):
         rec = store.get(row["id"])

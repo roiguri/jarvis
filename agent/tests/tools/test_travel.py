@@ -9,7 +9,11 @@ order, each building on the rows the earlier ones left.
 """
 
 from tools.travel import (
-    manage_destination, manage_itinerary, manage_place, manage_trip, manage_wishlist,
+    manage_destination,
+    manage_itinerary,
+    manage_place,
+    manage_trip,
+    manage_wishlist,
     query_travel_db,
 )
 
@@ -77,7 +81,7 @@ def _fake_search(query: str, near: str) -> list:
 
 
 def _TYPE_VALUES():
-    from tools.travel.places import _TYPE_TO_CATEGORY, _SUFFIX_RULES
+    from tools.travel.places import _SUFFIX_RULES, _TYPE_TO_CATEGORY
 
     return list(_TYPE_TO_CATEGORY.values()) + [b for _, b in _SUFFIX_RULES]
 
@@ -1072,9 +1076,12 @@ def test_itinerary_update() -> None:
          "VALUES('fix','note','x','2027-04-05','10:00')"),
     ):
         try:
-            conn.execute(sql); conn.commit(); got = "NO ERROR"
+            conn.execute(sql)
+            conn.commit()
+            got = "NO ERROR"
         except Exception as e:
-            conn.rollback(); got = f"rejected: {e}"
+            conn.rollback()
+            got = f"rejected: {e}"
         check(label, got, contains="rejected")
     conn.close()
 

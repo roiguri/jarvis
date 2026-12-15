@@ -1,7 +1,7 @@
 """The idle skill reset: a user turn after SKILL_IDLE_RESET of silence starts
 with no skills active; a shorter gap, and the heartbeat, keep them."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from langchain_core.messages import AIMessage
 
@@ -29,7 +29,7 @@ def activate_fitness(use_llm, thread_id, scope="user"):
 
 
 def ago(hours):
-    return (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+    return (datetime.now(UTC) - timedelta(hours=hours)).isoformat()
 
 
 def test_long_silence_resets_skills(use_llm):
@@ -52,10 +52,10 @@ def test_short_gap_keeps_skills(use_llm):
 
 def test_every_user_turn_records_its_time(use_llm):
     use_llm(FakeLLM([AIMessage(content="ok")]))
-    before = datetime.now(timezone.utc)
+    before = datetime.now(UTC)
     agent.ask_jarvis("hi", "t_stamp")
     recorded = datetime.fromisoformat(state("t_stamp")["last_user_turn_at"])
-    assert before <= recorded <= datetime.now(timezone.utc)
+    assert before <= recorded <= datetime.now(UTC)
 
 
 def test_no_recorded_last_turn_counts_as_idle(use_llm):

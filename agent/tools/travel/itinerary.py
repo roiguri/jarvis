@@ -581,7 +581,8 @@ def _update_entry(
     ):
         given, value = _clearable(raw)
         if given:
-            sets.append(f"{col} = ?"); args.append(value)
+            sets.append(f"{col} = ?")
+            args.append(value)
             said.append(f"{col} {'cleared' if value is None else '→ ' + value}")
 
     kind = (item_type or "").strip().lower()
@@ -590,7 +591,8 @@ def _update_entry(
             raise TravelError(
                 f"Unknown item_type {kind!r}. Use one of: {', '.join(ITEM_TYPES)}."
             )
-        sets.append("item_type = ?"); args.append(kind)
+        sets.append("item_type = ?")
+        args.append(kind)
         said.append(f"item_type → {kind}")
 
     # A tag's invariants (no place, no time, always a title) hold for the row
@@ -621,12 +623,14 @@ def _update_entry(
             "SELECT 1 FROM places WHERE place_id = ?", (place_id,)
         ).fetchone() is None:
             raise TravelError(f"No place with id {place_id}.")
-        sets.append("place_id = ?"); args.append(place_id)
+        sets.append("place_id = ?")
+        args.append(place_id)
         said.append(f"now points at place {place_id}")
 
     if move_to_trip.strip():
         dest = _require_trip(conn, move_to_trip.strip())
-        sets.append("trip_id = ?"); args.append(dest["trip_id"])
+        sets.append("trip_id = ?")
+        args.append(dest["trip_id"])
         said.append(f"moved to trip {dest['trip_id']}")
 
     if not sets:
@@ -822,7 +826,8 @@ def _reschedule(
 
     if when.strip():
         start = _parse_date(when, "date").isoformat()
-        sets.append("start_date = ?"); args.append(start)
+        sets.append("start_date = ?")
+        args.append(start)
         said.append(f"date → {start}")
         # Moving something preserves how long it lasts. Without this a stay
         # keeps its old checkout and a night flight keeps its old arrival —
@@ -830,22 +835,26 @@ def _reschedule(
         if finish and not end_date.strip():
             delta = date.fromisoformat(start) - date.fromisoformat(entry["start_date"])
             finish = (date.fromisoformat(finish) + delta).isoformat()
-            sets.append("end_date = ?"); args.append(finish)
+            sets.append("end_date = ?")
+            args.append(finish)
             said.append(f"ending {finish}")
     if end_date.strip():
         finish = _parse_date(end_date, "end_date").isoformat()
-        sets.append("end_date = ?"); args.append(finish)
+        sets.append("end_date = ?")
+        args.append(finish)
         said.append(f"end date → {finish}")
     if finish and finish < start:
         raise TravelError(f"end_date {finish} is before date {start}.")
     st, et = entry["start_time"], entry["end_time"]
     if start_time.strip():
         st = _parse_time(start_time, "start_time")
-        sets.append("start_time = ?"); args.append(st)
+        sets.append("start_time = ?")
+        args.append(st)
         said.append(f"from {st}")
     if end_time.strip():
         et = _parse_time(end_time, "end_time")
-        sets.append("end_time = ?"); args.append(et)
+        sets.append("end_time = ?")
+        args.append(et)
         said.append(f"until {et}")
     # Same rollover reading as schedule, and the same lodging exemption: a
     # stay's checkout is earlier than its check-in regardless of length, so it
@@ -873,7 +882,8 @@ def _reschedule(
                 "departure may be the same day or two days later. Pass end_date."
             )
         finish = (date.fromisoformat(start) + timedelta(days=1)).isoformat()
-        sets.append("end_date = ?"); args.append(finish)
+        sets.append("end_date = ?")
+        args.append(finish)
         said.append(f"ending the next day ({finish})")
 
     if not sets:

@@ -174,18 +174,22 @@ def manage_destination(
                             f"{new_name.strip()!r} already exists — merge into it instead "
                             "of renaming onto it."
                         )
-                    sets.append("name = ?"); args.append(new_name.strip())
+                    sets.append("name = ?")
+                    args.append(new_name.strip())
                     said.append(f"name → {new_name.strip()}")
                 if timezone.strip():
                     tz = _validate_tz(timezone)
-                    sets.append("timezone = ?"); args.append(tz)
+                    sets.append("timezone = ?")
+                    args.append(tz)
                     said.append(f"timezone → {tz}")
                 if kind.strip():
                     k = _validate_kind(kind)
-                    sets.append("kind = ?"); args.append(k)
+                    sets.append("kind = ?")
+                    args.append(k)
                     said.append(f"kind → {k}")
                 if country.strip():
-                    sets.append("country = ?"); args.append(country.strip())
+                    sets.append("country = ?")
+                    args.append(country.strip())
                     said.append(f"country → {country.strip()}")
                 if not sets:
                     return f"Nothing to update on {dest['name']} — pass a field to change."

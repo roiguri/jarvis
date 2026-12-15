@@ -17,9 +17,10 @@ import contextvars
 import logging
 import uuid
 import weakref
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Callable
+from typing import Any
 
 from triggers import scheduler, store
 from triggers.model import ORIGIN_CODE, At, Send, Trigger, Turn

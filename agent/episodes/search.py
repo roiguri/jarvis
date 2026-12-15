@@ -10,10 +10,10 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 
-from timeutils import ISRAEL_TZ
 from episodes import store
+from timeutils import ISRAEL_TZ
 
 KINDS = ("all", "chat", "notifications", "background")
 _KIND_FILTER = {
@@ -110,10 +110,10 @@ def search(query: str = "", since: str | None = None, until: str | None = None,
     params: list = []
     if since_dt:
         where.append("e.ts >= ?")
-        params.append(since_dt.astimezone(timezone.utc).isoformat())
+        params.append(since_dt.astimezone(UTC).isoformat())
     if until_dt:
         where.append("e.ts < ?")
-        params.append(until_dt.astimezone(timezone.utc).isoformat())
+        params.append(until_dt.astimezone(UTC).isoformat())
 
     hits: list[dict] = []
     for any_term in (False, True):

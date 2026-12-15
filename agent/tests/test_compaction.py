@@ -4,7 +4,7 @@ off; the record is pinned, respects /clear, survives a stale apply, and falls
 back to a code-only record when the model fails."""
 
 import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
@@ -57,7 +57,7 @@ def model(monkeypatch):
 
 
 def today():
-    return datetime.now(timezone.utc).astimezone(compaction.ISRAEL_TZ).strftime("%Y-%m-%d")
+    return datetime.now(UTC).astimezone(compaction.ISRAEL_TZ).strftime("%Y-%m-%d")
 
 
 def good_state(**over):
@@ -125,7 +125,7 @@ def test_skills_without_a_call_in_the_kept_turns_go_off(use_llm, model):
 def test_validation_drops_bad_items(use_llm, model):
     answers, _ = model
     day(use_llm)
-    future = (datetime.now(timezone.utc) + timedelta(days=3)).strftime("%Y-%m-%d")
+    future = (datetime.now(UTC) + timedelta(days=3)).strftime("%Y-%m-%d")
     answers.append(good_state(
         owner_rules=[{"quote": "always answer in English", "date": today()},
                      {"quote": "never book flights", "date": today()}],
@@ -193,8 +193,8 @@ def test_nothing_from_before_a_clear_comes_back(use_llm, model):
 def test_open_requests_are_carried_then_expire(use_llm, model):
     answers, fake = model
     day(use_llm)
-    old = (datetime.now(timezone.utc) - timedelta(days=5)).astimezone(compaction.ISRAEL_TZ)
-    recent = datetime.now(timezone.utc).astimezone(compaction.ISRAEL_TZ)
+    old = (datetime.now(UTC) - timedelta(days=5)).astimezone(compaction.ISRAEL_TZ)
+    recent = datetime.now(UTC).astimezone(compaction.ISRAEL_TZ)
     compaction._save_state({T: {"open_requests": [
         {"quote": "find a restaurant", "asked_at": f"{recent:%Y-%m-%d %H:%M}", "status": "no choice yet"},
         {"quote": "an ancient ask", "asked_at": f"{old:%Y-%m-%d %H:%M}", "status": "?"}]}})
@@ -245,7 +245,7 @@ def test_context_and_compact_commands(use_llm, model):
 
 
 def test_record_layout(golden):
-    now = datetime(2026, 3, 10, 15, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 3, 10, 15, 0, tzinfo=UTC)
     rows = [{"ts": "2026-03-10T07:10:00+00:00", "role": "owner", "content": "book LY318 to Rome https://example.com/x",
              "tool_name": None},
             {"ts": "2026-03-10T07:11:00+00:00", "role": "jarvis", "content": "Booked, code K7X2PQ, ₪1,200.",
