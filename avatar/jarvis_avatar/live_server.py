@@ -1,8 +1,9 @@
-"""Standalone local HTTP server for the 60fps Jarvis Live Avatar Playground."""
+"""Standalone local HTTP server for the Jarvis Live Avatar & Video Trial Studio."""
 
 from __future__ import annotations
 
 import base64
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import mimetypes
@@ -11,12 +12,14 @@ import re
 import tempfile
 import wave
 
+from .analyze import analyze_audio
+from .renderer import ASPECT_SIZES, render_video
 from .script_parser import ScriptCue, parse_script
 from .tts import prepare_audio
 
 
 def infer_conversational_cues(clean_text: str) -> list[ScriptCue]:
-    """Infer lightweight natural gesture cues from English or Hebrew text when no explicit tags exist."""
+    """Infer lightweight natural gesture cues from text when no explicit tags exist."""
     low = clean_text.lower()
     cues: list[ScriptCue] = []
     if re.search(
@@ -51,31 +54,52 @@ def serve_live_playground(
     host: str = "127.0.0.1",
     port: int = 8765,
 ) -> ThreadingHTTPServer:
-    """Create a local HTTP server serving `live.html`, `/parts/*`, `/demo-audio`, and `POST /api/speak`."""
+    """Serve `live.html`, `/parts/*`, `POST /api/speak`, `POST /api/export`, and `GET /exports/*`."""
     html_path = Path(__file__).resolve().parent / "live.html"
     parts_root = parts_dir.resolve()
+    rive_dir = parts_root.parent
+    exports_root = (rive_dir.parent / "out").resolve()
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args) -> None:  # noqa: A002
             pass
 
-        def _send_bytes(self, data: bytes, content_type: str, status: int = 200) -> None:
+        def _send_bytes(
+            self,
+            data: bytes,
+            content_type: str,
+            status: int = 200,
+            extra_headers: dict[str, str] | None = None,
+        ) -> None:
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
+            if extra_headers:
+                for k, v in extra_headers.items():
+                    self.send_header(k, v)
             self.end_headers()
             self.wfile.write(data)
 
-        def _send_file(self, path: Path, content_type: str | None = None) -> None:
+        def _send_file(
+            self,
+            path: Path,
+            content_type: str | None = None,
+            download_name: str | None = None,
+        ) -> None:
             if not path.is_file():
                 self.send_error(404)
                 return
             ctype = content_type or mimetypes.guess_type(str(path))[0] or "application/octet-stream"
-            self._send_bytes(path.read_bytes(), ctype)
+            headers = {"Content-Disposition": f'attachment; filename="{download_name}"'} if download_name else None
+            self._send_bytes(path.read_bytes(), ctype, extra_headers=headers)
 
         def _send_json(self, obj: dict, status: int = 200) -> None:
             self._send_bytes(json.dumps(obj).encode("utf-8"), "application/json; charset=utf-8", status=status)
+
+        def _read_json(self) -> dict:
+            length = int(self.headers.get("Content-Length", "0"))
+            return json.loads(self.rfile.read(length).decode("utf-8")) if length > 0 else {}
 
         def do_HEAD(self) -> None:  # noqa: N802
             self.send_response(200)
@@ -94,26 +118,30 @@ def serve_live_playground(
                     return
                 self.send_error(404)
                 return
-            if route == "/demo-audio" and demo_media is not None and demo_media.is_file():
-                self._send_file(demo_media)
-                return
-            if route == "/roi-compare":
-                compare_mp3 = parts_root.parent.parent / "out" / "roi_pronunciation_compare.mp3"
-                if compare_mp3.is_file():
-                    self._send_file(compare_mp3, "audio/mpeg")
+            if route.startswith("/exports/"):
+                rel = route[len("/exports/") :]
+                target = (exports_root / rel).resolve()
+                if target.parent == exports_root and target.suffix == ".mp4":
+                    self._send_file(target, "video/mp4", download_name=target.name)
                     return
+                self.send_error(404)
+                return
             self.send_error(404)
 
         def do_POST(self) -> None:  # noqa: N802
             route = self.path.split("?", 1)[0]
-            if route != "/api/speak":
-                self.send_error(404)
+            if route == "/api/speak":
+                self._handle_speak()
                 return
+            if route == "/api/export":
+                self._handle_export()
+                return
+            self.send_error(404)
+
+        def _handle_speak(self) -> None:
             try:
-                length = int(self.headers.get("Content-Length", "0"))
-                body = json.loads(self.rfile.read(length).decode("utf-8")) if length > 0 else {}
+                body = self._read_json()
                 raw_text = str(body.get("text", "")).strip()
-                preset = str(body.get("preset", "jarvis"))
                 if not raw_text:
                     self._send_json({"error": "text is required"}, status=400)
                     return
@@ -123,12 +151,7 @@ def serve_live_playground(
 
                 with tempfile.TemporaryDirectory(prefix="jarvis_live_tts_") as tmp:
                     wav_path = Path(tmp) / "reply.wav"
-                    prepare_audio(
-                        text=parsed.clean_text,
-                        out_wav=wav_path,
-                        provider="edge",
-                        preset=preset,
-                    )
+                    prepare_audio(text=parsed.clean_text, out_wav=wav_path, provider="edge", preset="jarvis")
                     dur_s = _wav_duration_s(wav_path)
                     audio_b64 = base64.b64encode(wav_path.read_bytes()).decode("ascii")
 
@@ -138,13 +161,63 @@ def serve_live_playground(
                         "duration_s": round(dur_s, 3),
                         "audio_b64": audio_b64,
                         "cues": [
-                            {
-                                "time_s": round(c.fraction * dur_s, 3),
-                                "gesture": c.gesture,
-                                "mode": c.mode,
-                            }
+                            {"time_s": round(c.fraction * dur_s, 3), "gesture": c.gesture, "mode": c.mode}
                             for c in cues
                         ],
+                    }
+                )
+            except Exception as exc:
+                self._send_json({"error": str(exc)}, status=500)
+
+        def _handle_export(self) -> None:
+            try:
+                body = self._read_json()
+                raw_text = str(body.get("text", "")).strip()
+                if not raw_text:
+                    self._send_json({"error": "text is required"}, status=400)
+                    return
+
+                crop = str(body.get("crop", "full"))
+                theme = str(body.get("theme", "dark"))
+                aspect = str(body.get("aspect", "9:16"))
+                captions_on = bool(body.get("captions", True))
+                if crop not in ("full", "bust"):
+                    crop = "full"
+                if theme not in ("dark", "light"):
+                    theme = "dark"
+                if aspect not in ASPECT_SIZES:
+                    aspect = "9:16"
+
+                parsed = parse_script(raw_text)
+                cues = parsed.cues if parsed.cues else infer_conversational_cues(parsed.clean_text)
+
+                exports_root.mkdir(parents=True, exist_ok=True)
+                stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+                filename = f"jarvis_trial_{stamp}.mp4"
+                out_mp4 = exports_root / filename
+
+                with tempfile.TemporaryDirectory(prefix="jarvis_export_") as tmp:
+                    wav_path = Path(tmp) / "speech.wav"
+                    prepare_audio(text=parsed.clean_text, out_wav=wav_path, provider="edge", preset="jarvis")
+                    frames = analyze_audio(wav_path, fps=24, cues=cues)
+                    render_video(
+                        rive_dir=rive_dir,
+                        audio_wav=wav_path,
+                        frames=frames,
+                        out_mp4=out_mp4,
+                        fps=24,
+                        aspect=aspect,
+                        crop=crop,
+                        theme=theme,
+                        caption=parsed.clean_text if captions_on else None,
+                    )
+
+                self._send_json(
+                    {
+                        "filename": filename,
+                        "download_url": f"/exports/{filename}",
+                        "frames": len(frames),
+                        "size_kb": round(out_mp4.stat().st_size / 1024, 1),
                     }
                 )
             except Exception as exc:

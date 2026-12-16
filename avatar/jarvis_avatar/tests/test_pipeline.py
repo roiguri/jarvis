@@ -90,6 +90,7 @@ def test_live_playground_server_serves_html_and_parts() -> None:
             body = resp.read().decode("utf-8")
             assert "Jarvis Live Avatar" in body
             assert "/api/speak" in body
+            assert "/api/export" in body
 
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/parts/head.png") as resp:
             assert resp.status == 200
