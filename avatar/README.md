@@ -53,14 +53,7 @@ PYTHONPATH=avatar avatar/.venv/bin/python -m jarvis_avatar render \
   --text "All systems are nominal, sir." --out avatar/out/jarvis_clone.mp4
 ```
 
-### 4. Import Real Human Motion from Video (`mocap`)
-Install optional `mediapipe` once (`avatar/.venv/bin/pip install mediapipe`), record a 2–5s clip of yourself waving, explaining, or pointing, and export a ready-to-paste Rive `<LinearAnimation>` block:
-```bash
-PYTHONPATH=avatar avatar/.venv/bin/python -m jarvis_avatar mocap \
-  --video my_wave.mp4 --name gesture_wave_human --id 0:120 --out avatar/out/my_wave.rml
-```
-
-### 5. Interactive Rive Preview & Publishing `.riv` for Android
+### 4. Interactive Rive Preview & Publishing `.riv` for Android
 ```bash
 # Open live Rive preview window
 PYTHONPATH=avatar avatar/.venv/bin/python -m jarvis_avatar preview

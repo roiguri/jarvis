@@ -18,7 +18,6 @@ import sys
 import tempfile
 
 from .analyze import analyze_audio, save_timeline
-from .mocap import export_rml_animation, extract_landmarks_from_video, smooth_pose_sequence, solve_rig_angles
 from .renderer import ASPECT_SIZES, find_rive_cli, render_video
 from .script_parser import parse_script
 from .tts import VOICE_PRESETS, prepare_audio
@@ -92,27 +91,6 @@ def _cmd_preview(args: argparse.Namespace) -> int:
     return subprocess.call([rive_bin, str(args.rive_dir)])
 
 
-def _cmd_mocap(args: argparse.Namespace) -> int:
-    landmarks = extract_landmarks_from_video(Path(args.video), sample_fps=args.fps)
-    if not landmarks:
-        print("Error: no human pose landmarks detected in video.", file=sys.stderr)
-        return 1
-    poses = smooth_pose_sequence([solve_rig_angles(lm) for lm in landmarks])
-    rml = export_rml_animation(
-        poses,
-        name=args.name,
-        anim_id=args.id,
-        src_fps=float(args.fps),
-        sample_step=args.sample_step,
-        loop=not args.one_shot,
-    )
-    out = Path(args.out)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(rml, encoding="utf-8")
-    print(f"Exported {len(poses)} pose frames -> {out}")
-    return 0
-
-
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="jarvis_avatar", description="Jarvis Rive speaking avatar CLI")
     sub = p.add_subparsers(dest="command", required=True)
@@ -148,16 +126,6 @@ def build_parser() -> argparse.ArgumentParser:
     pv = sub.add_parser("preview", help="Open the live interactive Rive preview window")
     pv.add_argument("--rive-dir", default=str(DEFAULT_RIVE_DIR))
     pv.set_defaults(func=_cmd_preview)
-
-    mc = sub.add_parser("mocap", help="Extract human pose motion from video into a Rive RML LinearAnimation")
-    mc.add_argument("--video", required=True, help="Input reference video (.mp4/.mov/.webm)")
-    mc.add_argument("--name", required=True, help="Animation name (e.g. gesture_wave_human)")
-    mc.add_argument("--id", default="0:120", help="Rive RML animation id (default: 0:120)")
-    mc.add_argument("--fps", type=int, default=24, help="Video sampling FPS (default: 24)")
-    mc.add_argument("--sample-step", type=int, default=3, help="Emit 1 keyframe every N frames (default: 3)")
-    mc.add_argument("--one-shot", action="store_true", help="Emit non-looping animation")
-    mc.add_argument("--out", required=True, help="Output .rml snippet path")
-    mc.set_defaults(func=_cmd_mocap)
 
     return p
 
