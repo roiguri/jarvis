@@ -1,31 +1,29 @@
-"""CLI entrypoint for the Jarvis speaking avatar framework.
+"""CLI entrypoint for the Jarvis speaking avatar & live studio framework.
 
 Examples:
     python -m jarvis_avatar render \
-        --text "[wave] Good evening, sir. [explain] All systems are nominal." \
-        --out out/demo.mp4
+        --text "[wave][happy] Hey Roi, I'm Jarvis!" \
+        --captions --out out/demo.mp4
 
-    python -m jarvis_avatar render --audio clip.wav --crop bust --aspect 1:1 --out out/clip.mp4
-    python -m jarvis_avatar preview
+    python -m jarvis_avatar live --host 0.0.0.0 --port 8765
 """
 
 from __future__ import annotations
 
 import argparse
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 
 from .analyze import analyze_audio, save_timeline
 from .live_server import serve_live_playground
-from .renderer import ASPECT_SIZES, find_rive_cli, render_video
+from .renderer import ASPECT_SIZES, render_video
 from .script_parser import parse_script
 from .tts import VOICE_PRESETS, prepare_audio
 
 
 AVATAR_ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_RIVE_DIR = AVATAR_ROOT / "rive"
+DEFAULT_PARTS_DIR = AVATAR_ROOT / "assets" / "parts"
 
 
 def _cmd_render(args: argparse.Namespace) -> int:
@@ -65,7 +63,7 @@ def _cmd_render(args: argparse.Namespace) -> int:
         caption = clean_text if args.captions and clean_text else None
         out_mp4 = Path(args.out)
         render_video(
-            rive_dir=Path(args.rive_dir),
+            parts_dir=Path(args.parts_dir),
             audio_wav=wav_path,
             frames=frames,
             out_mp4=out_mp4,
@@ -74,7 +72,6 @@ def _cmd_render(args: argparse.Namespace) -> int:
             crop=args.crop,
             theme=args.theme,
             caption=caption,
-            workers=args.workers,
         )
         print(f"Rendered {len(frames)} frames -> {out_mp4}")
     return 0
@@ -87,22 +84,15 @@ def _cmd_analyze(args: argparse.Namespace) -> int:
     return 0
 
 
-def _cmd_preview(args: argparse.Namespace) -> int:
-    rive_bin = find_rive_cli()
-    return subprocess.call([rive_bin, str(args.rive_dir)])
-
-
 def _cmd_live(args: argparse.Namespace) -> int:
-    parts_dir = Path(args.rive_dir) / "parts"
-    demo_media = Path(args.audio) if args.audio else (AVATAR_ROOT / "out" / "jarvis_demo.mp4")
     server = serve_live_playground(
-        parts_dir=parts_dir,
-        demo_media=demo_media if demo_media.exists() else None,
+        parts_dir=Path(args.parts_dir),
+        exports_dir=AVATAR_ROOT / "out",
         host=args.host,
         port=args.port,
     )
     url = f"http://{args.host}:{args.port}/"
-    print(f"Jarvis Live Playground running at {url} (Ctrl+C to stop)")
+    print(f"Jarvis Live Studio running at {url} (Ctrl+C to stop)")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
@@ -113,11 +103,11 @@ def _cmd_live(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="jarvis_avatar", description="Jarvis Rive speaking avatar CLI")
+    p = argparse.ArgumentParser(prog="jarvis_avatar", description="Jarvis speaking avatar CLI")
     sub = p.add_subparsers(dest="command", required=True)
 
     r = sub.add_parser("render", help="Render a speaking Jarvis MP4 from text or audio")
-    r.add_argument("--text", help="Script text (supports inline cues: [wave], [explain], [point], [none])")
+    r.add_argument("--text", help="Script text (supports [wave], [point], [happy], [curious], [focused])")
     r.add_argument("--audio", help="Path to existing .wav/.mp3 audio file")
     r.add_argument("--out", required=True, help="Output MP4 path")
     r.add_argument("--provider", default="edge", choices=["edge", "elevenlabs", "clone"], help="TTS provider")
@@ -131,11 +121,10 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--aspect", default="9:16", choices=list(ASPECT_SIZES), help="Video aspect ratio")
     r.add_argument("--crop", default="full", choices=["full", "bust"], help="Full-body or bust crop")
     r.add_argument("--theme", default="dark", choices=["dark", "light"], help="Background theme")
-    r.add_argument("--captions", action="store_true", help="Burn script text as bottom captions")
-    r.add_argument("--no-auto-gestures", action="store_true", help="Disable automatic talking hands when no cues are present")
+    r.add_argument("--captions", action="store_true", help="Burn synced phrase captions")
+    r.add_argument("--no-auto-gestures", action="store_true", help="Disable automatic gestures when no cues are present")
     r.add_argument("--timeline-out", help="Optional path to save analyzed timeline JSON")
-    r.add_argument("--workers", type=int, default=None, help="Parallel Rive render workers")
-    r.add_argument("--rive-dir", default=str(DEFAULT_RIVE_DIR), help="Path to Rive project directory")
+    r.add_argument("--parts-dir", default=str(DEFAULT_PARTS_DIR), help="Path to 13 cutout PNG parts directory")
     r.set_defaults(func=_cmd_render)
 
     a = sub.add_parser("analyze", help="Analyze an audio file into a timeline.json")
@@ -144,15 +133,10 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--fps", type=int, default=24)
     a.set_defaults(func=_cmd_analyze)
 
-    pv = sub.add_parser("preview", help="Open the live interactive Rive preview window")
-    pv.add_argument("--rive-dir", default=str(DEFAULT_RIVE_DIR))
-    pv.set_defaults(func=_cmd_preview)
-
-    lv = sub.add_parser("live", help="Launch standalone 60fps live mic/audio avatar playground in browser")
+    lv = sub.add_parser("live", help="Launch standalone 60fps Jarvis Live Studio + MP4 exporter")
     lv.add_argument("--host", default="127.0.0.1")
     lv.add_argument("--port", type=int, default=8765)
-    lv.add_argument("--audio", default=None, help="Optional demo .wav/.mp3/.mp4 for the Play Demo button")
-    lv.add_argument("--rive-dir", default=str(DEFAULT_RIVE_DIR))
+    lv.add_argument("--parts-dir", default=str(DEFAULT_PARTS_DIR))
     lv.set_defaults(func=_cmd_live)
 
     return p

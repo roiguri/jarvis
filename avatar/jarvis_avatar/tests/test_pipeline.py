@@ -79,7 +79,7 @@ def test_live_playground_server_serves_html_and_parts() -> None:
     import urllib.error
     import urllib.request
 
-    parts_dir = Path("avatar/rive/parts")
+    parts_dir = Path("avatar/assets/parts")
     srv = serve_live_playground(parts_dir=parts_dir, host="127.0.0.1", port=0)
     port = srv.server_address[1]
     t = threading.Thread(target=srv.serve_forever, daemon=True)

@@ -54,15 +54,14 @@ def _wav_duration_s(wav_path: Path) -> float:
 def serve_live_playground(
     *,
     parts_dir: Path,
-    demo_media: Path | None = None,
+    exports_dir: Path | None = None,
     host: str = "127.0.0.1",
     port: int = 8765,
 ) -> ThreadingHTTPServer:
     """Serve `live.html`, `/parts/*`, `POST /api/speak`, `POST /api/export`, and `GET /exports/*`."""
     html_path = Path(__file__).resolve().parent / "live.html"
     parts_root = parts_dir.resolve()
-    rive_dir = parts_root.parent
-    exports_root = (rive_dir.parent / "out").resolve()
+    exports_root = (exports_dir or (parts_root.parent.parent / "out")).resolve()
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args) -> None:  # noqa: A002
@@ -210,7 +209,7 @@ def serve_live_playground(
                     prepare_audio(text=parsed.clean_text, out_wav=wav_path, provider="edge", preset="jarvis")
                     frames = analyze_audio(wav_path, fps=24, cues=cues)
                     render_video(
-                        rive_dir=rive_dir,
+                        parts_dir=parts_root,
                         audio_wav=wav_path,
                         frames=frames,
                         out_mp4=out_mp4,

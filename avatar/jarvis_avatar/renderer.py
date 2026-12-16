@@ -12,7 +12,6 @@ import math
 from pathlib import Path
 import random
 import re
-import shutil
 import subprocess
 
 import imageio_ffmpeg
@@ -43,20 +42,6 @@ PART_NAMES = (
 # 2x Retina artboard space (1024x1360) for crisp anti-aliased transforms
 SCALE = 2.0
 ART_W, ART_H = int(512 * SCALE), int(680 * SCALE)
-
-
-def find_rive_cli() -> str:
-    """Locate the Rive CLI binary (`rive` on PATH or `~/.rive/bin/rive`) for `preview`."""
-    on_path = shutil.which("rive")
-    if on_path:
-        return on_path
-    home_bin = Path.home() / ".rive" / "bin" / "rive"
-    if home_bin.exists():
-        return str(home_bin)
-    raise FileNotFoundError(
-        "Rive CLI not found. Install it from https://rive.app/cli "
-        "(curl -fsSL https://releases.rive.app/cli/install.sh | sh)."
-    )
 
 
 def _smoothstep(a: float, b: float, x: float) -> float:
@@ -314,7 +299,7 @@ def _composite_onto_frame(
 
 def render_video(
     *,
-    rive_dir: Path,
+    parts_dir: Path,
     audio_wav: Path,
     frames: list[TimelineFrame],
     out_mp4: Path,
@@ -323,16 +308,13 @@ def render_video(
     crop: str = "full",
     theme: str = "dark",
     caption: str | None = None,
-    workers: int | None = None,
 ) -> Path:
     """Render all frames using the unified Direction 1 engine and mux into an H.264/AAC MP4."""
-    del workers  # single-process Pillow compositor is already ~6-8x faster than spawning Rive per frame
     if aspect not in ASPECT_SIZES:
         raise ValueError(f"Unknown aspect {aspect!r}. Choose from {list(ASPECT_SIZES)}")
     if crop not in ("full", "bust"):
         raise ValueError(f"Unknown crop {crop!r}. Choose 'full' or 'bust'")
 
-    parts_dir = rive_dir / "parts"
     parts = {name: Image.open(parts_dir / f"{name}.png").convert("RGBA") for name in PART_NAMES}
 
     ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()

@@ -1,6 +1,6 @@
-# Jarvis Avatar & Speaking Video Framework
+# Jarvis Avatar & Speaking Video Studio
 
-Lightweight, CPU-friendly Rive pipeline for generating speaking Jarvis videos — built on the exact same `JarvisSM` ViewModel contract ([`contract.json`](./contract.json)) that will later power live voice chat in Android (`rive-android`).
+Lightweight, zero-watermark, CPU-only speaking avatar framework built on 13 2× Retina cutout parts (`avatar/assets/parts/*.png`) + dynamic vector visor eyes and 2-band vowel mouth. Both the **60fps Live Studio** and the **MP4 Video Exporter** run on the exact same animation contract ([`contract.json`](./contract.json)), ready to port 1-to-1 to Jetpack Compose `Canvas` when Jarvis Live Mode is ready.
 
 ## Setup
 
@@ -10,62 +10,28 @@ python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 ```
 
-Requires the [Rive CLI](https://rive.app/cli) (`~/.rive/bin/rive`).
-
 ## Usage
 
-### 1. Render a speaking video from text (with inline gesture cues)
+### 1. Live Studio (60fps Preview + One-Click MP4 Trial Export)
+```bash
+PYTHONPATH=avatar avatar/.venv/bin/python -m jarvis_avatar live --host 0.0.0.0 --port 8765
+# Local: http://127.0.0.1:8765/
+```
+Type any text (plain English or with optional inline tags `[wave]`, `[point]`, `[happy]`, `[curious]`, `[focused]`), tap **Speak** to preview live at 60fps, or tap **Export MP4** to render and download an H.264/AAC video matching your selected crop (`Full`/`Bust`), aspect (`9:16`/`16:9`/`1:1`), theme (`Dark`/`Light`), and captions (`CC On`/`Off`).
+
+### 2. CLI Video Export
 ```bash
 PYTHONPATH=avatar avatar/.venv/bin/python -m jarvis_avatar render \
-  --text "[wave] Good evening, sir. [explain] All systems are nominal and your morning briefing is ready." \
-  --theme dark \
-  --aspect 9:16 \
-  --captions \
+  --text "[wave][happy] Hey Roi, I'm Jarvis, [focused] Roi's personal assistant." \
+  --theme dark --aspect 9:16 --crop full --captions \
   --out avatar/out/demo.mp4
 ```
 
-Supported inline tags: `[wave]`, `[explain]`, `[point]`, `[none]`, `[thinking]`, `[listening]`.
-
-### 2. Render from your own audio file (e.g. custom/cloned Jarvis voice)
-```bash
-PYTHONPATH=avatar avatar/.venv/bin/python -m jarvis_avatar render \
-  --audio path/to/voice.mp3 \
-  --crop bust \
-  --aspect 1:1 \
-  --out avatar/out/custom.mp4
-```
-
-### 3. Custom Jarvis Voice (Presets, ElevenLabs, or Local Voice Clone)
-```bash
-# Built-in measured British butler preset (default: --preset jarvis)
-PYTHONPATH=avatar avatar/.venv/bin/python -m jarvis_avatar render \
-  --preset jarvis --text "[wave] Good evening, sir." --out avatar/out/jarvis_butler.mp4
-
-# ElevenLabs cloned voice (keep keys in ~/.secrets/jarvis/)
-ELEVENLABS_API_KEY=... PYTHONPATH=avatar avatar/.venv/bin/python -m jarvis_avatar render \
-  --provider elevenlabs --voice <your_voice_id> \
-  --text "At your service, sir." --out avatar/out/jarvis_11labs.mp4
-
-# Local voice-cloning server (Chatterbox / XTTS / F5-TTS)
-PYTHONPATH=avatar avatar/.venv/bin/python -m jarvis_avatar render \
-  --provider clone --ref-audio path/to/jarvis_sample.wav \
-  --clone-url http://127.0.0.1:8020/tts \
-  --text "All systems are nominal, sir." --out avatar/out/jarvis_clone.mp4
-```
-
-### 4. Standalone Live Mic & Audio Playground (Zero-Watermark, 60fps)
-Test real-time microphone sync, audio playback, modes (`idle`/`listening`/`thinking`/`speaking`), `<Solo>` hand gestures, full/bust crop, and light/dark themes locally in your browser:
-```bash
-PYTHONPATH=avatar avatar/.venv/bin/python -m jarvis_avatar live
-# Open http://127.0.0.1:8765/
-```
-
-### 5. Interactive Rive Preview & Publishing `.riv` for Android
-```bash
-# Open live Rive preview window
-PYTHONPATH=avatar avatar/.venv/bin/python -m jarvis_avatar preview
-
-# Export signed jarvis.riv for Android (rive-android) / Web
-rive login
-rive avatar/rive --publish
-```
+### 3. Pronunciation Map & Pluggable Voices
+- Edit [`avatar/pronunciation.json`](./pronunciation.json) to customize how names/words are pronounced by TTS without changing on-screen captions (e.g. `{"Roi": "Rowey"}`).
+- Default voice: `--preset jarvis` (`en-GB-RyanNeural`, measured British cadence).
+- Swap in ElevenLabs or a local voice clone anytime:
+  ```bash
+  ELEVENLABS_API_KEY=... PYTHONPATH=avatar avatar/.venv/bin/python -m jarvis_avatar render \
+    --provider elevenlabs --voice <voice_id> --text "At your service, Roi." --out avatar/out/11labs.mp4
+  ```

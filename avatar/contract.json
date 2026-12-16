@@ -1,55 +1,37 @@
 {
-  "version": "1.2.0",
-  "artboard": "Jarvis",
+  "version": "2.0.0",
   "artboardSize": { "width": 512, "height": 680 },
+  "partsDir": "avatar/assets/parts",
   "crops": {
     "fullBody": { "x": 0, "y": 0, "width": 512, "height": 680 },
     "bustChat": { "x": 40, "y": 36, "width": 432, "height": 432 }
   },
-  "stateMachine": "JarvisSM",
-  "viewModel": "Jarvis",
-  "riveProjectDir": "avatar/rive",
-  "riveAssetPath": "avatar/rive/build/jarvis.riv",
-  "properties": {
+  "state": {
     "mode": {
       "type": "number",
-      "range": [0, 3],
-      "default": 0,
-      "enum": {
-        "0": "idle",
-        "1": "listening",
-        "2": "thinking",
-        "3": "speaking"
-      },
-      "description": "High-level assistant state."
+      "enum": { "0": "idle", "1": "listening", "2": "thinking", "3": "speaking" }
+    },
+    "expression": {
+      "type": "number",
+      "enum": { "0": "neutral", "1": "happy", "2": "curious", "3": "focused" }
     },
     "gesture": {
       "type": "number",
-      "range": [0, 3],
-      "default": 0,
-      "enum": {
-        "0": "none",
-        "1": "wave",
-        "2": "explain",
-        "3": "point"
-      },
-      "description": "Full-body arm/hand gesture layer."
+      "enum": { "0": "none", "1": "wave", "2": "explain", "3": "point" }
     },
     "energy": {
       "type": "number",
       "range": [0, 100],
-      "default": 0,
-      "description": "Smoothed RMS speech loudness (0=resting arc, 100=open LED mouth + subtle nod)."
+      "description": "Syllable-smoothed RMS speech loudness driving continuous LED mouth opening and speech beats."
     },
-    "headTilt": {
+    "widthBias": {
       "type": "number",
-      "range": [0, 100],
-      "default": 50,
-      "description": "Head tilt blend axis (0=-6 deg left, 50=neutral, 100=+6 deg right)."
+      "range": [0.0, 1.0],
+      "description": "2-band FFT vowel balance (0=round O/U, 1=wide E/I/S)."
     },
     "blink": {
       "type": "trigger",
-      "description": "Fires a quick 200ms eye blink animation."
+      "description": "Fires a quick 180ms eye blink."
     }
   }
 }
