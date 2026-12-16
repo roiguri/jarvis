@@ -44,6 +44,10 @@ def infer_conversational_cues(clean_text: str) -> list[ScriptCue]:
         low,
     ):
         cues.append(ScriptCue(fraction=0.12, gesture=3, expression=3))  # point + focused
+    elif re.search(r"\b(sorry|apologize|unfortunately|don't worry|understand|tough)\b|(מצטער|סליחה|אל תדאג)", low):
+        cues.append(ScriptCue(fraction=0.05, expression=4))  # empathetic
+    elif re.search(r"\b(whoa|wow|unexpected|no way|really\?!)\b|(וואו|באמת\?!)", low):
+        cues.append(ScriptCue(fraction=0.02, expression=5))  # surprised
     elif "?" in clean_text:
         cues.append(ScriptCue(fraction=0.15, expression=2))  # curious
     elif "!" in clean_text or re.search(r"\b(great|awesome|ready|done|congrats|welcome)\b", low):
@@ -128,13 +132,23 @@ def serve_live_playground(
             path: Path,
             content_type: str | None = None,
             download_name: str | None = None,
+            cache_control: str = "no-store",
         ) -> None:
             if not path.is_file():
                 self.send_error(404)
                 return
             ctype = content_type or mimetypes.guess_type(str(path))[0] or "application/octet-stream"
-            headers = {"Content-Disposition": f'attachment; filename="{download_name}"'} if download_name else None
-            self._send_bytes(path.read_bytes(), ctype, extra_headers=headers)
+            headers = {"Cache-Control": cache_control}
+            if download_name:
+                headers["Content-Disposition"] = f'attachment; filename="{download_name}"'
+            self.send_response(200)
+            data = path.read_bytes()
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(data)))
+            for k, v in headers.items():
+                self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(data)
 
         def _send_json(self, obj: dict, status: int = 200) -> None:
             self._send_bytes(json.dumps(obj).encode("utf-8"), "application/json; charset=utf-8", status=status)
@@ -210,7 +224,7 @@ def serve_live_playground(
                 rel = route[len("/parts/") :]
                 target = (parts_root / rel).resolve()
                 if target.parent == parts_root and target.suffix == ".png":
-                    self._send_file(target, "image/png")
+                    self._send_file(target, "image/png", cache_control="public, max-age=86400")
                     return
                 self.send_error(404)
                 return
@@ -310,19 +324,26 @@ def serve_live_playground(
                     wav_bytes, _ = _get_or_synth_wav(parsed.clean_text, preset)
                     with tempfile.TemporaryDirectory(prefix="jarvis_export_") as tmp:
                         wav_path = Path(tmp) / "speech.wav"
+                        tmp_mp4 = exports_root / f".{filename}.tmp"
                         wav_path.write_bytes(wav_bytes)
                         frames = analyze_audio(wav_path, fps=24, cues=cues)
-                        render_video(
-                            parts_dir=parts_root,
-                            audio_wav=wav_path,
-                            frames=frames,
-                            out_mp4=out_mp4,
-                            fps=24,
-                            aspect=aspect,
-                            crop=crop,
-                            theme=theme,
-                            caption=parsed.clean_text if captions_on else None,
-                        )
+                        try:
+                            render_video(
+                                parts_dir=parts_root,
+                                audio_wav=wav_path,
+                                frames=frames,
+                                out_mp4=tmp_mp4,
+                                fps=24,
+                                aspect=aspect,
+                                crop=crop,
+                                theme=theme,
+                                caption=parsed.clean_text if captions_on else None,
+                            )
+                            tmp_mp4.replace(out_mp4)
+                        except Exception:
+                            if tmp_mp4.exists():
+                                tmp_mp4.unlink(missing_ok=True)
+                            raise
                     _prune_old_exports()
                 finally:
                     export_sem.release()

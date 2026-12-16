@@ -150,3 +150,32 @@ def test_idle_tag_maps_to_mode_and_repeated_gestures_emit_triggers(tmp_path: Pat
     assert any(f.gesture_trigger == 0 for f in frames)
 
 
+def test_leading_whitespace_cues_anchor_at_zero_and_f0_detects_pitch() -> None:
+    import numpy as np
+    from jarvis_avatar.analyze import _estimate_f0_hz
+
+    parsed = parse_script("  [wave]   [happy]   Hello world")
+    assert parsed.clean_text == "Hello world"
+    assert [c.fraction for c in parsed.cues] == [0.0, 0.0]
+
+    # Pure 120 Hz male-voice tone at 16 kHz -> normalized autocorrelation must hit ~120 Hz (not 240 Hz octave!)
+    sr = 16000
+    t = np.arange(int(sr * 0.045), dtype=np.float32) / sr
+    tone = 0.5 * np.sin(2.0 * math.pi * 120.0 * t)
+    f0 = _estimate_f0_hz(tone, sr)
+    assert f0 is not None and 115.0 <= f0 <= 125.0
+
+
+def test_empathetic_and_surprised_expressions_parse_and_infer() -> None:
+    parsed = parse_script("[empathetic] I'm sorry to hear that. [surprised] Wait, really?!")
+    assert parsed.clean_text == "I'm sorry to hear that. Wait, really?!"
+    assert [c.expression for c in parsed.cues] == [4, 5]
+
+    emp_cues = infer_conversational_cues("I am sorry, that sounds tough.")
+    assert emp_cues[0].expression == 4
+    surp_cues = infer_conversational_cues("Whoa, no way!")
+    assert surp_cues[0].expression == 5
+
+
+
+

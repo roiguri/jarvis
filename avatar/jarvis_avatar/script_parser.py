@@ -32,6 +32,11 @@ EXPRESSION_MAP: dict[str, int] = {
     "happy": 1,
     "curious": 2,
     "focused": 3,
+    "empathetic": 4,
+    "warm": 4,
+    "sorry": 4,
+    "surprised": 5,
+    "alert": 5,
 }
 
 _TAG_RE = re.compile(r"\[([a-zA-Z_]+)\]")
@@ -60,11 +65,22 @@ def parse_script(raw_text: str) -> ParsedScript:
     pos = 0
     clean_len = 0
 
+    def _append_collapsed(chunk: str) -> None:
+        nonlocal clean_len
+        collapsed = re.sub(r"\s+", " ", chunk)
+        if not collapsed:
+            return
+        # Avoid leading whitespace before first word or duplicate spaces across tags
+        if clean_len == 0:
+            collapsed = collapsed.lstrip(" ")
+        elif out_parts and out_parts[-1].endswith(" ") and collapsed.startswith(" "):
+            collapsed = collapsed.lstrip(" ")
+        if collapsed:
+            out_parts.append(collapsed)
+            clean_len += len(collapsed)
+
     for match in _TAG_RE.finditer(raw_text):
-        chunk = raw_text[pos : match.start()]
-        if chunk:
-            out_parts.append(chunk)
-            clean_len += len(chunk)
+        _append_collapsed(raw_text[pos : match.start()])
 
         tag = match.group(1).lower()
         if tag in GESTURE_MAP:
@@ -75,17 +91,13 @@ def parse_script(raw_text: str) -> ParsedScript:
             raw_cues.append((clean_len, None, None, EXPRESSION_MAP[tag]))
         else:
             # Unknown tag: preserve literally
-            out_parts.append(match.group(0))
-            clean_len += len(match.group(0))
+            _append_collapsed(match.group(0))
         pos = match.end()
 
-    tail = raw_text[pos:]
-    if tail:
-        out_parts.append(tail)
-        clean_len += len(tail)
+    _append_collapsed(raw_text[pos:])
 
-    clean_text = re.sub(r"\s+", " ", "".join(out_parts)).strip()
-    denom = max(1, clean_len)
+    clean_text = "".join(out_parts).strip()
+    denom = max(1, len(clean_text))
     cues = [
         ScriptCue(
             fraction=min(1.0, max(0.0, char_idx / denom)),

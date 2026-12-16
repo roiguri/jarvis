@@ -57,24 +57,29 @@ def read_mono_wav(wav_path: Path) -> tuple[np.ndarray, int]:
 
 
 def _estimate_f0_hz(chunk: np.ndarray, sr: int) -> float | None:
-    """Fast FFT-autocorrelation fundamental frequency (F0) estimator for voice (75..340 Hz)."""
+    """Normalized autocorrelation F0 estimator for voice (75..340 Hz), immune to 2x octave bias."""
     n = len(chunk)
     if n < 256 or sr < 4000:
         return None
-    x = chunk - float(np.mean(chunk))
-    energy = float(np.dot(x, x))
-    if energy < 1e-6:
+    x = chunk.astype(np.float64) - float(np.mean(chunk))
+    if float(np.dot(x, x)) < 1e-6:
         return None
     nfft = 1 << (2 * n - 1).bit_length()
     spec = np.fft.rfft(x, n=nfft)
     acf = np.fft.irfft(spec * np.conj(spec), n=nfft)[:n]
     lag_min = max(1, int(sr // 340))
-    lag_max = min(n - 1, int(sr // 75))
+    lag_max = min(n - 64, int(sr // 75))
     if lag_max <= lag_min:
         return None
-    seg = acf[lag_min : lag_max + 1]
-    peak_idx = int(np.argmax(seg))
-    if float(seg[peak_idx]) / energy < 0.35:
+    # Normalize each lag by local overlapping window energy sqrt(e0 * e_lag) to eliminate octave-up bias
+    csum = np.concatenate(([0.0], np.cumsum(x * x)))
+    lags = np.arange(lag_min, lag_max + 1)
+    e0 = csum[n - lags]
+    elag = csum[n] - csum[lags]
+    denom = np.sqrt(np.maximum(1e-12, e0 * elag))
+    norm_acf = acf[lag_min : lag_max + 1] / denom
+    peak_idx = int(np.argmax(norm_acf))
+    if float(norm_acf[peak_idx]) < 0.42:
         return None
     return float(sr) / float(lag_min + peak_idx)
 
@@ -103,7 +108,7 @@ def analyze_audio(
     rms_raw = np.zeros(n_frames, dtype=np.float32)
     wide_raw = np.full(n_frames, 0.5, dtype=np.float32)
     f0_raw: list[float | None] = [None] * n_frames
-    pitch_win = max(hop, int(round(sr * 0.036)))
+    pitch_win = max(hop, int(round(sr * 0.042)))
     for i in range(n_frames):
         start = i * hop
         end = min(len(samples), start + hop)
