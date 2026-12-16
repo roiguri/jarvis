@@ -1,0 +1,597 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Jarvis Live Avatar Playground</title>
+  <style>
+    :root {
+      --bg: #0f1318;
+      --panel: #161b23;
+      --border: #27303d;
+      --text: #efe6d5;
+      --muted: #98a4b3;
+      --accent: #5d7890;
+      --amber: #f5d37d;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      display: grid;
+      grid-template-columns: 1fr 320px;
+    }
+    @media (max-width: 820px) {
+      body { grid-template-columns: 1fr; }
+    }
+    .stage {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      position: relative;
+      transition: background 0.25s ease;
+    }
+    .stage.dark {
+      background: radial-gradient(ellipse 65% 50% at 50% 45%, #232d3b 0%, #12161c 75%);
+    }
+    .stage.light {
+      background: radial-gradient(ellipse 65% 50% at 50% 45%, #fffdf8 0%, #efe9df 80%);
+    }
+    canvas {
+      max-width: 100%;
+      max-height: 84vh;
+      border-radius: 16px;
+    }
+    .status-pill {
+      position: absolute;
+      top: 18px;
+      left: 18px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: rgba(18, 22, 28, 0.78);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      letter-spacing: 0.04em;
+      color: var(--amber);
+    }
+    .controls {
+      background: var(--panel);
+      border-left: 1px solid var(--border);
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      overflow-y: auto;
+    }
+    h1 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+    }
+    .sub {
+      margin: 4px 0 0;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .group label {
+      display: block;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+    .btn-row {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }
+    button, .file-btn {
+      appearance: none;
+      background: #1f2631;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 9px 12px;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      text-align: center;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    button:hover, .file-btn:hover { background: #27303e; }
+    button.active {
+      background: var(--accent);
+      border-color: #7c9cb8;
+      color: #fff;
+    }
+    button.mic-live {
+      background: #a34a34;
+      border-color: #d16a51;
+      color: #fff;
+    }
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--amber);
+    }
+    .meter-wrap {
+      height: 8px;
+      border-radius: 999px;
+      background: #0d1117;
+      border: 1px solid var(--border);
+      overflow: hidden;
+      margin-top: 6px;
+    }
+    .meter-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #e5b95c, #f5d37d);
+      transition: width 30ms linear;
+    }
+    .file-btn input { display: none; }
+    .hint {
+      font-size: 11px;
+      color: var(--muted);
+      line-height: 1.45;
+      margin-top: auto;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
+  </style>
+</head>
+<body>
+  <main class="stage dark" id="stage">
+    <div class="status-pill" id="statusPill">IDLE · 60 FPS</div>
+    <canvas id="avatarCanvas" width="512" height="680"></canvas>
+  </main>
+
+  <aside class="controls">
+    <div>
+      <h1>Jarvis Live Playground</h1>
+      <p class="sub">Zero-watermark 60fps Rig v2 · Audio-driven</p>
+    </div>
+
+    <div class="group">
+      <label>Live Audio Input</label>
+      <div class="btn-row">
+        <button id="micBtn">Start Mic</button>
+        <label class="file-btn">Load Audio<input id="audioFile" type="file" accept="audio/*,video/mp4" /></label>
+      </div>
+      <div class="meter-wrap"><div class="meter-fill" id="meterFill"></div></div>
+    </div>
+
+    <div class="group">
+      <label>Mode</label>
+      <div class="btn-row" id="modeBtns">
+        <button data-mode="0" class="active">Idle</button>
+        <button data-mode="1">Listening</button>
+        <button data-mode="2">Thinking</button>
+        <button data-mode="3">Speaking</button>
+      </div>
+    </div>
+
+    <div class="group">
+      <label>Gesture (Solo Hand Swaps)</label>
+      <div class="btn-row" id="gestureBtns">
+        <button data-gesture="0" class="active">None</button>
+        <button data-gesture="1">Wave</button>
+        <button data-gesture="2">Explain</button>
+        <button data-gesture="3">Point</button>
+      </div>
+    </div>
+
+    <div class="group">
+      <label>Framing &amp; Theme</label>
+      <div class="btn-row">
+        <button id="cropBtn">Crop: Full</button>
+        <button id="themeBtn">Theme: Dark</button>
+      </div>
+    </div>
+
+    <div class="group">
+      <label>Manual Energy &amp; Blink</label>
+      <input id="energySlider" type="range" min="0" max="100" value="0" />
+      <div class="btn-row" style="margin-top:8px;">
+        <button id="blinkBtn">Blink Now</button>
+        <button id="demoAudioBtn">Play Demo</button>
+      </div>
+    </div>
+
+    <p class="hint">
+      Talk into your mic or play audio to test live ~0ms mouth sync and nods —
+      the exact same Rig v2 cutouts and RMS envelope port 1-to-1 to Jetpack Compose Canvas.
+    </p>
+  </aside>
+
+  <script>
+    const canvas = document.getElementById('avatarCanvas');
+    const ctx = canvas.getContext('2d');
+    const stageEl = document.getElementById('stage');
+    const statusPill = document.getElementById('statusPill');
+    const meterFill = document.getElementById('meterFill');
+    const energySlider = document.getElementById('energySlider');
+    const micBtn = document.getElementById('micBtn');
+    const cropBtn = document.getElementById('cropBtn');
+    const themeBtn = document.getElementById('themeBtn');
+    const blinkBtn = document.getElementById('blinkBtn');
+    const demoAudioBtn = document.getElementById('demoAudioBtn');
+    const audioFileInput = document.getElementById('audioFile');
+
+    const PART_NAMES = [
+      'head', 'torso', 'legs_pelvis',
+      'shoulder_left', 'arm_left_upper', 'arm_left_forearm', 'hand_left_relaxed', 'hand_wave_front',
+      'shoulder_right', 'arm_right_upper', 'arm_right_forearm', 'hand_right_relaxed', 'hand_point_right',
+    ];
+    const parts = {};
+    let loadedCount = 0;
+
+    for (const name of PART_NAMES) {
+      const img = new Image();
+      img.onload = () => { loadedCount++; };
+      img.src = `/parts/${name}.png`;
+      parts[name] = img;
+    }
+
+    // State (mirrors avatar/contract.json)
+    const state = {
+      mode: 0,      // 0=idle, 1=listening, 2=thinking, 3=speaking
+      gesture: 0,   // 0=none, 1=wave, 2=explain, 3=point
+      energy: 0,    // 0..100
+      crop: 'full', // 'full' | 'bust'
+      theme: 'dark',
+    };
+
+    // Smooth spring-like blend weights
+    const anim = {
+      waveW: 0, explainW: 0, pointW: 0,
+      energyNorm: 0,
+      eyeScaleY: 1,
+      blinkTimer: 0,
+      nextBlinkAt: 2.2,
+    };
+
+    // Web Audio API live RMS envelope tracker (identical math to analyze.py / AudioEnergyTracker)
+    let audioCtx = null;
+    let analyser = null;
+    let micStream = null;
+    let activeAudioEl = null;
+    let timeBuf = null;
+    let envelope = 0;
+    let adaptivePeak = 0.12;
+    let liveAudioActive = false;
+
+    function updateAudioEnergy() {
+      if (!analyser || !timeBuf) return null;
+      analyser.getFloatTimeDomainData(timeBuf);
+      let sumSq = 0;
+      for (let i = 0; i < timeBuf.length; i++) sumSq += timeBuf[i] * timeBuf[i];
+      const rms = Math.sqrt(sumSq / timeBuf.length);
+      if (rms > adaptivePeak) adaptivePeak = rms;
+      else adaptivePeak = Math.max(0.025, adaptivePeak * 0.995);
+      const floor = adaptivePeak * 0.08;
+      const norm = adaptivePeak > floor ? Math.max(0, (rms - floor) / (adaptivePeak - floor)) : 0;
+      const target = Math.min(1, Math.pow(norm, 0.72));
+      const coeff = target > envelope ? 0.68 : 0.28;
+      envelope += coeff * (target - envelope);
+      if (envelope < 0.005) envelope = 0;
+      return envelope * 100;
+    }
+
+    async function toggleMic() {
+      if (micStream) {
+        micStream.getTracks().forEach(t => t.stop());
+        micStream = null;
+        liveAudioActive = false;
+        micBtn.textContent = 'Start Mic';
+        micBtn.classList.remove('mic-live');
+        setMode(0);
+        return;
+      }
+      try {
+        audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') await audioCtx.resume();
+        micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const src = audioCtx.createMediaStreamSource(micStream);
+        analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 1024;
+        timeBuf = new Float32Array(analyser.fftSize);
+        src.connect(analyser);
+        liveAudioActive = true;
+        micBtn.textContent = 'Stop Mic';
+        micBtn.classList.add('mic-live');
+        setMode(3);
+      } catch (err) {
+        alert('Microphone unavailable: ' + err.message);
+      }
+    }
+
+    async function playUrl(url) {
+      if (activeAudioEl) { activeAudioEl.pause(); activeAudioEl = null; }
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') await audioCtx.resume();
+      const el = new Audio(url);
+      el.crossOrigin = 'anonymous';
+      const src = audioCtx.createMediaElementSource(el);
+      analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 1024;
+      timeBuf = new Float32Array(analyser.fftSize);
+      src.connect(analyser);
+      analyser.connect(audioCtx.destination);
+      activeAudioEl = el;
+      liveAudioActive = true;
+      setMode(3);
+      el.onended = () => {
+        liveAudioActive = false;
+        envelope = 0;
+        setMode(0);
+      };
+      await el.play();
+    }
+
+    function setMode(m) {
+      state.mode = m;
+      document.querySelectorAll('#modeBtns button').forEach(b =>
+        b.classList.toggle('active', Number(b.dataset.mode) === m)
+      );
+    }
+    function setGesture(g) {
+      state.gesture = g;
+      document.querySelectorAll('#gestureBtns button').forEach(b =>
+        b.classList.toggle('active', Number(b.dataset.gesture) === g)
+      );
+    }
+
+    document.querySelectorAll('#modeBtns button').forEach(b =>
+      b.addEventListener('click', () => setMode(Number(b.dataset.mode)))
+    );
+    document.querySelectorAll('#gestureBtns button').forEach(b =>
+      b.addEventListener('click', () => setGesture(Number(b.dataset.gesture)))
+    );
+    micBtn.addEventListener('click', toggleMic);
+    energySlider.addEventListener('input', () => {
+      if (!liveAudioActive) state.energy = Number(energySlider.value);
+    });
+    blinkBtn.addEventListener('click', () => { anim.blinkTimer = 0.20; });
+    demoAudioBtn.addEventListener('click', () => playUrl('/demo-audio').catch(() => alert('No demo audio found in avatar/out/jarvis_demo.mp4')));
+    audioFileInput.addEventListener('change', (e) => {
+      const f = e.target.files[0];
+      if (f) playUrl(URL.createObjectURL(f));
+    });
+    cropBtn.addEventListener('click', () => {
+      state.crop = state.crop === 'full' ? 'bust' : 'full';
+      cropBtn.textContent = 'Crop: ' + (state.crop === 'full' ? 'Full' : 'Bust');
+      canvas.width = state.crop === 'full' ? 512 : 480;
+      canvas.height = state.crop === 'full' ? 680 : 480;
+    });
+    themeBtn.addEventListener('click', () => {
+      state.theme = state.theme === 'dark' ? 'light' : 'dark';
+      themeBtn.textContent = 'Theme: ' + (state.theme === 'dark' ? 'Dark' : 'Light');
+      stageEl.className = 'stage ' + state.theme;
+    });
+
+    function drawPart(name, x, y) {
+      const img = parts[name];
+      if (!img || !img.complete) return;
+      ctx.drawImage(img, x, y, img.width * 0.5, img.height * 0.5);
+    }
+
+    function drawAnchoredHand(name, wx, wy, ox, oy, rotRad) {
+      const img = parts[name];
+      if (!img || !img.complete) return;
+      const w = img.width * 0.5;
+      const h = img.height * 0.5;
+      ctx.save();
+      ctx.translate(wx, wy);
+      ctx.rotate(rotRad);
+      ctx.drawImage(img, -w * ox, -h * oy, w, h);
+      ctx.restore();
+    }
+
+    function drawRoundedRect(x, y, w, h, r) {
+      ctx.beginPath();
+      ctx.roundRect(x, y, w, h, r);
+      ctx.fill();
+    }
+
+    function drawFace(eyeOx, eyeOy, eyeSx, eyeSy, eNorm) {
+      ctx.fillStyle = '#E5B95C';
+      const eyes = [[256 + eyeOx, 155 + eyeOy, 15], [300 + eyeOx, 155 + eyeOy, 13.5]];
+      for (const [cx, cy, bw] of eyes) {
+        const w = bw * eyeSx;
+        const h = Math.max(2.2, 27 * eyeSy);
+        drawRoundedRect(cx - w * 0.5, cy - h * 0.5, w, h, Math.min(w, h) * 0.5);
+      }
+
+      // Option C LED mouth (crisp threshold swap, zero ghosting)
+      const mx = 278, my = 174.5;
+      if (eNorm < 0.14) {
+        ctx.strokeStyle = '#F5D37D';
+        ctx.lineWidth = 4;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(mx - 12, my - 1.5);
+        ctx.quadraticCurveTo(mx, my + 5.5, mx + 12, my - 1.5);
+        ctx.stroke();
+      } else {
+        const t = Math.min(1, (eNorm - 0.14) / 0.86);
+        const hw = 13.5 + 3.5 * t;
+        const topY = my - 3.5 - 1.2 * t;
+        const botY = my + 3.5 + 9.0 * t;
+        ctx.fillStyle = '#F5D37D';
+        ctx.strokeStyle = '#F5D37D';
+        ctx.lineWidth = 2.5;
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(mx - hw, topY);
+        ctx.quadraticCurveTo(mx, topY + 1.5, mx + hw, topY);
+        ctx.quadraticCurveTo(mx + hw * 0.7, botY, mx, botY);
+        ctx.quadraticCurveTo(mx - hw * 0.7, botY, mx - hw, topY);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+
+    const MODE_LABELS = ['IDLE', 'LISTENING', 'THINKING', 'SPEAKING'];
+    let lastTs = performance.now();
+
+    function renderFrame(ts) {
+      const dt = Math.min(0.05, (ts - lastTs) / 1000);
+      lastTs = ts;
+      const t = ts / 1000;
+
+      if (liveAudioActive) {
+        const liveE = updateAudioEnergy();
+        if (liveE !== null) {
+          state.energy = liveE;
+          energySlider.value = Math.round(liveE);
+        }
+      }
+      meterFill.style.width = `${Math.round(state.energy)}%`;
+      statusPill.textContent = `${MODE_LABELS[state.mode]} · ENERGY ${Math.round(state.energy)}%`;
+
+      // Smooth spring-like interpolation
+      const lerp = (cur, tgt, rate) => cur + (tgt - cur) * Math.min(1, dt * rate);
+      anim.waveW = lerp(anim.waveW, state.gesture === 1 ? 1 : 0, 9);
+      anim.explainW = lerp(anim.explainW, state.gesture === 2 ? 1 : 0, 9);
+      anim.pointW = lerp(anim.pointW, state.gesture === 3 ? 1 : 0, 9);
+      anim.energyNorm = lerp(anim.energyNorm, state.energy / 100, 26);
+
+      // Procedural blink every 3.4..4.8s
+      if (t >= anim.nextBlinkAt) {
+        anim.blinkTimer = 0.20;
+        anim.nextBlinkAt = t + 3.4 + Math.random() * 1.4;
+      }
+      if (anim.blinkTimer > 0) {
+        anim.blinkTimer = Math.max(0, anim.blinkTimer - dt);
+        const p = 1 - anim.blinkTimer / 0.20;
+        anim.eyeScaleY = 1 - 0.92 * Math.sin(p * Math.PI);
+      } else {
+        anim.eyeScaleY = 1;
+      }
+
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      if (loadedCount < PART_NAMES.length) {
+        requestAnimationFrame(renderFrame);
+        return;
+      }
+
+      const viewX = state.crop === 'bust' ? 40 : 0;
+      const viewY = state.crop === 'bust' ? 36 : 0;
+      const viewW = state.crop === 'bust' ? 432 : 512;
+      const viewH = state.crop === 'bust' ? 432 : 680;
+      const scale = Math.min(canvas.width / viewW, canvas.height / viewH);
+      const dx = (canvas.width - viewW * scale) * 0.5 - viewX * scale;
+      const dy = (canvas.height - viewH * scale) * 0.5 - viewY * scale;
+
+      const breath = 0.5 - 0.5 * Math.sin(t * 2.1);
+      const torsoBobY = -2.5 * breath;
+      const headBobY = state.mode === 3 ? -3.5 * (0.5 - 0.5 * Math.sin(t * 3.1)) : -2.0 * (0.5 - 0.5 * Math.sin(t * 2.1 - 0.3));
+      const headTiltRad = 0.045 * Math.sin(t * 1.15) - 0.075 * anim.energyNorm;
+
+      const waveOsc = Math.sin(t * 8.8);
+      const waveLag = Math.sin(t * 8.8 - 0.65);
+      const expL = Math.sin(t * 4.2);
+      const expR = Math.sin(t * 4.2 + 1.4);
+
+      const torsoLean = 0.035 * anim.waveW + 0.022 * anim.explainW * expL + 0.03 * anim.pointW;
+      const armLU = (1.25 + 0.05 * waveOsc) * anim.waveW + (0.20 + 0.07 * expL) * anim.explainW + 0.08 * anim.pointW;
+      const armLF = (1.46 + 0.17 * waveOsc) * anim.waveW + (-0.58 - 0.14 * expL) * anim.explainW - 0.25 * anim.pointW;
+      const wristL = (0.19 + 0.15 * waveLag) * anim.waveW - 0.14 * anim.explainW * expL;
+
+      const armRU = -0.07 * anim.waveW + (-0.12 - 0.05 * expR) * anim.explainW - (0.95 + 0.04 * Math.sin(t * 4.2)) * anim.pointW;
+      const armRF = 0.06 * anim.waveW + (-0.17 - 0.07 * expR) * anim.explainW - 0.14 * anim.pointW;
+      const wristR = 0.10 * anim.explainW * expR - 0.08 * anim.pointW;
+
+      const eyeOx = state.mode === 2 ? 4 : state.mode === 3 ? 1.8 * Math.sin(t * 3.1) : 0;
+      const eyeOy = state.mode === 2 ? -4 : state.mode === 3 ? -1.0 * (0.5 - 0.5 * Math.sin(t * 3.1)) : 0;
+      const eyeSx = state.mode === 1 ? 1.08 : state.mode === 3 ? 1.04 : 1.0;
+
+      ctx.save();
+      ctx.translate(dx, dy);
+      ctx.scale(scale, scale);
+
+      // Soft ground contact shadow (full-body mode)
+      if (state.crop === 'full') {
+        ctx.save();
+        ctx.fillStyle = state.theme === 'dark' ? 'rgba(4,6,9,0.55)' : 'rgba(30,26,22,0.18)';
+        ctx.filter = 'blur(8px)';
+        ctx.beginPath();
+        ctx.ellipse(262, 626, 98, 12, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // 1. Legs & Pelvis
+      drawPart('legs_pelvis', 178.5, 352.0);
+
+      // 2. Upper Body (waist pivot 256, 368)
+      ctx.save();
+      ctx.translate(256, 368 + torsoBobY);
+      ctx.rotate(torsoLean);
+      ctx.translate(-256, -368);
+
+      // 2a. Right arm (background)
+      ctx.save();
+      ctx.translate(332, 270);
+      ctx.rotate(armRU);
+      ctx.translate(-332, -270);
+      drawPart('arm_right_upper', 316.0, 254.0);
+      ctx.translate(346, 330);
+      ctx.rotate(armRF);
+      ctx.translate(-346, -330);
+      drawPart('arm_right_forearm', 326.0, 315.0);
+      ctx.translate(374, 386);
+      ctx.rotate(wristR);
+      ctx.translate(-374, -386);
+      if (anim.pointW > 0.5) drawAnchoredHand('hand_point_right', 374, 386, 0.10, 0.52, Math.PI / 2);
+      else drawPart('hand_right_relaxed', 354.0, 375.5);
+      ctx.restore();
+      drawPart('shoulder_right', 314.0, 228.5);
+
+      // 2b. Torso
+      drawPart('torso', 177.0, 194.0);
+
+      // 2c. Left arm (foreground)
+      ctx.save();
+      ctx.translate(176, 272);
+      ctx.rotate(armLU);
+      ctx.translate(-176, -272);
+      drawPart('arm_left_upper', 129.5, 255.0);
+      ctx.translate(148, 330);
+      ctx.rotate(armLF);
+      ctx.translate(-148, -330);
+      drawPart('arm_left_forearm', 117.0, 314.0);
+      ctx.translate(135, 390);
+      ctx.rotate(wristL);
+      ctx.translate(-135, -390);
+      if (anim.waveW > 0.5) drawAnchoredHand('hand_wave_front', 135, 390, 0.45, 0.90, Math.PI);
+      else drawPart('hand_left_relaxed', 108.0, 384.5);
+      ctx.restore();
+      drawPart('shoulder_left', 151.5, 226.0);
+
+      // 2d. Head + Dynamic Visor Face
+      ctx.save();
+      ctx.translate(256, 214 + headBobY);
+      ctx.rotate(headTiltRad);
+      ctx.translate(-256, -214);
+      drawPart('head', 177.5, 72.5);
+      drawFace(eyeOx, eyeOy, eyeSx, anim.eyeScaleY, anim.energyNorm);
+      ctx.restore();
+
+      ctx.restore(); // upper_body
+      ctx.restore(); // artboard
+
+      requestAnimationFrame(renderFrame);
+    }
+
+    requestAnimationFrame(renderFrame);
+  </script>
+</body>
+</html>

@@ -53,7 +53,14 @@ PYTHONPATH=avatar avatar/.venv/bin/python -m jarvis_avatar render \
   --text "All systems are nominal, sir." --out avatar/out/jarvis_clone.mp4
 ```
 
-### 4. Interactive Rive Preview & Publishing `.riv` for Android
+### 4. Standalone Live Mic & Audio Playground (Zero-Watermark, 60fps)
+Test real-time microphone sync, audio playback, modes (`idle`/`listening`/`thinking`/`speaking`), `<Solo>` hand gestures, full/bust crop, and light/dark themes locally in your browser:
+```bash
+PYTHONPATH=avatar avatar/.venv/bin/python -m jarvis_avatar live
+# Open http://127.0.0.1:8765/
+```
+
+### 5. Interactive Rive Preview & Publishing `.riv` for Android
 ```bash
 # Open live Rive preview window
 PYTHONPATH=avatar avatar/.venv/bin/python -m jarvis_avatar preview

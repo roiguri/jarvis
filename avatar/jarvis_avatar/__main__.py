@@ -18,6 +18,7 @@ import sys
 import tempfile
 
 from .analyze import analyze_audio, save_timeline
+from .live_server import serve_live_playground
 from .renderer import ASPECT_SIZES, find_rive_cli, render_video
 from .script_parser import parse_script
 from .tts import VOICE_PRESETS, prepare_audio
@@ -91,6 +92,26 @@ def _cmd_preview(args: argparse.Namespace) -> int:
     return subprocess.call([rive_bin, str(args.rive_dir)])
 
 
+def _cmd_live(args: argparse.Namespace) -> int:
+    parts_dir = Path(args.rive_dir) / "parts"
+    demo_media = Path(args.audio) if args.audio else (AVATAR_ROOT / "out" / "jarvis_demo.mp4")
+    server = serve_live_playground(
+        parts_dir=parts_dir,
+        demo_media=demo_media if demo_media.exists() else None,
+        host=args.host,
+        port=args.port,
+    )
+    url = f"http://{args.host}:{args.port}/"
+    print(f"Jarvis Live Playground running at {url} (Ctrl+C to stop)")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="jarvis_avatar", description="Jarvis Rive speaking avatar CLI")
     sub = p.add_subparsers(dest="command", required=True)
@@ -126,6 +147,13 @@ def build_parser() -> argparse.ArgumentParser:
     pv = sub.add_parser("preview", help="Open the live interactive Rive preview window")
     pv.add_argument("--rive-dir", default=str(DEFAULT_RIVE_DIR))
     pv.set_defaults(func=_cmd_preview)
+
+    lv = sub.add_parser("live", help="Launch standalone 60fps live mic/audio avatar playground in browser")
+    lv.add_argument("--host", default="127.0.0.1")
+    lv.add_argument("--port", type=int, default=8765)
+    lv.add_argument("--audio", default=None, help="Optional demo .wav/.mp3/.mp4 for the Play Demo button")
+    lv.add_argument("--rive-dir", default=str(DEFAULT_RIVE_DIR))
+    lv.set_defaults(func=_cmd_live)
 
     return p
 

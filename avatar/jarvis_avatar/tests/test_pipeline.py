@@ -8,6 +8,7 @@ import struct
 import wave
 
 from jarvis_avatar.analyze import analyze_audio
+from jarvis_avatar.live_server import serve_live_playground
 from jarvis_avatar.script_parser import parse_script
 from jarvis_avatar.tts import resolve_edge_settings
 
@@ -71,4 +72,35 @@ def test_voice_preset_jarvis_defaults_and_overrides() -> None:
     assert p == "-4Hz"
     v2, r2, p2 = resolve_edge_settings(preset="jarvis", rate="+2%")
     assert (v2, r2, p2) == ("en-GB-RyanNeural", "+2%", "-4Hz")
+
+
+def test_live_playground_server_serves_html_and_parts() -> None:
+    import threading
+    import urllib.error
+    import urllib.request
+
+    parts_dir = Path("avatar/rive/parts")
+    srv = serve_live_playground(parts_dir=parts_dir, host="127.0.0.1", port=0)
+    port = srv.server_address[1]
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/") as resp:
+            assert resp.status == 200
+            body = resp.read().decode("utf-8")
+            assert "Jarvis Live Playground" in body
+
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/parts/head.png") as resp:
+            assert resp.status == 200
+            assert resp.read(8).startswith(b"\x89PNG")
+
+        # Path traversal outside parts_dir must return 404
+        try:
+            urllib.request.urlopen(f"http://127.0.0.1:{port}/parts/../scene.rml")
+            assert False, "Expected 404 for path traversal"
+        except urllib.error.HTTPError as err:
+            assert err.code == 404
+    finally:
+        srv.shutdown()
+        srv.server_close()
 
