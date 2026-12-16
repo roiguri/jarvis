@@ -8,7 +8,7 @@ import struct
 import wave
 
 from jarvis_avatar.analyze import analyze_audio
-from jarvis_avatar.live_server import serve_live_playground
+from jarvis_avatar.live_server import infer_conversational_cues, serve_live_playground
 from jarvis_avatar.script_parser import parse_script
 from jarvis_avatar.tts import resolve_edge_settings
 
@@ -88,7 +88,8 @@ def test_live_playground_server_serves_html_and_parts() -> None:
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/") as resp:
             assert resp.status == 200
             body = resp.read().decode("utf-8")
-            assert "Jarvis Live Playground" in body
+            assert "Jarvis Live Avatar" in body
+            assert "/api/speak" in body
 
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/parts/head.png") as resp:
             assert resp.status == 200
@@ -103,4 +104,12 @@ def test_live_playground_server_serves_html_and_parts() -> None:
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+def test_infer_conversational_cues() -> None:
+    greet_cues = infer_conversational_cues("Good evening, sir. How may I assist you today?")
+    assert greet_cues[0].gesture == 1  # wave
+    assert any(c.gesture == 2 for c in greet_cues)  # explain
+    point_cues = infer_conversational_cues("Look right here at your schedule.")
+    assert point_cues[0].gesture == 3  # point
 
