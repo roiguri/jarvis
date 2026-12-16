@@ -118,3 +118,15 @@ def test_apply_pronunciations_rewrites_whole_words_only() -> None:
     assert apply_pronunciations("Good evening, Roi.") == "Good evening, Ro-ee."
     assert apply_pronunciations("Android stays intact, roi!") == "Android stays intact, Ro-ee!"
 
+
+def test_bilingual_auto_voice_selection() -> None:
+    # Pure English -> British Jarvis
+    v_en, _, _ = resolve_edge_settings(preset="jarvis", text="Good evening, sir.")
+    assert v_en == "en-GB-RyanNeural"
+    # Hebrew-dominant -> native Hebrew Avri
+    v_he, _, _ = resolve_edge_settings(preset="jarvis", text="ערב טוב רועי, מה נשמע?")
+    assert v_he == "he-IL-AvriNeural"
+    # English-dominant with Hebrew name/phrase -> Multilingual William
+    v_mix, _, _ = resolve_edge_settings(preset="jarvis", text="Good evening רועי, all systems are nominal.")
+    assert v_mix == "en-AU-WilliamMultilingualNeural"
+

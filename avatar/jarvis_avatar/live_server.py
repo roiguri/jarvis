@@ -16,14 +16,22 @@ from .tts import prepare_audio
 
 
 def infer_conversational_cues(clean_text: str) -> list[ScriptCue]:
-    """Infer lightweight natural gesture cues from plain text when no explicit tags exist."""
+    """Infer lightweight natural gesture cues from English or Hebrew text when no explicit tags exist."""
     low = clean_text.lower()
     cues: list[ScriptCue] = []
-    if re.search(r"\b(hello|hi|hey|good morning|good afternoon|good evening|welcome|goodbye|bye)\b", low):
+    if re.search(
+        r"\b(hello|hi|hey|good morning|good afternoon|good evening|welcome|goodbye|bye)\b|"
+        r"(שלום|היי|בוקר טוב|ערב טוב|אהלן|להתראות)",
+        low,
+    ):
         cues.append(ScriptCue(fraction=0.0, gesture=1))  # wave
-        if len(clean_text) > 26:
+        if len(clean_text) > 22:
             cues.append(ScriptCue(fraction=0.28, gesture=2))  # explain
-    elif re.search(r"\b(look|here|check|see this|over here|right here|schedule|chart)\b", low):
+    elif re.search(
+        r"\b(look|here|check|see this|over here|right here|schedule|chart)\b|"
+        r"(תראה|הנה|כאן|לוח זמנים|תבדוק)",
+        low,
+    ):
         cues.append(ScriptCue(fraction=0.15, gesture=3))  # point
     elif len(clean_text) > 18:
         cues.append(ScriptCue(fraction=0.08, gesture=2))  # explain
@@ -89,6 +97,11 @@ def serve_live_playground(
             if route == "/demo-audio" and demo_media is not None and demo_media.is_file():
                 self._send_file(demo_media)
                 return
+            if route == "/roi-compare":
+                compare_mp3 = parts_root.parent.parent / "out" / "roi_pronunciation_compare.mp3"
+                if compare_mp3.is_file():
+                    self._send_file(compare_mp3, "audio/mpeg")
+                    return
             self.send_error(404)
 
         def do_POST(self) -> None:  # noqa: N802

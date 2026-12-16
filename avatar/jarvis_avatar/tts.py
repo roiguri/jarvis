@@ -30,9 +30,18 @@ DEFAULT_PRONUNCIATION_PATH = Path(__file__).resolve().parent.parent / "pronuncia
 VOICE_PRESETS: dict[str, dict[str, str]] = {
     "default": {"voice": DEFAULT_EDGE_VOICE, "rate": "+0%", "pitch": "+0Hz"},
     "jarvis": {"voice": "en-GB-RyanNeural", "rate": "-4%", "pitch": "-4Hz"},
+    "bilingual": {"voice": "en-AU-WilliamMultilingualNeural", "rate": "-3%", "pitch": "-3Hz"},
+    "andrew": {"voice": "en-US-AndrewMultilingualNeural", "rate": "-3%", "pitch": "-3Hz"},
+    "hebrew": {"voice": "he-IL-AvriNeural", "rate": "-2%", "pitch": "-2Hz"},
     "jarvis-brisk": {"voice": "en-GB-RyanNeural", "rate": "+4%", "pitch": "-3Hz"},
     "warm-uk": {"voice": "en-GB-ThomasNeural", "rate": "-2%", "pitch": "-2Hz"},
 }
+
+_HEBREW_RE = re.compile(r"[\u0590-\u05FF]")
+
+
+def contains_hebrew(text: str) -> bool:
+    return bool(_HEBREW_RE.search(text))
 
 
 class TTSProvider(Protocol):
@@ -178,9 +187,16 @@ def resolve_edge_settings(
     voice: str | None = None,
     rate: str | None = None,
     pitch: str | None = None,
+    text: str = "",
 ) -> tuple[str, str, str]:
-    """Resolve final Edge-TTS (voice, rate, pitch) from preset + explicit overrides."""
-    base = VOICE_PRESETS.get(preset, VOICE_PRESETS["default"])
+    """Resolve final Edge-TTS (voice, rate, pitch), auto-switching to bilingual/Hebrew when Hebrew is present."""
+    effective_preset = preset
+    if voice is None and contains_hebrew(text) and preset in ("default", "jarvis", "jarvis-brisk", "warm-uk"):
+        # If text is mostly Hebrew -> native he-IL-AvriNeural; if mixed -> en-AU-WilliamMultilingualNeural
+        heb_chars = len(_HEBREW_RE.findall(text))
+        latin_chars = len(re.findall(r"[A-Za-z]", text))
+        effective_preset = "hebrew" if heb_chars >= latin_chars else "bilingual"
+    base = VOICE_PRESETS.get(effective_preset, VOICE_PRESETS["default"])
     return (
         voice or base["voice"],
         rate or base["rate"],
@@ -231,7 +247,7 @@ def prepare_audio(
     spoken_text = apply_pronunciations(text)
 
     if provider == "edge":
-        v, r, p = resolve_edge_settings(preset=preset, voice=voice, rate=rate, pitch=pitch)
+        v, r, p = resolve_edge_settings(preset=preset, voice=voice, rate=rate, pitch=pitch, text=spoken_text)
         return EdgeTTSProvider(voice=v, rate=r, pitch=p).synthesize(spoken_text, out_wav)
     if provider == "elevenlabs":
         return ElevenLabsTTSProvider(voice_id=voice).synthesize(spoken_text, out_wav)

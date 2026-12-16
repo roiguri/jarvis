@@ -228,14 +228,22 @@
 
     <div class="quick-row">
       <button class="chip" data-say="[wave] Good evening, Roi. How may I assist you today?">Greet</button>
-      <button class="chip" data-say="[explain] All systems are nominal and your schedule is clear until three.">Briefing</button>
+      <button class="chip" data-say="[wave] ערב טוב רועי! כל המערכות תקינות, all systems are nominal.">עברית</button>
       <button class="chip" data-say="[point] Look right here — I found the exact file you needed.">Point</button>
+      <button class="chip" id="roiCompareBtn">Compare Roi (6)</button>
       <button class="chip" id="micBtn">Mic</button>
       <button class="chip" id="blinkBtn">Blink</button>
       <label class="chip file-chip">Audio<input id="audioFile" type="file" accept="audio/*,video/mp4" /></label>
     </div>
 
     <div class="controls-drawer" id="controlsDrawer">
+      <div class="mini-row" id="voiceBtns">
+        <span class="mini-label">Voice</span>
+        <button class="chip active" data-preset="jarvis">Auto/UK</button>
+        <button class="chip" data-preset="bilingual">Bilingual</button>
+        <button class="chip" data-preset="hebrew">עברית</button>
+        <button class="chip" data-preset="andrew">Andrew</button>
+      </div>
       <div class="mini-row" id="modeBtns">
         <span class="mini-label">Mode</span>
         <button class="chip active" data-mode="0">Idle</button>
@@ -272,6 +280,7 @@
     const drawerBtn = document.getElementById('drawerBtn');
     const controlsDrawer = document.getElementById('controlsDrawer');
     const blinkBtn = document.getElementById('blinkBtn');
+    const roiCompareBtn = document.getElementById('roiCompareBtn');
     const audioFileInput = document.getElementById('audioFile');
     const speakForm = document.getElementById('speakForm');
     const speakInput = document.getElementById('speakInput');
@@ -291,7 +300,7 @@
       parts[name] = img;
     }
 
-    const state = { mode: 0, gesture: 0, energy: 0, widthBias: 0.5, crop: 'full', theme: 'dark' };
+    const state = { mode: 0, gesture: 0, energy: 0, widthBias: 0.5, crop: 'full', theme: 'dark', preset: 'jarvis' };
     const anim = { waveW: 0, explainW: 0, pointW: 0, mouthOpen: 0, mouthWide: 0.5, eyeScaleY: 1, blinkTimer: 0, nextBlinkAt: 2.2 };
 
     let audioCtx = null;
@@ -350,7 +359,17 @@
 
     function setMode(m) {
       state.mode = m;
-      document.querySelectorAll('#modeBtns button').forEach(b =>
+      document.querySelectorAll('#voiceBtns button').forEach(b =>
+      b.addEventListener('click', () => {
+        state.preset = b.dataset.preset;
+        document.querySelectorAll('#voiceBtns button').forEach(x => x.classList.toggle('active', x === b));
+      })
+    );
+    roiCompareBtn.addEventListener('click', () => {
+      playUrl('/roi-compare', [{ time_s: 0, gesture: 2 }], '1: Roee · 2: Roh-ee · 3: Roh ee · 4: William (רועי) · 5: Andrew (רועי) · 6: Avri (עברית)')
+        .catch(() => { captionBar.textContent = 'Compare clip not found'; });
+    });
+    document.querySelectorAll('#modeBtns button').forEach(b =>
         b.classList.toggle('active', Number(b.dataset.mode) === m)
       );
     }
@@ -418,7 +437,7 @@
         const res = await fetch('/api/speak', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text, preset: 'jarvis' }),
+          body: JSON.stringify({ text, preset: state.preset }),
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'TTS failed');
@@ -476,6 +495,16 @@
         speakText(btn.dataset.say);
       })
     );
+    document.querySelectorAll('#voiceBtns button').forEach(b =>
+      b.addEventListener('click', () => {
+        state.preset = b.dataset.preset;
+        document.querySelectorAll('#voiceBtns button').forEach(x => x.classList.toggle('active', x === b));
+      })
+    );
+    roiCompareBtn.addEventListener('click', () => {
+      playUrl('/roi-compare', [{ time_s: 0, gesture: 2 }], '1: Roee · 2: Roh-ee · 3: Roh ee · 4: William (רועי) · 5: Andrew (רועי) · 6: Avri (עברית)')
+        .catch(() => { captionBar.textContent = 'Compare clip not found'; });
+    });
     document.querySelectorAll('#modeBtns button').forEach(b =>
       b.addEventListener('click', () => setMode(Number(b.dataset.mode)))
     );
