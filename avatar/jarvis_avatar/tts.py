@@ -189,13 +189,10 @@ def resolve_edge_settings(
     pitch: str | None = None,
     text: str = "",
 ) -> tuple[str, str, str]:
-    """Resolve final Edge-TTS (voice, rate, pitch), auto-switching to bilingual/Hebrew when Hebrew is present."""
+    """Resolve final Edge-TTS (voice, rate, pitch), auto-switching to he-IL-AvriNeural when Hebrew is present."""
     effective_preset = preset
-    if voice is None and contains_hebrew(text) and preset in ("default", "jarvis", "jarvis-brisk", "warm-uk"):
-        # If text is mostly Hebrew -> native he-IL-AvriNeural; if mixed -> en-AU-WilliamMultilingualNeural
-        heb_chars = len(_HEBREW_RE.findall(text))
-        latin_chars = len(re.findall(r"[A-Za-z]", text))
-        effective_preset = "hebrew" if heb_chars >= latin_chars else "bilingual"
+    if voice is None and contains_hebrew(text) and preset in ("default", "jarvis", "jarvis-brisk", "warm-uk", "bilingual", "andrew"):
+        effective_preset = "hebrew"
     base = VOICE_PRESETS.get(effective_preset, VOICE_PRESETS["default"])
     return (
         voice or base["voice"],

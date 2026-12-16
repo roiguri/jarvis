@@ -123,10 +123,9 @@ def test_bilingual_auto_voice_selection() -> None:
     # Pure English -> British Jarvis
     v_en, _, _ = resolve_edge_settings(preset="jarvis", text="Good evening, sir.")
     assert v_en == "en-GB-RyanNeural"
-    # Hebrew-dominant -> native Hebrew Avri
+    # Hebrew or mixed Hebrew+English -> native he-IL-AvriNeural (speaks both Hebrew & English)
     v_he, _, _ = resolve_edge_settings(preset="jarvis", text="ערב טוב רועי, מה נשמע?")
     assert v_he == "he-IL-AvriNeural"
-    # English-dominant with Hebrew name/phrase -> Multilingual William
     v_mix, _, _ = resolve_edge_settings(preset="jarvis", text="Good evening רועי, all systems are nominal.")
-    assert v_mix == "en-AU-WilliamMultilingualNeural"
+    assert v_mix == "he-IL-AvriNeural"
 
