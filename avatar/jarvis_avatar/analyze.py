@@ -1,7 +1,9 @@
-"""Convert speech audio into per-frame Rive ViewModel states (JarvisSM).
+"""Convert speech audio into per-frame Direction 1 avatar states.
 
-The core loudness envelope math here is intentionally tiny (~15 lines) so the
-exact same logic can be ported to Kotlin/Android for Phase 3 live voice chat.
+Computes syllable-smoothed loudness (`energy`), 2-band spectral vowel width
+(`width_bias`: 0=round O/U, 1=wide E/I/S), `mode`, `gesture`, `expression`,
+and natural `blink` triggers — identical to the real-time Web Audio math in
+`live.html` and ready to port 1-to-1 to Android Kotlin.
 """
 
 from __future__ import annotations
@@ -22,11 +24,13 @@ from .script_parser import ScriptCue
 class TimelineFrame:
     frame: int
     time_s: float
-    mode: int        # 0=idle, 1=listening, 2=thinking, 3=speaking
-    gesture: int     # 0=none, 1=wave, 2=explain, 3=point
-    energy: float    # 0.0..100.0 (Option C mouth open + subtle head nod)
-    head_tilt: float # 0.0..100.0 (50=neutral, 0=-6 deg, 100=+6 deg)
-    blink: bool      # True on the exact frame a 200ms blink triggers
+    mode: int          # 0=idle, 1=listening, 2=thinking, 3=speaking
+    gesture: int       # 0=none, 1=wave, 2=explain, 3=point
+    energy: float      # 0.0..100.0 (syllable-smoothed mouth openness)
+    head_tilt: float   # 0.0..100.0 (50=neutral)
+    blink: bool        # True on the exact frame a blink triggers
+    width_bias: float = 0.5  # 0.0=round O/U .. 1.0=wide E/I/S
+    expression: int = 0      # 0=neutral, 1=happy, 2=curious, 3=focused
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -59,40 +63,55 @@ def analyze_audio(
     pad_tail_s: float = 0.45,
     seed: int = 42,
 ) -> list[TimelineFrame]:
-    """Analyze a mono PCM WAV into per-frame JarvisSM ViewModel values."""
+    """Analyze a mono PCM WAV into per-frame Direction 1 timeline states."""
     samples, sr = read_mono_wav(wav_path)
     audio_duration_s = len(samples) / float(sr) if sr > 0 else 0.0
     total_duration_s = audio_duration_s + max(0.0, pad_tail_s)
     n_frames = max(1, int(math.ceil(total_duration_s * fps)))
     hop = max(1, int(round(sr / float(fps))))
+    fft_n = max(256, 1 << (hop - 1).bit_length())
+    freqs = np.fft.rfftfreq(fft_n, d=1.0 / max(1, sr))
+    lo_mask = (freqs >= 200.0) & (freqs <= 900.0)
+    hi_mask = (freqs >= 1200.0) & (freqs <= 3500.0)
 
-    # 1. Per-frame raw RMS loudness
+    # 1. Per-frame RMS loudness + 2-band spectral balance
     rms_raw = np.zeros(n_frames, dtype=np.float32)
+    wide_raw = np.full(n_frames, 0.5, dtype=np.float32)
     for i in range(n_frames):
         start = i * hop
         end = min(len(samples), start + hop)
         if start < len(samples) and end > start:
             chunk = samples[start:end]
             rms_raw[i] = float(np.sqrt(np.mean(chunk * chunk)))
+            if len(chunk) >= 64:
+                mag = np.abs(np.fft.rfft(chunk * np.hanning(len(chunk)), n=fft_n))
+                lo_avg = float(mag[lo_mask].mean()) if lo_mask.any() else 0.0
+                hi_avg = float(mag[hi_mask].mean()) if hi_mask.any() else 0.0
+                wide_raw[i] = (hi_avg + 0.05) / (lo_avg + hi_avg + 0.10)
 
-    # Adaptive normalization using 95th percentile of active speech frames
     active = rms_raw[rms_raw > 0.008]
-    peak_ref = float(np.percentile(active, 95)) if len(active) > 0 else 0.1
-    peak_ref = max(peak_ref, 0.02)
-    noise_floor = peak_ref * 0.08
+    peak_ref = max(0.02, float(np.percentile(active, 95)) if len(active) > 0 else 0.1)
+    noise_floor = peak_ref * 0.10
 
-    # 2. Fast-attack, smooth-release envelope -> 0..100 energy
-    attack = 0.68
-    release = 0.28
+    # 2. Syllable-rate envelope smoothing (matches live.html ~65ms attack / ~115ms release)
+    dt = 1.0 / float(max(1, fps))
+    attack = 1.0 - math.exp(-dt / 0.055)
+    release = 1.0 - math.exp(-dt / 0.105)
+    width_alpha = 1.0 - math.exp(-dt / 0.085)
+
     env = np.zeros(n_frames, dtype=np.float32)
+    wide_env = np.full(n_frames, 0.5, dtype=np.float32)
     prev = 0.0
+    prev_w = 0.5
     for i in range(n_frames):
         norm = max(0.0, (float(rms_raw[i]) - noise_floor) / (peak_ref - noise_floor))
-        # Mild compression so conversational syllables open the mouth clearly
-        target = min(1.0, norm ** 0.72)
-        coeff = attack if target > prev else release
-        prev = prev + coeff * (target - prev)
+        target = min(1.0, norm ** 0.80)
+        prev = prev + (attack if target > prev else release) * (target - prev)
+        if prev < 0.004:
+            prev = 0.0
         env[i] = prev
+        prev_w = prev_w + width_alpha * (float(wide_raw[i]) - prev_w)
+        wide_env[i] = prev_w
 
     # 3. Speech/silence hysteresis for `mode` (0=idle, 3=speaking)
     silence_hold_frames = max(1, int(round(0.32 * fps)))
@@ -100,7 +119,7 @@ def analyze_audio(
     speaking = False
     silent_run = 0
     for i in range(n_frames):
-        if env[i] > 0.14:
+        if env[i] > 0.12:
             speaking = True
             silent_run = 0
         else:
@@ -109,8 +128,9 @@ def analyze_audio(
                 speaking = False
         modes[i] = 3 if speaking else 0
 
-    # 4. Gesture & mode cues (either explicit inline tags or gentle auto-gestures)
+    # 4. Gesture, mode, and expression cues
     gestures = [0] * n_frames
+    expressions = [0] * n_frames
     if cues:
         sorted_cues = sorted(cues, key=lambda c: c.fraction)
         cue_frames: list[tuple[int, ScriptCue]] = [
@@ -118,6 +138,7 @@ def analyze_audio(
             for c in sorted_cues
         ]
         cur_gesture = 0
+        cur_expr = 0
         cur_mode_override: int | None = None
         cue_idx = 0
         for i in range(n_frames):
@@ -125,42 +146,43 @@ def analyze_audio(
                 cue = cue_frames[cue_idx][1]
                 if cue.gesture is not None:
                     cur_gesture = cue.gesture
+                if cue.expression is not None:
+                    cur_expr = cue.expression
                 if cue.mode is not None:
                     cur_mode_override = cue.mode
                 cue_idx += 1
             gestures[i] = cur_gesture
+            expressions[i] = cur_expr
             if cur_mode_override is not None:
                 modes[i] = cur_mode_override
-        # Relax arms cleanly during tail silence after speech ends
         tail_start = int(round(audio_duration_s * fps))
         for i in range(tail_start, n_frames):
             gestures[i] = 0
+            expressions[i] = 0
             modes[i] = 0
     elif auto_gestures:
-        # Automatically blend into relaxed `explain` hands during sustained speech
         speak_streak = 0
         for i in range(n_frames):
             if modes[i] == 3:
                 speak_streak += 1
                 if speak_streak >= int(round(0.45 * fps)):
-                    gestures[i] = 2  # explain
+                    gestures[i] = 2
             else:
                 speak_streak = 0
                 gestures[i] = 0
 
-    # 5. Procedural blinks every 3.0..4.8s (preferring low-energy moments)
+    # 5. Procedural blinks every 3.0..4.8s
     rng = random.Random(seed)
     blinks = [False] * n_frames
     next_blink_t = rng.uniform(1.2, 2.4)
     for i in range(n_frames):
         t = i / float(fps)
         if t >= next_blink_t:
-            # Delay slightly up to 0.35s if mid-loud-syllable
             if env[i] < 0.35 or t >= next_blink_t + 0.35:
                 blinks[i] = True
                 next_blink_t = t + rng.uniform(3.0, 4.8)
 
-    # 6. Subtle organic headTilt (0..100, 50=neutral)
+    # 6. Assemble TimelineFrame list
     frames: list[TimelineFrame] = []
     for i in range(n_frames):
         t = i / float(fps)
@@ -175,6 +197,8 @@ def analyze_audio(
                 energy=round(float(env[i]) * 100.0, 1),
                 head_tilt=round(tilt, 1),
                 blink=blinks[i],
+                width_bias=round(float(wide_env[i]), 3),
+                expression=expressions[i],
             )
         )
     return frames
