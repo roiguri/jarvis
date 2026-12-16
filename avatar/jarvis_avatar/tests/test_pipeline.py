@@ -108,11 +108,13 @@ def test_live_playground_server_serves_html_and_parts() -> None:
 
 
 def test_infer_conversational_cues() -> None:
-    greet_cues = infer_conversational_cues("Good evening, sir. How may I assist you today?")
+    greet_cues = infer_conversational_cues("Good evening, Roi. How may I assist you today?")
     assert greet_cues[0].gesture == 1  # wave
-    assert any(c.gesture == 2 for c in greet_cues)  # explain
+    assert greet_cues[0].expression == 1  # happy
+    assert any(c.expression == 2 for c in greet_cues)  # curious on question
     point_cues = infer_conversational_cues("Look right here at your schedule.")
     assert point_cues[0].gesture == 3  # point
+    assert point_cues[0].expression == 3  # focused
 
 
 def test_apply_pronunciations_rewrites_whole_words_only() -> None:

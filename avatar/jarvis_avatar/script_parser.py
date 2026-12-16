@@ -28,16 +28,24 @@ MODE_MAP: dict[str, int] = {
     "speaking": 3,
 }
 
+EXPRESSION_MAP: dict[str, int] = {
+    "neutral": 0,
+    "happy": 1,
+    "curious": 2,
+    "focused": 3,
+}
+
 _TAG_RE = re.compile(r"\[([a-zA-Z_]+)\]")
 
 
 @dataclass(frozen=True)
 class ScriptCue:
-    """A gesture or mode cue anchored to a fractional position in the text."""
+    """A gesture, mode, or expression cue anchored to a fractional position in the text."""
 
     fraction: float  # 0.0..1.0 along spoken text length
     gesture: int | None = None
     mode: int | None = None
+    expression: int | None = None
 
 
 @dataclass(frozen=True)
@@ -47,8 +55,8 @@ class ParsedScript:
 
 
 def parse_script(raw_text: str) -> ParsedScript:
-    """Extract [wave], [explain], [point], [none], [thinking], etc. from text."""
-    raw_cues: list[tuple[int, int | None, int | None]] = []
+    """Extract [wave], [explain], [point], [happy], [curious], [focused], etc. from text."""
+    raw_cues: list[tuple[int, int | None, int | None, int | None]] = []
     out_parts: list[str] = []
     pos = 0
     clean_len = 0
@@ -61,9 +69,11 @@ def parse_script(raw_text: str) -> ParsedScript:
 
         tag = match.group(1).lower()
         if tag in GESTURE_MAP:
-            raw_cues.append((clean_len, GESTURE_MAP[tag], None))
+            raw_cues.append((clean_len, GESTURE_MAP[tag], None, None))
         elif tag in MODE_MAP:
-            raw_cues.append((clean_len, None, MODE_MAP[tag]))
+            raw_cues.append((clean_len, None, MODE_MAP[tag], None))
+        elif tag in EXPRESSION_MAP:
+            raw_cues.append((clean_len, None, None, EXPRESSION_MAP[tag]))
         else:
             # Unknown tag: preserve literally
             out_parts.append(match.group(0))
@@ -82,7 +92,8 @@ def parse_script(raw_text: str) -> ParsedScript:
             fraction=min(1.0, max(0.0, char_idx / denom)),
             gesture=g,
             mode=m,
+            expression=e,
         )
-        for char_idx, g, m in raw_cues
+        for char_idx, g, m, e in raw_cues
     ]
     return ParsedScript(clean_text=clean_text, cues=cues)

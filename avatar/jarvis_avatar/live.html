@@ -203,9 +203,9 @@
     </form>
 
     <div class="quick-row">
-      <button class="chip" data-say="[wave] Good evening, Roi. How may I assist you today?">Greet</button>
-      <button class="chip" data-say="[explain] All systems are nominal and your schedule is clear until three.">Briefing</button>
-      <button class="chip" data-say="[point] Look right here — I found the exact file you needed.">Point</button>
+      <button class="chip" data-say="[wave][happy] Good evening, Roi! [curious] How may I assist you today?">Greet</button>
+      <button class="chip" data-say="[focused] All systems are nominal, Roi. Your schedule is clear until three.">Briefing</button>
+      <button class="chip" data-say="[point][focused] Look right here — I found the exact file you needed.">Point</button>
       <a class="download-link" id="downloadLink" style="display:none;" download></a>
     </div>
   </section>
@@ -243,10 +243,28 @@
     const ASPECTS = ['9:16', '16:9', '1:1'];
     let aspectIdx = 0;
     const state = {
-      mode: 0, gesture: 0, energy: 0, widthBias: 0.5,
+      mode: 0, gesture: 0, expression: 0, energy: 0, widthBias: 0.5,
       crop: 'full', theme: 'dark', aspect: '9:16', captions: true,
     };
-    const anim = { waveW: 0, explainW: 0, pointW: 0, mouthOpen: 0, mouthWide: 0.5, eyeScaleY: 1, blinkTimer: 0, nextBlinkAt: 2.2 };
+
+    // Direction 1 animation state: Pixar eye saccades, 2.5D head parallax, and ONE-SHOT gesture/beat envelopes (zero pendulum loops!)
+    const anim = {
+      mouthOpen: 0, mouthWide: 0.5,
+      eyeScaleY: 1, blinkTimer: 0, nextBlinkAt: 2.2,
+      // Quick eye saccades (fixate, then snap in ~65ms)
+      saccadeX: 0, saccadeY: 0, saccadeTargetX: 0, saccadeTargetY: 0, nextSaccadeAt: 1.5,
+      // 2.5D head turn/tilt parallax
+      headTurn: 0, headTurnTarget: 0, headNod: 0,
+      // Smooth expression weights (0=neutral, 1=happy, 2=curious, 3=focused)
+      happyW: 0, curiousW: 0, focusedW: 0,
+      // One-shot gesture timers (seconds elapsed, -1 = inactive)
+      waveT: -1,   // 0..1.45s: raise -> 2 crisp waves -> smoothly lower back to rest
+      pointT: -1,  // 0..1.55s: raise -> hold point -> smoothly lower back to rest
+      // One-shot speech-accent beats (triggered by real vocal peaks!)
+      beatT: -1, beatSide: 1, lastBeatAt: -10, prevEnergy: 0,
+      // Smooth final joint angles (spring-like damping)
+      torsoLean: 0, armLU: 0, armLF: 0, wristL: 0, armRU: 0, armRF: 0, wristR: 0,
+    };
 
     let audioCtx = null, analyser = null, activeAudioEl = null;
     let timeBuf = null, freqBuf = null;
@@ -317,7 +335,9 @@
       for (const c of cues) {
         const ms = Math.max(0, Math.round((c.time_s || 0) * 1000));
         cueTimers.push(setTimeout(() => {
-          if (c.gesture !== null && c.gesture !== undefined) state.gesture = c.gesture;
+          if (c.gesture === 1) anim.waveT = 0;       // trigger one-shot 1.45s greeting wave
+          else if (c.gesture === 3) anim.pointT = 0; // trigger one-shot 1.55s point
+          if (c.expression !== null && c.expression !== undefined) state.expression = c.expression;
           if (c.mode !== null && c.mode !== undefined) state.mode = c.mode;
         }, ms));
       }
@@ -328,6 +348,7 @@
         envelope = 0;
         state.energy = 0;
         state.gesture = 0;
+        state.expression = 0;
         state.mode = 0;
         cueTimers.push(setTimeout(() => { captionBar.textContent = ''; }, 1200));
       };
@@ -461,22 +482,43 @@
       ctx.drawImage(img, -w * ox, -h * oy, w, h);
       ctx.restore();
     }
-    function drawFace(eyeOx, eyeOy, eyeSx, eyeSy, open, wide) {
-      ctx.fillStyle = '#E5B95C';
-      for (const [cx, cy, bw] of [[256 + eyeOx, 155 + eyeOy, 15], [300 + eyeOx, 155 + eyeOy, 13.5]]) {
-        const w = bw * eyeSx, h = Math.max(2.2, 27 * eyeSy);
+    function drawFace(eyeOx, eyeOy, eyeSx, eyeSy, open, wide, happyW, curiousW, focusedW) {
+      // Pixar-style expressive LED eyes (pill eyes + happy curved ^ ^ lift + curious asymmetry + focused upper brow)
+      const eyes = [
+        { cx: 256 + eyeOx, cy: 155 + eyeOy - 1.5 * curiousW, bw: 15 * (1 + 0.08 * curiousW), bh: 27 * (1 + 0.06 * curiousW) },
+        { cx: 300 + eyeOx, cy: 155 + eyeOy + 1.0 * curiousW, bw: 13.5 * (1 - 0.04 * curiousW), bh: 27 * (1 - 0.12 * curiousW) },
+      ];
+      for (const eye of eyes) {
+        const w = eye.bw * eyeSx;
+        const h = Math.max(2.4, eye.bh * eyeSy * (1 - 0.14 * focusedW));
+        ctx.fillStyle = '#E5B95C';
         ctx.beginPath();
-        ctx.roundRect(cx - w * 0.5, cy - h * 0.5, w, h, Math.min(w, h) * 0.5);
+        ctx.roundRect(eye.cx - w * 0.5, eye.cy - h * 0.5, w, h, Math.min(w, h) * 0.5);
         ctx.fill();
+
+        // Happy expression: carve a soft dark cheek-smile crescent under each eye so eyes curve into warm ^ ^ arcs!
+        if (happyW > 0.05 && eyeSy > 0.35) {
+          ctx.fillStyle = '#161512';
+          ctx.beginPath();
+          ctx.ellipse(eye.cx, eye.cy + h * 0.55 - 4.5 * happyW, w * 0.62, 6.5 * happyW, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        // Focused expression: subtle flat upper visor mask
+        if (focusedW > 0.05 && eyeSy > 0.35) {
+          ctx.fillStyle = '#161512';
+          ctx.fillRect(eye.cx - w * 0.6, eye.cy - h * 0.55 - 2, w * 1.2, 4.5 * focusedW);
+        }
       }
-      const mx = 278, my = 174.5;
+
+      // Continuous zero-pop morphing LED mouth shaped by syllable openness (0..1) + 2-band vowel width (0=O/U, 1=E/I)
+      const mx = 278 + eyeOx * 0.85, my = 174.5 + eyeOy * 0.6;
       const o = Math.max(0, Math.min(1, open));
       const wFactor = Math.max(0, Math.min(1, wide));
-      const hw = 11.8 + ((9.5 + 6.5 * wFactor) - 11.8) * Math.min(1, o * 1.4);
+      const hw = 11.8 + 1.5 * happyW + ((9.5 + 6.5 * wFactor) - 11.8) * Math.min(1, o * 1.4);
       const maxDrop = 10.5 - 3.5 * wFactor;
-      const topY = my - 1.5 - 1.8 * o;
-      const topCtrlY = my + 4.8 * (1 - o) - 0.5 * o;
-      const botCtrlY = my + 4.8 + maxDrop * o;
+      const topY = my - 1.5 - 1.8 * o - 0.8 * happyW;
+      const topCtrlY = my + (4.8 + 1.5 * happyW) * (1 - o) - 0.5 * o;
+      const botCtrlY = my + 4.8 + 1.5 * happyW + maxDrop * o;
 
       ctx.strokeStyle = '#F5D37D';
       ctx.fillStyle = '#F5D37D';
@@ -490,6 +532,11 @@
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
+    }
+
+    function smoothstep(a, b, x) {
+      const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+      return t * t * (3 - 2 * t);
     }
 
     const MODE_LABELS = ['IDLE', 'LISTENING', 'THINKING', 'SPEAKING'];
@@ -510,22 +557,121 @@
       if (!exportBtn.disabled) statusPill.textContent = MODE_LABELS[state.mode];
 
       const lerp = (cur, tgt, rate) => cur + (tgt - cur) * Math.min(1, dt * rate);
-      anim.waveW = lerp(anim.waveW, state.gesture === 1 ? 1 : 0, 9);
-      anim.explainW = lerp(anim.explainW, state.gesture === 2 ? 1 : 0, 9);
-      anim.pointW = lerp(anim.pointW, state.gesture === 3 ? 1 : 0, 9);
       anim.mouthOpen = lerp(anim.mouthOpen, state.energy / 100, 14);
       anim.mouthWide = lerp(anim.mouthWide, state.widthBias, 10);
+      anim.happyW = lerp(anim.happyW, state.expression === 1 ? 1 : 0, 8);
+      anim.curiousW = lerp(anim.curiousW, state.expression === 2 ? 1 : 0, 8);
+      anim.focusedW = lerp(anim.focusedW, state.expression === 3 ? 1 : 0, 8);
 
+      // 1. Speech-accent peak detector -> triggers ONE-SHOT natural beat (no pendulum looping!)
+      if (state.mode === 3 && anim.waveT < 0 && anim.pointT < 0) {
+        const rising = anim.mouthOpen - anim.prevEnergy > 0.06;
+        if (rising && anim.mouthOpen > 0.42 && (t - anim.lastBeatAt) > 1.35) {
+          anim.beatT = 0;
+          anim.beatSide = -anim.beatSide; // alternate subtle left/right emphasis
+          anim.lastBeatAt = t;
+          // Also snap eye-contact back on emphasized words
+          anim.saccadeTargetX = anim.beatSide * 1.2;
+          anim.saccadeTargetY = -0.8;
+          anim.headTurnTarget = anim.beatSide * 0.45;
+        }
+      }
+      anim.prevEnergy = anim.mouthOpen;
+
+      // 2. Natural quick eye saccades (fixate, then snap cleanly every 1.4..3.0s)
+      if (t >= anim.nextSaccadeAt) {
+        if (state.mode === 2) {
+          anim.saccadeTargetX = 4.2;
+          anim.saccadeTargetY = -3.8;
+          anim.headTurnTarget = 0.55;
+        } else if (state.mode === 3) {
+          anim.saccadeTargetX = (Math.random() - 0.5) * 4.2;
+          anim.saccadeTargetY = (Math.random() - 0.5) * 2.0;
+          anim.headTurnTarget = (Math.random() - 0.5) * 0.7;
+        } else {
+          anim.saccadeTargetX = (Math.random() - 0.5) * 3.0;
+          anim.saccadeTargetY = (Math.random() - 0.5) * 1.4;
+          anim.headTurnTarget = (Math.random() - 0.5) * 0.35;
+        }
+        anim.nextSaccadeAt = t + 1.4 + Math.random() * 1.6;
+      }
+      anim.saccadeX = lerp(anim.saccadeX, anim.saccadeTargetX, 24); // crisp ~65ms saccade snap!
+      anim.saccadeY = lerp(anim.saccadeY, anim.saccadeTargetY, 24);
+      anim.headTurn = lerp(anim.headTurn, anim.headTurnTarget + 0.55 * anim.curiousW, 4.5);
+
+      // 3. Natural eye blink
       if (t >= anim.nextBlinkAt) {
-        anim.blinkTimer = 0.20;
-        anim.nextBlinkAt = t + 3.4 + Math.random() * 1.4;
+        anim.blinkTimer = 0.18;
+        anim.nextBlinkAt = t + 3.2 + Math.random() * 1.8;
       }
       if (anim.blinkTimer > 0) {
         anim.blinkTimer = Math.max(0, anim.blinkTimer - dt);
-        anim.eyeScaleY = 1 - 0.92 * Math.sin((1 - anim.blinkTimer / 0.20) * Math.PI);
+        anim.eyeScaleY = 1 - 0.92 * Math.sin((1 - anim.blinkTimer / 0.18) * Math.PI);
       } else {
         anim.eyeScaleY = 1;
       }
+
+      // 4. Advance ONE-SHOT gesture envelopes (raise -> crisp action -> settle back to composed rest!)
+      let tgtTorso = 0, tgtALU = 0, tgtALF = 0, tgtWL = 0, tgtARU = 0, tgtARF = 0, tgtWR = 0;
+      let showWaveHand = false, showPointHand = false;
+
+      if (anim.waveT >= 0) {
+        anim.waveT += dt;
+        const wt = anim.waveT;
+        const env = smoothstep(0.0, 0.24, wt) * (1 - smoothstep(1.10, 1.48, wt));
+        showWaveHand = env > 0.45;
+        // Two crisp friendly waves (not endless!) with secondary wrist lag
+        const wavePhase = Math.max(0, wt - 0.20) * Math.PI * 3.4;
+        const waveEnv = smoothstep(0.18, 0.32, wt) * (1 - smoothstep(0.95, 1.15, wt));
+        tgtTorso = 0.032 * env;
+        tgtALU = (1.24 + 0.04 * Math.sin(wavePhase)) * env;
+        tgtALF = (1.46 + 0.20 * Math.sin(wavePhase) * waveEnv) * env;
+        tgtWL = (0.18 + 0.22 * Math.sin(wavePhase - 0.55) * waveEnv) * env;
+        tgtARU = -0.05 * env;
+        if (wt >= 1.50) anim.waveT = -1;
+      } else if (anim.pointT >= 0) {
+        anim.pointT += dt;
+        const pt = anim.pointT;
+        const env = smoothstep(0.0, 0.22, pt) * (1 - smoothstep(1.15, 1.55, pt));
+        showPointHand = env > 0.45;
+        tgtTorso = 0.028 * env;
+        tgtALU = 0.06 * env;
+        tgtALF = -0.18 * env;
+        tgtARU = -0.94 * env;
+        tgtARF = -0.12 * env;
+        tgtWR = -0.06 * env;
+        if (pt >= 1.58) anim.pointT = -1;
+      } else if (anim.beatT >= 0) {
+        // Subtle, composed one-shot speech beat (0.75s total: quick lift -> soft hold -> smooth settle)
+        anim.beatT += dt;
+        const bt = anim.beatT;
+        const env = smoothstep(0.0, 0.16, bt) * (1 - smoothstep(0.32, 0.78, bt));
+        const lagEnv = smoothstep(0.06, 0.24, bt) * (1 - smoothstep(0.38, 0.82, bt));
+        if (anim.beatSide > 0) {
+          tgtTorso = 0.018 * env;
+          tgtALU = 0.16 * env;
+          tgtALF = -0.42 * env;
+          tgtWL = -0.14 * lagEnv;
+          tgtARU = -0.04 * env;
+        } else {
+          tgtTorso = -0.016 * env;
+          tgtALU = 0.06 * env;
+          tgtALF = -0.16 * env;
+          tgtARU = -0.14 * env;
+          tgtARF = -0.18 * env;
+          tgtWR = 0.10 * lagEnv;
+        }
+        if (bt >= 0.84) anim.beatT = -1;
+      }
+
+      // Smoothly damp joints toward one-shot targets
+      anim.torsoLean = lerp(anim.torsoLean, tgtTorso, 11);
+      anim.armLU = lerp(anim.armLU, tgtALU, 12);
+      anim.armLF = lerp(anim.armLF, tgtALF, 12);
+      anim.wristL = lerp(anim.wristL, tgtWL, 10);
+      anim.armRU = lerp(anim.armRU, tgtARU, 12);
+      anim.armRF = lerp(anim.armRF, tgtARF, 12);
+      anim.wristR = lerp(anim.wristR, tgtWR, 10);
 
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       if (loadedCount < PART_NAMES.length) {
@@ -541,23 +687,15 @@
       const dx = (canvas.width - viewW * scale) * 0.5 - viewX * scale;
       const dy = (canvas.height - viewH * scale) * 0.5 - viewY * scale;
 
-      const torsoBobY = -2.5 * (0.5 - 0.5 * Math.sin(t * 2.1));
-      const headBobY = state.mode === 3 ? -3.5 * (0.5 - 0.5 * Math.sin(t * 3.1)) : -2.0 * (0.5 - 0.5 * Math.sin(t * 2.1 - 0.3));
-      const headTiltRad = 0.045 * Math.sin(t * 1.15) - 0.065 * anim.mouthOpen;
-      const waveOsc = Math.sin(t * 8.8), waveLag = Math.sin(t * 8.8 - 0.65);
-      const expL = Math.sin(t * 4.2), expR = Math.sin(t * 4.2 + 1.4);
+      const torsoBobY = -2.2 * (0.5 - 0.5 * Math.sin(t * 1.9));
+      const headBobY = -1.8 * (0.5 - 0.5 * Math.sin(t * 1.9 - 0.35)) - 1.5 * anim.mouthOpen;
+      const beatNod = anim.beatT >= 0 ? -0.05 * smoothstep(0.0, 0.14, anim.beatT) * (1 - smoothstep(0.28, 0.65, anim.beatT)) : 0;
+      const headTiltRad = 0.08 * anim.headTurn + 0.09 * anim.curiousW - 0.045 * anim.mouthOpen + beatNod;
 
-      const torsoLean = 0.035 * anim.waveW + 0.022 * anim.explainW * expL + 0.03 * anim.pointW;
-      const armLU = (1.25 + 0.05 * waveOsc) * anim.waveW + (0.20 + 0.07 * expL) * anim.explainW + 0.08 * anim.pointW;
-      const armLF = (1.46 + 0.17 * waveOsc) * anim.waveW + (-0.58 - 0.14 * expL) * anim.explainW - 0.25 * anim.pointW;
-      const wristL = (0.19 + 0.15 * waveLag) * anim.waveW - 0.14 * anim.explainW * expL;
-      const armRU = -0.07 * anim.waveW + (-0.12 - 0.05 * expR) * anim.explainW - (0.95 + 0.04 * Math.sin(t * 4.2)) * anim.pointW;
-      const armRF = 0.06 * anim.waveW + (-0.17 - 0.07 * expR) * anim.explainW - 0.14 * anim.pointW;
-      const wristR = 0.10 * anim.explainW * expR - 0.08 * anim.pointW;
-
-      const eyeOx = state.mode === 2 ? 4 : state.mode === 3 ? 1.8 * Math.sin(t * 3.1) : 0;
-      const eyeOy = state.mode === 2 ? -4 : state.mode === 3 ? -1.0 * (0.5 - 0.5 * Math.sin(t * 3.1)) : 0;
-      const eyeSx = state.mode === 1 ? 1.08 : state.mode === 3 ? 1.04 : 1.0;
+      // 2.5D head-turn parallax: shift visor face slightly with headTurn so helmet feels 3D!
+      const eyeOx = anim.saccadeX + anim.headTurn * 3.8;
+      const eyeOy = anim.saccadeY - 1.0 * anim.mouthOpen;
+      const eyeSx = state.mode === 1 ? 1.08 : 1.0 + 0.03 * anim.mouthOpen;
 
       ctx.save();
       ctx.translate(dx, dy);
@@ -577,16 +715,16 @@
 
       ctx.save();
       ctx.translate(256, 368 + torsoBobY);
-      ctx.rotate(torsoLean);
+      ctx.rotate(anim.torsoLean);
       ctx.translate(-256, -368);
 
       ctx.save();
-      ctx.translate(332, 270); ctx.rotate(armRU); ctx.translate(-332, -270);
+      ctx.translate(332, 270); ctx.rotate(anim.armRU); ctx.translate(-332, -270);
       drawPart('arm_right_upper', 316.0, 254.0);
-      ctx.translate(346, 330); ctx.rotate(armRF); ctx.translate(-346, -330);
+      ctx.translate(346, 330); ctx.rotate(anim.armRF); ctx.translate(-346, -330);
       drawPart('arm_right_forearm', 326.0, 315.0);
-      ctx.translate(374, 386); ctx.rotate(wristR); ctx.translate(-374, -386);
-      if (anim.pointW > 0.5) drawAnchoredHand('hand_point_right', 374, 386, 0.10, 0.52, Math.PI / 2);
+      ctx.translate(374, 386); ctx.rotate(anim.wristR); ctx.translate(-374, -386);
+      if (showPointHand) drawAnchoredHand('hand_point_right', 374, 386, 0.10, 0.52, Math.PI / 2);
       else drawPart('hand_right_relaxed', 354.0, 375.5);
       ctx.restore();
       drawPart('shoulder_right', 314.0, 228.5);
@@ -594,12 +732,12 @@
       drawPart('torso', 177.0, 194.0);
 
       ctx.save();
-      ctx.translate(176, 272); ctx.rotate(armLU); ctx.translate(-176, -272);
+      ctx.translate(176, 272); ctx.rotate(anim.armLU); ctx.translate(-176, -272);
       drawPart('arm_left_upper', 129.5, 255.0);
-      ctx.translate(148, 330); ctx.rotate(armLF); ctx.translate(-148, -330);
+      ctx.translate(148, 330); ctx.rotate(anim.armLF); ctx.translate(-148, -330);
       drawPart('arm_left_forearm', 117.0, 314.0);
-      ctx.translate(135, 390); ctx.rotate(wristL); ctx.translate(-135, -390);
-      if (anim.waveW > 0.5) drawAnchoredHand('hand_wave_front', 135, 390, 0.45, 0.90, Math.PI);
+      ctx.translate(135, 390); ctx.rotate(anim.wristL); ctx.translate(-135, -390);
+      if (showWaveHand) drawAnchoredHand('hand_wave_front', 135, 390, 0.45, 0.90, Math.PI);
       else drawPart('hand_left_relaxed', 108.0, 384.5);
       ctx.restore();
       drawPart('shoulder_left', 151.5, 226.0);
@@ -609,7 +747,7 @@
       ctx.rotate(headTiltRad);
       ctx.translate(-256, -214);
       drawPart('head', 177.5, 72.5);
-      drawFace(eyeOx, eyeOy, eyeSx, anim.eyeScaleY, anim.mouthOpen, anim.mouthWide);
+      drawFace(eyeOx, eyeOy, eyeSx, anim.eyeScaleY, anim.mouthOpen, anim.mouthWide, anim.happyW, anim.curiousW, anim.focusedW);
       ctx.restore();
 
       ctx.restore();

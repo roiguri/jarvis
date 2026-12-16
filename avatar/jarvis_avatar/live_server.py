@@ -19,7 +19,7 @@ from .tts import prepare_audio
 
 
 def infer_conversational_cues(clean_text: str) -> list[ScriptCue]:
-    """Infer lightweight natural gesture cues from text when no explicit tags exist."""
+    """Infer lightweight one-shot gesture and expression cues from plain text."""
     low = clean_text.lower()
     cues: list[ScriptCue] = []
     if re.search(
@@ -27,17 +27,21 @@ def infer_conversational_cues(clean_text: str) -> list[ScriptCue]:
         r"(שלום|היי|בוקר טוב|ערב טוב|אהלן|להתראות)",
         low,
     ):
-        cues.append(ScriptCue(fraction=0.0, gesture=1))  # wave
-        if len(clean_text) > 22:
-            cues.append(ScriptCue(fraction=0.28, gesture=2))  # explain
+        cues.append(ScriptCue(fraction=0.0, gesture=1, expression=1))  # wave + happy
+        if "?" in clean_text:
+            q_idx = clean_text.find("?")
+            frac = max(0.35, min(0.75, (q_idx - 12) / max(1, len(clean_text))))
+            cues.append(ScriptCue(fraction=frac, expression=2))  # curious on question
     elif re.search(
         r"\b(look|here|check|see this|over here|right here|schedule|chart)\b|"
         r"(תראה|הנה|כאן|לוח זמנים|תבדוק)",
         low,
     ):
-        cues.append(ScriptCue(fraction=0.15, gesture=3))  # point
-    elif len(clean_text) > 18:
-        cues.append(ScriptCue(fraction=0.08, gesture=2))  # explain
+        cues.append(ScriptCue(fraction=0.12, gesture=3, expression=3))  # point + focused
+    elif "?" in clean_text:
+        cues.append(ScriptCue(fraction=0.15, expression=2))  # curious
+    elif "!" in clean_text or re.search(r"\b(great|awesome|ready|done|congrats|welcome)\b", low):
+        cues.append(ScriptCue(fraction=0.05, expression=1))  # happy
     return cues
 
 
@@ -161,7 +165,12 @@ def serve_live_playground(
                         "duration_s": round(dur_s, 3),
                         "audio_b64": audio_b64,
                         "cues": [
-                            {"time_s": round(c.fraction * dur_s, 3), "gesture": c.gesture, "mode": c.mode}
+                            {
+                                "time_s": round(c.fraction * dur_s, 3),
+                                "gesture": c.gesture,
+                                "mode": c.mode,
+                                "expression": c.expression,
+                            }
                             for c in cues
                         ],
                     }
