@@ -119,6 +119,7 @@ def test_infer_conversational_cues() -> None:
 
 def test_apply_pronunciations_rewrites_whole_words_only() -> None:
     assert apply_pronunciations("Good evening, Roi.") == "Good evening, Rowey."
+    assert apply_pronunciations("Hey Roi, I'm Roi's assistant!") == "Hey Rowey, I'm Rowey's assistant!"
     assert apply_pronunciations("Android stays intact, roi!") == "Android stays intact, Rowey!"
 
 
