@@ -1,0 +1,648 @@
+<Rive version="1" kind="fragment">
+    <!-- ==================== EMBEDDED RIG V2 ASSETS (11 Body Segments + 4 Hand Swaps) ==================== -->
+    <ImageAsset file="parts/head.png" name="head" id="0:80"/>
+    <ImageAsset file="parts/torso.png" name="torso" id="0:81"/>
+    <ImageAsset file="parts/legs_pelvis.png" name="legs_pelvis" id="0:82"/>
+    <ImageAsset file="parts/shoulder_left.png" name="shoulder_left" id="0:83"/>
+    <ImageAsset file="parts/arm_left_upper.png" name="arm_left_upper" id="0:84"/>
+    <ImageAsset file="parts/arm_left_forearm.png" name="arm_left_forearm" id="0:85"/>
+    <ImageAsset file="parts/hand_left_relaxed.png" name="hand_left_relaxed" id="0:86"/>
+    <ImageAsset file="parts/shoulder_right.png" name="shoulder_right" id="0:87"/>
+    <ImageAsset file="parts/arm_right_upper.png" name="arm_right_upper" id="0:88"/>
+    <ImageAsset file="parts/arm_right_forearm.png" name="arm_right_forearm" id="0:89"/>
+    <ImageAsset file="parts/hand_right_relaxed.png" name="hand_right_relaxed" id="0:180"/>
+    <ImageAsset file="parts/hand_wave_front.png" name="hand_wave_front" id="0:181"/>
+    <ImageAsset file="parts/hand_open_left.png" name="hand_open_left" id="0:182"/>
+    <ImageAsset file="parts/hand_open_right.png" name="hand_open_right" id="0:183"/>
+    <ImageAsset file="parts/hand_point_right.png" name="hand_point_right" id="0:184"/>
+
+    <Artboard defaultStateMachineId="0:50" viewModelId="0:40" viewModelInstanceId="0:41" styleId="0:5" width="512" height="680" name="Jarvis" id="0:1">
+        <LayoutComponentStyle name="Artboard Style" id="0:5"/>
+        <Fill name="Background">
+            <SolidColor colorValue="FF12161C" name="Color"/>
+        </Fill>
+
+        <!-- Draw order in RML is front-to-back (first child draws on top) -->
+        <Node name="root">
+            <!-- ==================== UPPER BODY (waist pivot: 256, 368 for breathing + lean) ==================== -->
+            <Node id="0:10" x="256" y="368" name="upper_body">
+                <Node x="-256" y="-368" name="upper_body_offset">
+
+                    <!-- ==================== HEAD (pivot at neck: 256, 214) ==================== -->
+                    <Node id="0:11" x="256" y="214" name="head_tilt">
+                        <Node id="0:12" name="head_group">
+                            <Node x="-256" y="-214" name="head_offset">
+                                <!-- Dynamic Vector Visor Face -->
+                                <Node name="visor_overlay">
+                                    <Node name="voice_mouth">
+                                        <Shape id="0:16" x="278" y="175" opacity="0" scaleX="0.85" scaleY="0.18" name="mouth_open">
+                                            <PointsPath isClosed="true" name="Path">
+                                                <CubicDetachedVertex x="-15" y="-4.5" inRotation="2.1" inDistance="8" outRotation="0.10" outDistance="10"/>
+                                                <CubicDetachedVertex x="15" y="-4.5" inRotation="3.04" inDistance="10" outRotation="1.04" outDistance="8"/>
+                                                <CubicDetachedVertex x="0" y="11" inRotation="0" inDistance="10" outRotation="3.14159" outDistance="10"/>
+                                            </PointsPath>
+                                            <Fill name="Fill">
+                                                <SolidColor colorValue="FFF5D37D" name="Color"/>
+                                            </Fill>
+                                            <Stroke thickness="2.5" join="round" name="Stroke">
+                                                <SolidColor colorValue="FFF5D37D" name="Color"/>
+                                            </Stroke>
+                                        </Shape>
+                                        <Shape id="0:15" x="278" y="174.75" name="mouth_arc">
+                                            <PointsPath name="Path">
+                                                <CubicDetachedVertex x="-12" y="-1.75" outRotation="0.528075" outDistance="9.26163"/>
+                                                <CubicDetachedVertex x="12" y="-1.75" inRotation="2.61352" inDistance="9.26163"/>
+                                            </PointsPath>
+                                            <Stroke thickness="4" cap="round" name="Stroke">
+                                                <SolidColor colorValue="FFF5D37D" name="Color"/>
+                                            </Stroke>
+                                        </Shape>
+                                    </Node>
+                                    <Shape id="0:14" x="300" y="155" name="eye_right_shape">
+                                        <Rectangle originX="0.5" originY="0.5" width="13.5" height="27" cornerRadiusTL="6.75" name="Path"/>
+                                        <Fill name="Fill">
+                                            <SolidColor colorValue="FFE5B95C" name="Color"/>
+                                        </Fill>
+                                    </Shape>
+                                    <Shape id="0:13" x="256" y="155" name="eye_left_shape">
+                                        <Rectangle originX="0.5" originY="0.5" width="15" height="27" cornerRadiusTL="7.5" name="Path"/>
+                                        <Fill name="Fill">
+                                            <SolidColor colorValue="FFE5B95C" name="Color"/>
+                                        </Fill>
+                                    </Shape>
+                                </Node>
+                                <Image x="177.5" y="72.5" originX="0" originY="0" scaleX="0.5" scaleY="0.5" assetId="0:80" name="head_img"/>
+                            </Node>
+                        </Node>
+                    </Node>
+
+                    <!-- ==================== LEFT SHOULDER CAP (stays seated on torso!) ==================== -->
+                    <Image x="151.5" y="226.0" originX="0" originY="0" scaleX="0.5" scaleY="0.5" assetId="0:83" name="shoulder_left_img"/>
+
+                    <!-- ==================== LEFT ARM (rotates cleanly under shoulder cap, pivot: 176, 272) ==================== -->
+                    <Node id="0:18" x="176" y="272" name="arm_left_upper">
+                        <!-- Left Forearm (pivot elbow: 148, 330 -> delta -28, 58) -->
+                        <Node id="0:19" x="-28" y="58" name="arm_left_forearm">
+                            <!-- Left Wrist + Solo Hand Swap (pivot wrist: 135, 390 -> delta -13, 60) -->
+                            <Node id="0:20" x="-13" y="60" name="hand_left_wrist">
+                                <Solo activeComponentId="0:90" name="hand_left_solo" id="0:24">
+                                    <Image id="0:90" x="-27.0" y="-5.5" originX="0" originY="0" scaleX="0.5" scaleY="0.5" assetId="0:86" name="hl_relaxed"/>
+                                    <Image id="0:91" x="0" y="0" originX="0.45" originY="0.90" rotation="3.14159" scaleX="0.5" scaleY="0.5" assetId="0:181" name="hl_wave"/>
+                                    <Image id="0:92" x="0" y="0" originX="0.16" originY="0.86" rotation="2.20" scaleX="0.5" scaleY="0.5" assetId="0:182" name="hl_open"/>
+                                </Solo>
+                            </Node>
+                            <Node x="-148" y="-330" name="arm_left_forearm_art">
+                                <Image x="117.0" y="314.0" originX="0" originY="0" scaleX="0.5" scaleY="0.5" assetId="0:85" name="arm_left_forearm_img"/>
+                            </Node>
+                        </Node>
+                        <Node x="-176" y="-272" name="arm_left_upper_art">
+                            <Image x="129.5" y="255.0" originX="0" originY="0" scaleX="0.5" scaleY="0.5" assetId="0:84" name="arm_left_upper_img"/>
+                        </Node>
+                    </Node>
+
+                    <!-- ==================== TORSO + COLLAR + NECK ==================== -->
+                    <Image x="177.0" y="194.0" originX="0" originY="0" scaleX="0.5" scaleY="0.5" assetId="0:81" name="torso_img"/>
+
+                    <!-- ==================== RIGHT SHOULDER CAP (stays seated on torso!) ==================== -->
+                    <Image x="314.0" y="228.5" originX="0" originY="0" scaleX="0.5" scaleY="0.5" assetId="0:87" name="shoulder_right_img"/>
+
+                    <!-- ==================== RIGHT ARM (rotates cleanly under shoulder cap, pivot: 332, 270) ==================== -->
+                    <Node id="0:21" x="332" y="270" name="arm_right_upper">
+                        <!-- Right Forearm (pivot elbow: 346, 330 -> delta 14, 60) -->
+                        <Node id="0:22" x="14" y="60" name="arm_right_forearm">
+                            <!-- Right Wrist + Solo Hand Swap (pivot wrist: 374, 386 -> delta 28, 56) -->
+                            <Node id="0:23" x="28" y="56" name="hand_right_wrist">
+                                <Solo activeComponentId="0:93" name="hand_right_solo" id="0:25">
+                                    <Image id="0:93" x="-20.0" y="-10.5" originX="0" originY="0" scaleX="0.5" scaleY="0.5" assetId="0:180" name="hr_relaxed"/>
+                                    <Image id="0:94" x="0" y="0" originX="0.84" originY="0.86" rotation="-2.20" scaleX="0.5" scaleY="0.5" assetId="0:183" name="hr_open"/>
+                                    <Image id="0:95" x="0" y="0" originX="0.10" originY="0.52" rotation="1.5708" scaleX="0.5" scaleY="0.5" assetId="0:184" name="hr_point"/>
+                                </Solo>
+                            </Node>
+                            <Node x="-346" y="-330" name="arm_right_forearm_art">
+                                <Image x="326.0" y="315.0" originX="0" originY="0" scaleX="0.5" scaleY="0.5" assetId="0:89" name="arm_right_forearm_img"/>
+                            </Node>
+                        </Node>
+                        <Node x="-332" y="-270" name="arm_right_upper_art">
+                            <Image x="316.0" y="254.0" originX="0" originY="0" scaleX="0.5" scaleY="0.5" assetId="0:88" name="arm_right_upper_img"/>
+                        </Node>
+                    </Node>
+
+                </Node>
+            </Node>
+
+            <!-- ==================== LEGS + PELVIS (planted base, overlapped cleanly into waist) ==================== -->
+            <Image x="178.5" y="352.0" originX="0" originY="0" scaleX="0.5" scaleY="0.5" assetId="0:82" name="legs_pelvis_img"/>
+        </Node>
+
+        <!-- ==================== STATE MACHINE (JarvisSM) ==================== -->
+        <StateMachine name="JarvisSM" id="0:50">
+            <!-- Layer 1: Base mode (0=idle, 1=listening, 2=thinking, 3=speaking) -->
+            <StateMachineLayer name="Base" id="0:51">
+                <EntryState x="0" y="0">
+                    <StateTransition stateToId="0:60"/>
+                </EntryState>
+                <AnyState x="200" y="-160">
+                    <StateTransition stateToId="0:60" duration="180">
+                        <TransitionViewModelCondition opValue="equal">
+                            <TransitionPropertyViewModelComparator>
+                                <BindablePropertyNumber>
+                                    <DataBindContext sourcePathIds="0:40-0:42" propertyKey="636"/>
+                                </BindablePropertyNumber>
+                            </TransitionPropertyViewModelComparator>
+                            <TransitionValueNumberComparator value="0"/>
+                        </TransitionViewModelCondition>
+                    </StateTransition>
+                    <StateTransition stateToId="0:61" duration="180">
+                        <TransitionViewModelCondition opValue="equal">
+                            <TransitionPropertyViewModelComparator>
+                                <BindablePropertyNumber>
+                                    <DataBindContext sourcePathIds="0:40-0:42" propertyKey="636"/>
+                                </BindablePropertyNumber>
+                            </TransitionPropertyViewModelComparator>
+                            <TransitionValueNumberComparator value="1"/>
+                        </TransitionViewModelCondition>
+                    </StateTransition>
+                    <StateTransition stateToId="0:62" duration="180">
+                        <TransitionViewModelCondition opValue="equal">
+                            <TransitionPropertyViewModelComparator>
+                                <BindablePropertyNumber>
+                                    <DataBindContext sourcePathIds="0:40-0:42" propertyKey="636"/>
+                                </BindablePropertyNumber>
+                            </TransitionPropertyViewModelComparator>
+                            <TransitionValueNumberComparator value="2"/>
+                        </TransitionViewModelCondition>
+                    </StateTransition>
+                    <StateTransition stateToId="0:63" duration="180">
+                        <TransitionViewModelCondition opValue="equal">
+                            <TransitionPropertyViewModelComparator>
+                                <BindablePropertyNumber>
+                                    <DataBindContext sourcePathIds="0:40-0:42" propertyKey="636"/>
+                                </BindablePropertyNumber>
+                            </TransitionPropertyViewModelComparator>
+                            <TransitionValueNumberComparator value="3"/>
+                        </TransitionViewModelCondition>
+                    </StateTransition>
+                </AnyState>
+                <ExitState x="840" y="-160"/>
+                <AnimationState x="160" y="0" animationId="0:100" id="0:60"/>
+                <AnimationState x="360" y="0" animationId="0:101" id="0:61"/>
+                <AnimationState x="560" y="0" animationId="0:102" id="0:62"/>
+                <AnimationState x="760" y="0" animationId="0:103" id="0:63"/>
+            </StateMachineLayer>
+
+            <!-- Layer 2: VoiceMouth & Nod (3-point 1D Blend driven by energy 0..100 — zero ghosting!) -->
+            <StateMachineLayer name="VoiceMouth" id="0:52">
+                <EntryState x="0" y="0">
+                    <StateTransition stateToId="0:64"/>
+                </EntryState>
+                <AnyState x="200" y="-140"/>
+                <ExitState x="420" y="-140"/>
+                <BlendState1DViewModel x="200" y="0" id="0:64">
+                    <BindablePropertyNumber>
+                        <DataBindContext sourcePathIds="0:40-0:44" propertyKey="636"/>
+                    </BindablePropertyNumber>
+                    <BlendAnimation1D animationId="0:104" value="0"/>
+                    <BlendAnimation1D animationId="0:114" value="14"/>
+                    <BlendAnimation1D animationId="0:105" value="100"/>
+                </BlendState1DViewModel>
+            </StateMachineLayer>
+
+            <!-- Layer 3: Blink (Trigger) -->
+            <StateMachineLayer name="Blink" id="0:53">
+                <EntryState x="0" y="0">
+                    <StateTransition stateToId="0:65"/>
+                </EntryState>
+                <AnyState x="200" y="-140"/>
+                <ExitState x="440" y="-140"/>
+                <AnimationState x="180" y="0" animationId="0:106" id="0:65">
+                    <StateTransition stateToId="0:66" duration="0">
+                        <TransitionViewModelCondition opValue="equal">
+                            <TransitionPropertyViewModelComparator>
+                                <BindablePropertyTrigger>
+                                    <DataBindContext sourcePathIds="0:40-0:46" propertyKey="686"/>
+                                </BindablePropertyTrigger>
+                            </TransitionPropertyViewModelComparator>
+                            <TransitionValueTriggerComparator/>
+                        </TransitionViewModelCondition>
+                    </StateTransition>
+                </AnimationState>
+                <AnimationState x="420" y="0" animationId="0:107" reset="true" id="0:66">
+                    <StateTransition stateToId="0:65" duration="0" exitTime="200" enableExitTime="true"/>
+                </AnimationState>
+            </StateMachineLayer>
+
+            <!-- Layer 4: Gestures + Solo Hand Swaps + Torso Weight-Shift (0=none, 1=wave, 2=explain, 3=point) -->
+            <StateMachineLayer name="Gestures" id="0:54">
+                <EntryState x="0" y="0">
+                    <StateTransition stateToId="0:67"/>
+                </EntryState>
+                <AnyState x="200" y="-160">
+                    <StateTransition stateToId="0:67" duration="220">
+                        <TransitionViewModelCondition opValue="equal">
+                            <TransitionPropertyViewModelComparator>
+                                <BindablePropertyNumber>
+                                    <DataBindContext sourcePathIds="0:40-0:43" propertyKey="636"/>
+                                </BindablePropertyNumber>
+                            </TransitionPropertyViewModelComparator>
+                            <TransitionValueNumberComparator value="0"/>
+                        </TransitionViewModelCondition>
+                    </StateTransition>
+                    <StateTransition stateToId="0:68" duration="220">
+                        <TransitionViewModelCondition opValue="equal">
+                            <TransitionPropertyViewModelComparator>
+                                <BindablePropertyNumber>
+                                    <DataBindContext sourcePathIds="0:40-0:43" propertyKey="636"/>
+                                </BindablePropertyNumber>
+                            </TransitionPropertyViewModelComparator>
+                            <TransitionValueNumberComparator value="1"/>
+                        </TransitionViewModelCondition>
+                    </StateTransition>
+                    <StateTransition stateToId="0:69" duration="220">
+                        <TransitionViewModelCondition opValue="equal">
+                            <TransitionPropertyViewModelComparator>
+                                <BindablePropertyNumber>
+                                    <DataBindContext sourcePathIds="0:40-0:43" propertyKey="636"/>
+                                </BindablePropertyNumber>
+                            </TransitionPropertyViewModelComparator>
+                            <TransitionValueNumberComparator value="2"/>
+                        </TransitionViewModelCondition>
+                    </StateTransition>
+                    <StateTransition stateToId="0:70" duration="220">
+                        <TransitionViewModelCondition opValue="equal">
+                            <TransitionPropertyViewModelComparator>
+                                <BindablePropertyNumber>
+                                    <DataBindContext sourcePathIds="0:40-0:43" propertyKey="636"/>
+                                </BindablePropertyNumber>
+                            </TransitionPropertyViewModelComparator>
+                            <TransitionValueNumberComparator value="3"/>
+                        </TransitionViewModelCondition>
+                    </StateTransition>
+                </AnyState>
+                <ExitState x="840" y="-160"/>
+                <AnimationState x="160" y="0" animationId="0:108" id="0:67"/>
+                <AnimationState x="360" y="0" animationId="0:109" id="0:68"/>
+                <AnimationState x="560" y="0" animationId="0:110" id="0:69"/>
+                <AnimationState x="760" y="0" animationId="0:111" id="0:70"/>
+            </StateMachineLayer>
+
+            <!-- Layer 5: HeadTilt (1D Blend driven by headTilt 0..100, 50=neutral) -->
+            <StateMachineLayer name="HeadTilt" id="0:55">
+                <EntryState x="0" y="0">
+                    <StateTransition stateToId="0:71"/>
+                </EntryState>
+                <AnyState x="200" y="-140"/>
+                <ExitState x="420" y="-140"/>
+                <BlendState1DViewModel x="200" y="0" id="0:71">
+                    <BindablePropertyNumber>
+                        <DataBindContext sourcePathIds="0:40-0:45" propertyKey="636"/>
+                    </BindablePropertyNumber>
+                    <BlendAnimation1D animationId="0:112" value="0"/>
+                    <BlendAnimation1D animationId="0:113" value="100"/>
+                </BlendState1DViewModel>
+            </StateMachineLayer>
+        </StateMachine>
+
+        <!-- ==================== TIMELINES ==================== -->
+        <!-- 0:100 idle -->
+        <LinearAnimation fps="60" duration="180" loopValue="loop" name="idle" id="0:100">
+            <KeyedObject objectId="0:10">
+                <KeyedProperty propertyKey="14">
+                    <KeyFrameDouble value="368" frame="0" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="365.5" frame="90" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="368" frame="180" interpolationType="linear"/>
+                </KeyedProperty>
+            </KeyedObject>
+            <KeyedObject objectId="0:12">
+                <KeyedProperty propertyKey="14">
+                    <KeyFrameDouble value="0" frame="0" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="-2" frame="95" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="0" frame="180" interpolationType="linear"/>
+                </KeyedProperty>
+            </KeyedObject>
+            <KeyedObject objectId="0:13">
+                <KeyedProperty propertyKey="13"><KeyFrameDouble value="256" frame="0" interpolationType="hold"/></KeyedProperty>
+                <KeyedProperty propertyKey="14"><KeyFrameDouble value="155" frame="0" interpolationType="hold"/></KeyedProperty>
+                <KeyedProperty propertyKey="16"><KeyFrameDouble value="1" frame="0" interpolationType="hold"/></KeyedProperty>
+            </KeyedObject>
+            <KeyedObject objectId="0:14">
+                <KeyedProperty propertyKey="13"><KeyFrameDouble value="300" frame="0" interpolationType="hold"/></KeyedProperty>
+                <KeyedProperty propertyKey="14"><KeyFrameDouble value="155" frame="0" interpolationType="hold"/></KeyedProperty>
+                <KeyedProperty propertyKey="16"><KeyFrameDouble value="1" frame="0" interpolationType="hold"/></KeyedProperty>
+            </KeyedObject>
+        </LinearAnimation>
+
+        <!-- 0:101 listening -->
+        <LinearAnimation fps="60" duration="108" loopValue="loop" name="listening" id="0:101">
+            <KeyedObject objectId="0:10">
+                <KeyedProperty propertyKey="14">
+                    <KeyFrameDouble value="368" frame="0" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="366" frame="54" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="368" frame="108" interpolationType="linear"/>
+                </KeyedProperty>
+            </KeyedObject>
+            <KeyedObject objectId="0:12"><KeyedProperty propertyKey="14"><KeyFrameDouble value="1.5" frame="0" interpolationType="hold"/></KeyedProperty></KeyedObject>
+            <KeyedObject objectId="0:13">
+                <KeyedProperty propertyKey="13"><KeyFrameDouble value="256" frame="0" interpolationType="hold"/></KeyedProperty>
+                <KeyedProperty propertyKey="14"><KeyFrameDouble value="155" frame="0" interpolationType="hold"/></KeyedProperty>
+                <KeyedProperty propertyKey="16"><KeyFrameDouble value="1.08" frame="0" interpolationType="hold"/></KeyedProperty>
+            </KeyedObject>
+            <KeyedObject objectId="0:14">
+                <KeyedProperty propertyKey="13"><KeyFrameDouble value="300" frame="0" interpolationType="hold"/></KeyedProperty>
+                <KeyedProperty propertyKey="14"><KeyFrameDouble value="155" frame="0" interpolationType="hold"/></KeyedProperty>
+                <KeyedProperty propertyKey="16"><KeyFrameDouble value="1.08" frame="0" interpolationType="hold"/></KeyedProperty>
+            </KeyedObject>
+        </LinearAnimation>
+
+        <!-- 0:102 thinking -->
+        <LinearAnimation fps="60" duration="120" loopValue="loop" name="thinking" id="0:102">
+            <KeyedObject objectId="0:10">
+                <KeyedProperty propertyKey="14">
+                    <KeyFrameDouble value="368" frame="0" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="366" frame="60" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="368" frame="120" interpolationType="linear"/>
+                </KeyedProperty>
+            </KeyedObject>
+            <KeyedObject objectId="0:12"><KeyedProperty propertyKey="14"><KeyFrameDouble value="-1" frame="0" interpolationType="hold"/></KeyedProperty></KeyedObject>
+            <KeyedObject objectId="0:13">
+                <KeyedProperty propertyKey="13"><KeyFrameDouble value="260" frame="0" interpolationType="hold"/></KeyedProperty>
+                <KeyedProperty propertyKey="14"><KeyFrameDouble value="151" frame="0" interpolationType="hold"/></KeyedProperty>
+                <KeyedProperty propertyKey="16"><KeyFrameDouble value="1" frame="0" interpolationType="hold"/></KeyedProperty>
+            </KeyedObject>
+            <KeyedObject objectId="0:14">
+                <KeyedProperty propertyKey="13"><KeyFrameDouble value="304" frame="0" interpolationType="hold"/></KeyedProperty>
+                <KeyedProperty propertyKey="14"><KeyFrameDouble value="151" frame="0" interpolationType="hold"/></KeyedProperty>
+                <KeyedProperty propertyKey="16"><KeyFrameDouble value="1" frame="0" interpolationType="hold"/></KeyedProperty>
+            </KeyedObject>
+        </LinearAnimation>
+
+        <!-- 0:103 speaking -->
+        <LinearAnimation fps="60" duration="120" loopValue="loop" name="speaking" id="0:103">
+            <KeyedObject objectId="0:10">
+                <KeyedProperty propertyKey="14">
+                    <KeyFrameDouble value="368" frame="0" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="365.5" frame="60" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="368" frame="120" interpolationType="linear"/>
+                </KeyedProperty>
+            </KeyedObject>
+            <KeyedObject objectId="0:12">
+                <KeyedProperty propertyKey="14">
+                    <KeyFrameDouble value="0" frame="0" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="-3.5" frame="60" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="0" frame="120" interpolationType="linear"/>
+                </KeyedProperty>
+            </KeyedObject>
+            <KeyedObject objectId="0:13">
+                <KeyedProperty propertyKey="13">
+                    <KeyFrameDouble value="256" frame="0" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="258.5" frame="50" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="255" frame="90" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="256" frame="120" interpolationType="linear"/>
+                </KeyedProperty>
+                <KeyedProperty propertyKey="14">
+                    <KeyFrameDouble value="155" frame="0" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="153.5" frame="60" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="155" frame="120" interpolationType="linear"/>
+                </KeyedProperty>
+                <KeyedProperty propertyKey="16"><KeyFrameDouble value="1.05" frame="0" interpolationType="hold"/></KeyedProperty>
+            </KeyedObject>
+            <KeyedObject objectId="0:14">
+                <KeyedProperty propertyKey="13">
+                    <KeyFrameDouble value="300" frame="0" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="302.5" frame="50" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="299" frame="90" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="300" frame="120" interpolationType="linear"/>
+                </KeyedProperty>
+                <KeyedProperty propertyKey="14">
+                    <KeyFrameDouble value="155" frame="0" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="153.5" frame="60" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="155" frame="120" interpolationType="linear"/>
+                </KeyedProperty>
+                <KeyedProperty propertyKey="16"><KeyFrameDouble value="1.05" frame="0" interpolationType="hold"/></KeyedProperty>
+            </KeyedObject>
+        </LinearAnimation>
+
+        <!-- 0:104 mouth_closed (energy = 0) -->
+        <LinearAnimation fps="60" duration="1" name="mouth_closed" id="0:104">
+            <KeyedObject objectId="0:15"><KeyedProperty propertyKey="18"><KeyFrameDouble value="1" frame="0" interpolationType="hold"/></KeyedProperty></KeyedObject>
+            <KeyedObject objectId="0:16">
+                <KeyedProperty propertyKey="18"><KeyFrameDouble value="0" frame="0" interpolationType="hold"/></KeyedProperty>
+                <KeyedProperty propertyKey="16"><KeyFrameDouble value="0.85" frame="0" interpolationType="hold"/></KeyedProperty>
+                <KeyedProperty propertyKey="17"><KeyFrameDouble value="0.16" frame="0" interpolationType="hold"/></KeyedProperty>
+            </KeyedObject>
+            <KeyedObject objectId="0:12"><KeyedProperty propertyKey="15"><KeyFrameDouble value="0" frame="0" interpolationType="hold"/></KeyedProperty></KeyedObject>
+        </LinearAnimation>
+
+        <!-- 0:114 mouth_crack (energy = 14) -->
+        <LinearAnimation fps="60" duration="1" name="mouth_crack" id="0:114">
+            <KeyedObject objectId="0:15"><KeyedProperty propertyKey="18"><KeyFrameDouble value="0" frame="0" interpolationType="hold"/></KeyedProperty></KeyedObject>
+            <KeyedObject objectId="0:16">
+                <KeyedProperty propertyKey="18"><KeyFrameDouble value="1" frame="0" interpolationType="hold"/></KeyedProperty>
+                <KeyedProperty propertyKey="16"><KeyFrameDouble value="0.92" frame="0" interpolationType="hold"/></KeyedProperty>
+                <KeyedProperty propertyKey="17"><KeyFrameDouble value="0.28" frame="0" interpolationType="hold"/></KeyedProperty>
+            </KeyedObject>
+            <KeyedObject objectId="0:12"><KeyedProperty propertyKey="15"><KeyFrameDouble value="-0.012" frame="0" interpolationType="hold"/></KeyedProperty></KeyedObject>
+        </LinearAnimation>
+
+        <!-- 0:105 mouth_wide (energy = 100) -->
+        <LinearAnimation fps="60" duration="1" name="mouth_wide" id="0:105">
+            <KeyedObject objectId="0:15"><KeyedProperty propertyKey="18"><KeyFrameDouble value="0" frame="0" interpolationType="hold"/></KeyedProperty></KeyedObject>
+            <KeyedObject objectId="0:16">
+                <KeyedProperty propertyKey="18"><KeyFrameDouble value="1" frame="0" interpolationType="hold"/></KeyedProperty>
+                <KeyedProperty propertyKey="16"><KeyFrameDouble value="1.15" frame="0" interpolationType="hold"/></KeyedProperty>
+                <KeyedProperty propertyKey="17"><KeyFrameDouble value="1.12" frame="0" interpolationType="hold"/></KeyedProperty>
+            </KeyedObject>
+            <KeyedObject objectId="0:12"><KeyedProperty propertyKey="15"><KeyFrameDouble value="-0.075" frame="0" interpolationType="hold"/></KeyedProperty></KeyedObject>
+        </LinearAnimation>
+
+        <!-- 0:106 blink_open -->
+        <LinearAnimation fps="60" duration="1" name="blink_open" id="0:106">
+            <KeyedObject objectId="0:13"><KeyedProperty propertyKey="17"><KeyFrameDouble value="1" frame="0" interpolationType="hold"/></KeyedProperty></KeyedObject>
+            <KeyedObject objectId="0:14"><KeyedProperty propertyKey="17"><KeyFrameDouble value="1" frame="0" interpolationType="hold"/></KeyedProperty></KeyedObject>
+        </LinearAnimation>
+
+        <!-- 0:107 blink_close -->
+        <LinearAnimation fps="60" duration="12" loopValue="oneShot" name="blink_close" id="0:107">
+            <KeyedObject objectId="0:13">
+                <KeyedProperty propertyKey="17">
+                    <KeyFrameDouble value="1" frame="0" interpolationType="cubic"><CubicEaseInterpolator x1="0.4" y1="0" x2="1" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="0.08" frame="6" interpolationType="cubic"><CubicEaseInterpolator x1="0" y1="0" x2="0.6" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="1" frame="12" interpolationType="linear"/>
+                </KeyedProperty>
+            </KeyedObject>
+            <KeyedObject objectId="0:14">
+                <KeyedProperty propertyKey="17">
+                    <KeyFrameDouble value="1" frame="0" interpolationType="cubic"><CubicEaseInterpolator x1="0.4" y1="0" x2="1" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="0.08" frame="6" interpolationType="cubic"><CubicEaseInterpolator x1="0" y1="0" x2="0.6" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="1" frame="12" interpolationType="linear"/>
+                </KeyedProperty>
+            </KeyedObject>
+        </LinearAnimation>
+
+        <!-- 0:108 gesture_none (exact relaxed A-pose + relaxed hands) -->
+        <LinearAnimation fps="60" duration="1" name="gesture_none" id="0:108">
+            <KeyedObject objectId="0:10"><KeyedProperty propertyKey="15"><KeyFrameDouble value="0" frame="0" interpolationType="hold"/></KeyedProperty></KeyedObject>
+            <KeyedObject objectId="0:18"><KeyedProperty propertyKey="15"><KeyFrameDouble value="0" frame="0" interpolationType="hold"/></KeyedProperty></KeyedObject>
+            <KeyedObject objectId="0:19"><KeyedProperty propertyKey="15"><KeyFrameDouble value="0" frame="0" interpolationType="hold"/></KeyedProperty></KeyedObject>
+            <KeyedObject objectId="0:20"><KeyedProperty propertyKey="15"><KeyFrameDouble value="0" frame="0" interpolationType="hold"/></KeyedProperty></KeyedObject>
+            <KeyedObject objectId="0:21"><KeyedProperty propertyKey="15"><KeyFrameDouble value="0" frame="0" interpolationType="hold"/></KeyedProperty></KeyedObject>
+            <KeyedObject objectId="0:22"><KeyedProperty propertyKey="15"><KeyFrameDouble value="0" frame="0" interpolationType="hold"/></KeyedProperty></KeyedObject>
+            <KeyedObject objectId="0:23"><KeyedProperty propertyKey="15"><KeyFrameDouble value="0" frame="0" interpolationType="hold"/></KeyedProperty></KeyedObject>
+            <KeyedObject objectId="0:24"><KeyedProperty propertyKey="296"><KeyFrameId value="0:90" frame="0"/></KeyedProperty></KeyedObject>
+            <KeyedObject objectId="0:25"><KeyedProperty propertyKey="296"><KeyFrameId value="0:93" frame="0"/></KeyedProperty></KeyedObject>
+        </LinearAnimation>
+
+        <!-- 0:109 gesture_wave (palm-forward wave hand via Solo + secondary wrist lag + torso weight shift!) -->
+        <LinearAnimation fps="60" duration="42" loopValue="loop" name="gesture_wave" id="0:109">
+            <!-- Subtle torso lean into greeting -->
+            <KeyedObject objectId="0:10">
+                <KeyedProperty propertyKey="15">
+                    <KeyFrameDouble value="0.025" frame="0" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="0.042" frame="21" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="0.025" frame="42" interpolationType="linear"/>
+                </KeyedProperty>
+            </KeyedObject>
+            <KeyedObject objectId="0:18">
+                <KeyedProperty propertyKey="15">
+                    <KeyFrameDouble value="1.20" frame="0" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="1.30" frame="21" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="1.20" frame="42" interpolationType="linear"/>
+                </KeyedProperty>
+            </KeyedObject>
+            <KeyedObject objectId="0:19">
+                <KeyedProperty propertyKey="15">
+                    <KeyFrameDouble value="1.32" frame="0" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="1.64" frame="21" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="1.32" frame="42" interpolationType="linear"/>
+                </KeyedProperty>
+            </KeyedObject>
+            <!-- Secondary wrist drag (lags 5 frames behind forearm for real human motion!) -->
+            <KeyedObject objectId="0:20">
+                <KeyedProperty propertyKey="15">
+                    <KeyFrameDouble value="0.22" frame="0" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="0.06" frame="6" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="0.34" frame="27" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="0.22" frame="42" interpolationType="linear"/>
+                </KeyedProperty>
+            </KeyedObject>
+            <KeyedObject objectId="0:21">
+                <KeyedProperty propertyKey="15">
+                    <KeyFrameDouble value="-0.05" frame="0" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="-0.09" frame="21" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="-0.05" frame="42" interpolationType="linear"/>
+                </KeyedProperty>
+            </KeyedObject>
+            <KeyedObject objectId="0:22"><KeyedProperty propertyKey="15"><KeyFrameDouble value="0.06" frame="0" interpolationType="hold"/></KeyedProperty></KeyedObject>
+            <KeyedObject objectId="0:23"><KeyedProperty propertyKey="15"><KeyFrameDouble value="0" frame="0" interpolationType="hold"/></KeyedProperty></KeyedObject>
+            <!-- Swap left hand to palm-forward waving hand (thumb on inner side!) -->
+            <KeyedObject objectId="0:24"><KeyedProperty propertyKey="296"><KeyFrameId value="0:91" frame="0"/></KeyedProperty></KeyedObject>
+            <KeyedObject objectId="0:25"><KeyedProperty propertyKey="296"><KeyFrameId value="0:93" frame="0"/></KeyedProperty></KeyedObject>
+        </LinearAnimation>
+
+        <!-- 0:110 gesture_explain (asymmetric conversational presenter + open-palm Solo hand + wrist follow-through!) -->
+        <LinearAnimation fps="60" duration="90" loopValue="loop" name="gesture_explain" id="0:110">
+            <KeyedObject objectId="0:10">
+                <KeyedProperty propertyKey="15">
+                    <KeyFrameDouble value="-0.02" frame="0" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="0.025" frame="45" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="-0.02" frame="90" interpolationType="linear"/>
+                </KeyedProperty>
+            </KeyedObject>
+            <KeyedObject objectId="0:18">
+                <KeyedProperty propertyKey="15">
+                    <KeyFrameDouble value="0.14" frame="0" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="0.28" frame="34" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="0.18" frame="64" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="0.14" frame="90" interpolationType="linear"/>
+                </KeyedProperty>
+            </KeyedObject>
+            <KeyedObject objectId="0:19">
+                <KeyedProperty propertyKey="15">
+                    <KeyFrameDouble value="-0.44" frame="0" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="-0.74" frame="38" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="-0.52" frame="68" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="-0.44" frame="90" interpolationType="linear"/>
+                </KeyedProperty>
+            </KeyedObject>
+            <!-- Left wrist lag -->
+            <KeyedObject objectId="0:20">
+                <KeyedProperty propertyKey="15">
+                    <KeyFrameDouble value="-0.08" frame="0" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="-0.22" frame="44" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="-0.08" frame="90" interpolationType="linear"/>
+                </KeyedProperty>
+            </KeyedObject>
+            <KeyedObject objectId="0:21">
+                <KeyedProperty propertyKey="15">
+                    <KeyFrameDouble value="-0.08" frame="0" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="-0.17" frame="48" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="-0.10" frame="74" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="-0.08" frame="90" interpolationType="linear"/>
+                </KeyedProperty>
+            </KeyedObject>
+            <KeyedObject objectId="0:22">
+                <KeyedProperty propertyKey="15">
+                    <KeyFrameDouble value="-0.10" frame="0" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="-0.24" frame="52" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="-0.14" frame="76" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="-0.10" frame="90" interpolationType="linear"/>
+                </KeyedProperty>
+            </KeyedObject>
+            <KeyedObject objectId="0:23">
+                <KeyedProperty propertyKey="15">
+                    <KeyFrameDouble value="0.06" frame="0" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="0.18" frame="56" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="0.06" frame="90" interpolationType="linear"/>
+                </KeyedProperty>
+            </KeyedObject>
+            <!-- Keep relaxed hands at waist height so open palm never hangs downward -->
+            <KeyedObject objectId="0:24"><KeyedProperty propertyKey="296"><KeyFrameId value="0:90" frame="0"/></KeyedProperty></KeyedObject>
+            <KeyedObject objectId="0:25"><KeyedProperty propertyKey="296"><KeyFrameId value="0:93" frame="0"/></KeyedProperty></KeyedObject>
+        </LinearAnimation>
+
+        <!-- 0:111 gesture_point (confident presenter point + Solo pointing hand!) -->
+        <LinearAnimation fps="60" duration="90" loopValue="loop" name="gesture_point" id="0:111">
+            <KeyedObject objectId="0:10"><KeyedProperty propertyKey="15"><KeyFrameDouble value="0.03" frame="0" interpolationType="hold"/></KeyedProperty></KeyedObject>
+            <KeyedObject objectId="0:18"><KeyedProperty propertyKey="15"><KeyFrameDouble value="0.08" frame="0" interpolationType="hold"/></KeyedProperty></KeyedObject>
+            <KeyedObject objectId="0:19"><KeyedProperty propertyKey="15"><KeyFrameDouble value="-0.25" frame="0" interpolationType="hold"/></KeyedProperty></KeyedObject>
+            <KeyedObject objectId="0:20"><KeyedProperty propertyKey="15"><KeyFrameDouble value="0" frame="0" interpolationType="hold"/></KeyedProperty></KeyedObject>
+            <KeyedObject objectId="0:21">
+                <KeyedProperty propertyKey="15">
+                    <KeyFrameDouble value="-0.92" frame="0" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="-1.00" frame="45" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="-0.92" frame="90" interpolationType="linear"/>
+                </KeyedProperty>
+            </KeyedObject>
+            <KeyedObject objectId="0:22"><KeyedProperty propertyKey="15"><KeyFrameDouble value="-0.14" frame="0" interpolationType="hold"/></KeyedProperty></KeyedObject>
+            <KeyedObject objectId="0:23"><KeyedProperty propertyKey="15"><KeyFrameDouble value="-0.08" frame="0" interpolationType="hold"/></KeyedProperty></KeyedObject>
+            <KeyedObject objectId="0:24"><KeyedProperty propertyKey="296"><KeyFrameId value="0:90" frame="0"/></KeyedProperty></KeyedObject>
+            <KeyedObject objectId="0:25"><KeyedProperty propertyKey="296"><KeyFrameId value="0:95" frame="0"/></KeyedProperty></KeyedObject>
+        </LinearAnimation>
+
+        <!-- 0:112 tilt_left (headTilt = 0 -> -9 deg) -->
+        <LinearAnimation fps="60" duration="1" name="tilt_left" id="0:112">
+            <KeyedObject objectId="0:11"><KeyedProperty propertyKey="15"><KeyFrameDouble value="-0.16" frame="0" interpolationType="hold"/></KeyedProperty></KeyedObject>
+        </LinearAnimation>
+
+        <!-- 0:113 tilt_right (headTilt = 100 -> +9 deg) -->
+        <LinearAnimation fps="60" duration="1" name="tilt_right" id="0:113">
+            <KeyedObject objectId="0:11"><KeyedProperty propertyKey="15"><KeyFrameDouble value="0.16" frame="0" interpolationType="hold"/></KeyedProperty></KeyedObject>
+        </LinearAnimation>
+    </Artboard>
+
+    <!-- ==================== VIEW MODEL (Jarvis) ==================== -->
+    <ViewModel defaultInstanceId="0:41" name="Jarvis" id="0:40">
+        <ViewModelPropertyNumber name="mode" id="0:42"/>
+        <ViewModelPropertyNumber name="gesture" id="0:43"/>
+        <ViewModelPropertyNumber name="energy" id="0:44"/>
+        <ViewModelPropertyNumber name="headTilt" id="0:45"/>
+        <ViewModelPropertyTrigger name="blink" id="0:46"/>
+
+        <ViewModelInstance exports="true" name="Default" id="0:41">
+            <ViewModelInstanceNumber propertyValue="0" viewModelPropertyId="0:42"/>
+            <ViewModelInstanceNumber propertyValue="0" viewModelPropertyId="0:43"/>
+            <ViewModelInstanceNumber propertyValue="0" viewModelPropertyId="0:44"/>
+            <ViewModelInstanceNumber propertyValue="50" viewModelPropertyId="0:45"/>
+            <ViewModelInstanceTrigger viewModelPropertyId="0:46"/>
+        </ViewModelInstance>
+    </ViewModel>
+</Rive>
