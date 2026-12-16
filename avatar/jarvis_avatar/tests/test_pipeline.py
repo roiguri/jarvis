@@ -115,8 +115,8 @@ def test_infer_conversational_cues() -> None:
 
 
 def test_apply_pronunciations_rewrites_whole_words_only() -> None:
-    assert apply_pronunciations("Good evening, Roi.") == "Good evening, Ro-ee."
-    assert apply_pronunciations("Android stays intact, roi!") == "Android stays intact, Ro-ee!"
+    assert apply_pronunciations("Good evening, Roi.") == "Good evening, Rowey."
+    assert apply_pronunciations("Android stays intact, roi!") == "Android stays intact, Rowey!"
 
 
 def test_bilingual_auto_voice_selection() -> None:
