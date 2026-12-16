@@ -10,7 +10,7 @@ import wave
 from jarvis_avatar.analyze import analyze_audio
 from jarvis_avatar.live_server import infer_conversational_cues, serve_live_playground
 from jarvis_avatar.script_parser import parse_script
-from jarvis_avatar.tts import resolve_edge_settings
+from jarvis_avatar.tts import apply_pronunciations, resolve_edge_settings
 
 
 def _write_test_wav(path: Path, duration_s: float = 2.0, sr: int = 16000) -> Path:
@@ -112,4 +112,9 @@ def test_infer_conversational_cues() -> None:
     assert any(c.gesture == 2 for c in greet_cues)  # explain
     point_cues = infer_conversational_cues("Look right here at your schedule.")
     assert point_cues[0].gesture == 3  # point
+
+
+def test_apply_pronunciations_rewrites_whole_words_only() -> None:
+    assert apply_pronunciations("Good evening, Roi.") == "Good evening, Ro-ee."
+    assert apply_pronunciations("Android stays intact, roi!") == "Android stays intact, Ro-ee!"
 

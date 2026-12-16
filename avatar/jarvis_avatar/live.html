@@ -227,7 +227,7 @@
     </form>
 
     <div class="quick-row">
-      <button class="chip" data-say="[wave] Good evening, sir. How may I assist you today?">Greet</button>
+      <button class="chip" data-say="[wave] Good evening, Roi. How may I assist you today?">Greet</button>
       <button class="chip" data-say="[explain] All systems are nominal and your schedule is clear until three.">Briefing</button>
       <button class="chip" data-say="[point] Look right here — I found the exact file you needed.">Point</button>
       <button class="chip" id="micBtn">Mic</button>
@@ -291,15 +291,17 @@
       parts[name] = img;
     }
 
-    const state = { mode: 0, gesture: 0, energy: 0, crop: 'full', theme: 'dark' };
-    const anim = { waveW: 0, explainW: 0, pointW: 0, energyNorm: 0, eyeScaleY: 1, blinkTimer: 0, nextBlinkAt: 2.2 };
+    const state = { mode: 0, gesture: 0, energy: 0, widthBias: 0.5, crop: 'full', theme: 'dark' };
+    const anim = { waveW: 0, explainW: 0, pointW: 0, mouthOpen: 0, mouthWide: 0.5, eyeScaleY: 1, blinkTimer: 0, nextBlinkAt: 2.2 };
 
     let audioCtx = null;
     let analyser = null;
     let micStream = null;
     let activeAudioEl = null;
     let timeBuf = null;
+    let freqBuf = null;
     let envelope = 0;
+    let widthSmooth = 0.5;
     let adaptivePeak = 0.12;
     let liveAudioActive = false;
     let cueTimers = [];
@@ -309,21 +311,41 @@
       cueTimers = [];
     }
 
-    function updateAudioEnergy() {
-      if (!analyser || !timeBuf) return null;
+    function updateAudioFeatures() {
+      if (!analyser || !timeBuf || !freqBuf) return null;
       analyser.getFloatTimeDomainData(timeBuf);
+      analyser.getByteFrequencyData(freqBuf);
+
       let sumSq = 0;
       for (let i = 0; i < timeBuf.length; i++) sumSq += timeBuf[i] * timeBuf[i];
       const rms = Math.sqrt(sumSq / timeBuf.length);
       if (rms > adaptivePeak) adaptivePeak = rms;
-      else adaptivePeak = Math.max(0.025, adaptivePeak * 0.995);
-      const floor = adaptivePeak * 0.08;
+      else adaptivePeak = Math.max(0.025, adaptivePeak * 0.996);
+
+      const floor = adaptivePeak * 0.10;
       const norm = adaptivePeak > floor ? Math.max(0, (rms - floor) / (adaptivePeak - floor)) : 0;
-      const target = Math.min(1, Math.pow(norm, 0.72));
-      const coeff = target > envelope ? 0.68 : 0.28;
+      const target = Math.min(1, Math.pow(norm, 0.80));
+      // Syllable-rate smoothing (~65ms attack, ~115ms release -> smooth 4-6Hz human rhythm, zero 60Hz buzz)
+      const coeff = target > envelope ? 0.30 : 0.15;
       envelope += coeff * (target - envelope);
-      if (envelope < 0.005) envelope = 0;
-      return envelope * 100;
+      if (envelope < 0.004) envelope = 0;
+
+      // 2-band spectral balance: low-mid (200-900 Hz = round O/U) vs upper-mid (1200-3500 Hz = wide E/I/S)
+      const sr = audioCtx ? audioCtx.sampleRate : 48000;
+      const binHz = sr / analyser.fftSize;
+      const loStart = Math.max(1, Math.floor(200 / binHz));
+      const loEnd = Math.min(freqBuf.length - 1, Math.ceil(900 / binHz));
+      const hiStart = Math.max(1, Math.floor(1200 / binHz));
+      const hiEnd = Math.min(freqBuf.length - 1, Math.ceil(3500 / binHz));
+      let loSum = 0, hiSum = 0;
+      for (let i = loStart; i <= loEnd; i++) loSum += freqBuf[i];
+      for (let i = hiStart; i <= hiEnd; i++) hiSum += freqBuf[i];
+      const loAvg = loSum / Math.max(1, loEnd - loStart + 1);
+      const hiAvg = hiSum / Math.max(1, hiEnd - hiStart + 1);
+      const rawWide = (hiAvg + 8) / (loAvg + hiAvg + 16); // 0 = round O/U, 1 = wide E/I/S
+      widthSmooth += 0.18 * (rawWide - widthSmooth);
+
+      return { energy: envelope * 100, widthBias: widthSmooth };
     }
 
     function setMode(m) {
@@ -350,7 +372,9 @@
       const src = audioCtx.createMediaElementSource(el);
       analyser = audioCtx.createAnalyser();
       analyser.fftSize = 1024;
+      analyser.smoothingTimeConstant = 0.55;
       timeBuf = new Float32Array(analyser.fftSize);
+      freqBuf = new Uint8Array(analyser.frequencyBinCount);
       src.connect(analyser);
       analyser.connect(audioCtx.destination);
       activeAudioEl = el;
@@ -429,7 +453,9 @@
         const src = audioCtx.createMediaStreamSource(micStream);
         analyser = audioCtx.createAnalyser();
         analyser.fftSize = 1024;
+        analyser.smoothingTimeConstant = 0.55;
         timeBuf = new Float32Array(analyser.fftSize);
+        freqBuf = new Uint8Array(analyser.frequencyBinCount);
         src.connect(analyser);
         liveAudioActive = true;
         micBtn.textContent = 'Stop Mic';
@@ -496,7 +522,7 @@
       ctx.drawImage(img, -w * ox, -h * oy, w, h);
       ctx.restore();
     }
-    function drawFace(eyeOx, eyeOy, eyeSx, eyeSy, eNorm) {
+    function drawFace(eyeOx, eyeOy, eyeSx, eyeSy, open, wide) {
       ctx.fillStyle = '#E5B95C';
       for (const [cx, cy, bw] of [[256 + eyeOx, 155 + eyeOy, 15], [300 + eyeOx, 155 + eyeOy, 13.5]]) {
         const w = bw * eyeSx, h = Math.max(2.2, 27 * eyeSy);
@@ -504,31 +530,36 @@
         ctx.roundRect(cx - w * 0.5, cy - h * 0.5, w, h, Math.min(w, h) * 0.5);
         ctx.fill();
       }
+
+      // Continuous zero-pop morphing LED mouth shaped by syllable openness (0..1) + 2-band vowel width (0=O/U, 1=E/I)
       const mx = 278, my = 174.5;
-      if (eNorm < 0.14) {
-        ctx.strokeStyle = '#F5D37D';
-        ctx.lineWidth = 4;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(mx - 12, my - 1.5);
-        ctx.quadraticCurveTo(mx, my + 5.5, mx + 12, my - 1.5);
-        ctx.stroke();
-      } else {
-        const t = Math.min(1, (eNorm - 0.14) / 0.86);
-        const hw = 13.5 + 3.5 * t, topY = my - 3.5 - 1.2 * t, botY = my + 3.5 + 9.0 * t;
-        ctx.fillStyle = '#F5D37D';
-        ctx.strokeStyle = '#F5D37D';
-        ctx.lineWidth = 2.5;
-        ctx.lineJoin = 'round';
-        ctx.beginPath();
-        ctx.moveTo(mx - hw, topY);
-        ctx.quadraticCurveTo(mx, topY + 1.5, mx + hw, topY);
-        ctx.quadraticCurveTo(mx + hw * 0.7, botY, mx, botY);
-        ctx.quadraticCurveTo(mx - hw * 0.7, botY, mx - hw, topY);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-      }
+      const o = Math.max(0, Math.min(1, open));
+      const wFactor = Math.max(0, Math.min(1, wide)); // 0=round O/U, 1=wide E/I/S
+
+      // Half-width smoothly narrows on round O/U vowels and widens on E/I vowels
+      const baseHalfW = 11.8;
+      const targetHalfW = 9.5 + 6.5 * wFactor; // 9.5 (O) .. 16.0 (E/I)
+      const hw = baseHalfW + (targetHalfW - baseHalfW) * Math.min(1, o * 1.4);
+
+      // Vertical opening: smooth 0px (closed smile curve) -> 9.5px (round/open vowel), shallower on wide sibilants
+      const maxDrop = 10.5 - 3.5 * wFactor; // taller on O/Ah, sleeker on E/S
+      const topY = my - 1.5 - 1.8 * o;
+      const topCtrlY = my + 4.8 * (1 - o) - 0.5 * o; // curved smile when closed, gently flat-curved when open
+      const botCtrlY = my + 4.8 + maxDrop * o;       // smooth lower lip curve
+
+      ctx.strokeStyle = '#F5D37D';
+      ctx.fillStyle = '#F5D37D';
+      ctx.lineWidth = 3.8;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+
+      ctx.beginPath();
+      ctx.moveTo(mx - hw, topY);
+      ctx.quadraticCurveTo(mx, topCtrlY, mx + hw, topY);
+      ctx.quadraticCurveTo(mx, botCtrlY, mx - hw, topY);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
     }
 
     const MODE_LABELS = ['IDLE', 'LISTENING', 'THINKING', 'SPEAKING'];
@@ -540,10 +571,11 @@
       const t = ts / 1000;
 
       if (liveAudioActive) {
-        const liveE = updateAudioEnergy();
-        if (liveE !== null) {
-          state.energy = liveE;
-          energySlider.value = Math.round(liveE);
+        const feat = updateAudioFeatures();
+        if (feat !== null) {
+          state.energy = feat.energy;
+          state.widthBias = feat.widthBias;
+          energySlider.value = Math.round(feat.energy);
         }
       }
       meterFill.style.width = `${Math.round(state.energy)}%`;
@@ -553,7 +585,8 @@
       anim.waveW = lerp(anim.waveW, state.gesture === 1 ? 1 : 0, 9);
       anim.explainW = lerp(anim.explainW, state.gesture === 2 ? 1 : 0, 9);
       anim.pointW = lerp(anim.pointW, state.gesture === 3 ? 1 : 0, 9);
-      anim.energyNorm = lerp(anim.energyNorm, state.energy / 100, 26);
+      anim.mouthOpen = lerp(anim.mouthOpen, state.energy / 100, 14);
+      anim.mouthWide = lerp(anim.mouthWide, state.widthBias, 10);
 
       if (t >= anim.nextBlinkAt) {
         anim.blinkTimer = 0.20;
@@ -582,7 +615,7 @@
 
       const torsoBobY = -2.5 * (0.5 - 0.5 * Math.sin(t * 2.1));
       const headBobY = state.mode === 3 ? -3.5 * (0.5 - 0.5 * Math.sin(t * 3.1)) : -2.0 * (0.5 - 0.5 * Math.sin(t * 2.1 - 0.3));
-      const headTiltRad = 0.045 * Math.sin(t * 1.15) - 0.075 * anim.energyNorm;
+      const headTiltRad = 0.045 * Math.sin(t * 1.15) - 0.065 * anim.mouthOpen;
       const waveOsc = Math.sin(t * 8.8), waveLag = Math.sin(t * 8.8 - 0.65);
       const expL = Math.sin(t * 4.2), expR = Math.sin(t * 4.2 + 1.4);
 
@@ -646,7 +679,7 @@
       ctx.save();
       ctx.translate(256, 214 + headBobY); ctx.rotate(headTiltRad); ctx.translate(-256, -214);
       drawPart('head', 177.5, 72.5);
-      drawFace(eyeOx, eyeOy, eyeSx, anim.eyeScaleY, anim.energyNorm);
+      drawFace(eyeOx, eyeOy, eyeSx, anim.eyeScaleY, anim.mouthOpen, anim.mouthWide);
       ctx.restore();
 
       ctx.restore();

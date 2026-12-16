@@ -16,6 +16,7 @@ import base64
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 from typing import Protocol
 import urllib.request
@@ -24,6 +25,7 @@ import imageio_ffmpeg
 
 
 DEFAULT_EDGE_VOICE = "en-GB-RyanNeural"
+DEFAULT_PRONUNCIATION_PATH = Path(__file__).resolve().parent.parent / "pronunciation.json"
 
 VOICE_PRESETS: dict[str, dict[str, str]] = {
     "default": {"voice": DEFAULT_EDGE_VOICE, "rate": "+0%", "pitch": "+0Hz"},
@@ -186,6 +188,22 @@ def resolve_edge_settings(
     )
 
 
+def apply_pronunciations(text: str, pron_path: Path | None = None) -> str:
+    """Apply whole-word phonetic overrides for TTS only (display captions stay untouched)."""
+    path = pron_path or DEFAULT_PRONUNCIATION_PATH
+    if not path.is_file():
+        return text
+    try:
+        mapping: dict[str, str] = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return text
+    result = text
+    for word, phonetic in mapping.items():
+        if word and phonetic:
+            result = re.sub(rf"\b{re.escape(word)}\b", phonetic, result, flags=re.IGNORECASE)
+    return result
+
+
 def prepare_audio(
     *,
     text: str | None = None,
@@ -210,14 +228,16 @@ def prepare_audio(
     if not text:
         raise ValueError("Provide either `text` or `audio_path`.")
 
+    spoken_text = apply_pronunciations(text)
+
     if provider == "edge":
         v, r, p = resolve_edge_settings(preset=preset, voice=voice, rate=rate, pitch=pitch)
-        return EdgeTTSProvider(voice=v, rate=r, pitch=p).synthesize(text, out_wav)
+        return EdgeTTSProvider(voice=v, rate=r, pitch=p).synthesize(spoken_text, out_wav)
     if provider == "elevenlabs":
-        return ElevenLabsTTSProvider(voice_id=voice).synthesize(text, out_wav)
+        return ElevenLabsTTSProvider(voice_id=voice).synthesize(spoken_text, out_wav)
     if provider == "clone":
         if ref_audio is None:
             raise ValueError("--ref-audio <sample.wav> is required for provider='clone'")
-        return LocalCloneTTSProvider(ref_audio=ref_audio, endpoint_url=clone_url).synthesize(text, out_wav)
+        return LocalCloneTTSProvider(ref_audio=ref_audio, endpoint_url=clone_url).synthesize(spoken_text, out_wav)
 
     raise ValueError(f"Unsupported TTS provider: {provider!r}. Use 'edge', 'elevenlabs', or 'clone'.")
