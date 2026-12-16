@@ -31,6 +31,8 @@ class TimelineFrame:
     blink: bool        # True on the exact frame a blink triggers
     width_bias: float = 0.5  # 0.0=round O/U .. 1.0=wide E/I/S
     expression: int = 0      # 0=neutral, 1=happy, 2=curious, 3=focused
+    gesture_trigger: int | None = None  # One-shot trigger event on the exact cue frame (0=cancel, 1=wave, 2=explain, 3=point)
+    pitch_norm: float = 0.0  # -1.0 (low/falling) .. +1.0 (high/rising prosody pitch relative to speaker baseline)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -54,6 +56,29 @@ def read_mono_wav(wav_path: Path) -> tuple[np.ndarray, int]:
     return samples, sample_rate
 
 
+def _estimate_f0_hz(chunk: np.ndarray, sr: int) -> float | None:
+    """Fast FFT-autocorrelation fundamental frequency (F0) estimator for voice (75..340 Hz)."""
+    n = len(chunk)
+    if n < 256 or sr < 4000:
+        return None
+    x = chunk - float(np.mean(chunk))
+    energy = float(np.dot(x, x))
+    if energy < 1e-6:
+        return None
+    nfft = 1 << (2 * n - 1).bit_length()
+    spec = np.fft.rfft(x, n=nfft)
+    acf = np.fft.irfft(spec * np.conj(spec), n=nfft)[:n]
+    lag_min = max(1, int(sr // 340))
+    lag_max = min(n - 1, int(sr // 75))
+    if lag_max <= lag_min:
+        return None
+    seg = acf[lag_min : lag_max + 1]
+    peak_idx = int(np.argmax(seg))
+    if float(seg[peak_idx]) / energy < 0.35:
+        return None
+    return float(sr) / float(lag_min + peak_idx)
+
+
 def analyze_audio(
     wav_path: Path,
     *,
@@ -74,9 +99,11 @@ def analyze_audio(
     lo_mask = (freqs >= 200.0) & (freqs <= 900.0)
     hi_mask = (freqs >= 1200.0) & (freqs <= 3500.0)
 
-    # 1. Per-frame RMS loudness + 2-band spectral balance
+    # 1. Per-frame RMS loudness + 2-band spectral balance + voice pitch (F0)
     rms_raw = np.zeros(n_frames, dtype=np.float32)
     wide_raw = np.full(n_frames, 0.5, dtype=np.float32)
+    f0_raw: list[float | None] = [None] * n_frames
+    pitch_win = max(hop, int(round(sr * 0.036)))
     for i in range(n_frames):
         start = i * hop
         end = min(len(samples), start + hop)
@@ -88,21 +115,30 @@ def analyze_audio(
                 lo_avg = float(mag[lo_mask].mean()) if lo_mask.any() else 0.0
                 hi_avg = float(mag[hi_mask].mean()) if hi_mask.any() else 0.0
                 wide_raw[i] = (hi_avg + 0.05) / (lo_avg + hi_avg + 0.10)
+            p_end = min(len(samples), start + pitch_win)
+            if rms_raw[i] > 0.012 and (p_end - start) >= 256:
+                f0_raw[i] = _estimate_f0_hz(samples[start:p_end], sr)
 
     active = rms_raw[rms_raw > 0.008]
     peak_ref = max(0.02, float(np.percentile(active, 95)) if len(active) > 0 else 0.1)
     noise_floor = peak_ref * 0.10
 
-    # 2. Syllable-rate envelope smoothing (matches live.html ~65ms attack / ~115ms release)
+    voiced_f0 = [f for f in f0_raw if f is not None]
+    f0_base = float(np.median(voiced_f0)) if len(voiced_f0) >= 3 else 135.0
+
+    # 2. Snappy single-stage syllable envelope + pitch prosody smoothing (dt-independent)
     dt = 1.0 / float(max(1, fps))
-    attack = 1.0 - math.exp(-dt / 0.055)
-    release = 1.0 - math.exp(-dt / 0.105)
-    width_alpha = 1.0 - math.exp(-dt / 0.085)
+    attack = 1.0 - math.exp(-dt / 0.040)
+    release = 1.0 - math.exp(-dt / 0.085)
+    width_alpha = 1.0 - math.exp(-dt / 0.070)
+    pitch_alpha = 1.0 - math.exp(-dt / 0.110)
 
     env = np.zeros(n_frames, dtype=np.float32)
     wide_env = np.full(n_frames, 0.5, dtype=np.float32)
+    pitch_env = np.zeros(n_frames, dtype=np.float32)
     prev = 0.0
     prev_w = 0.5
+    prev_p = 0.0
     for i in range(n_frames):
         norm = max(0.0, (float(rms_raw[i]) - noise_floor) / (peak_ref - noise_floor))
         target = min(1.0, norm ** 0.80)
@@ -112,6 +148,10 @@ def analyze_audio(
         env[i] = prev
         prev_w = prev_w + width_alpha * (float(wide_raw[i]) - prev_w)
         wide_env[i] = prev_w
+        f0 = f0_raw[i]
+        p_tgt = max(-1.0, min(1.0, (f0 - f0_base) / max(20.0, 0.28 * f0_base))) if f0 is not None else 0.0
+        prev_p = prev_p + pitch_alpha * (p_tgt - prev_p)
+        pitch_env[i] = prev_p
 
     # 3. Speech/silence hysteresis for `mode` (0=idle, 3=speaking)
     silence_hold_frames = max(1, int(round(0.32 * fps)))
@@ -128,8 +168,9 @@ def analyze_audio(
                 speaking = False
         modes[i] = 3 if speaking else 0
 
-    # 4. Gesture, mode, and expression cues
+    # 4. Gesture, mode, and expression cues (with explicit one-shot gesture_trigger events!)
     gestures = [0] * n_frames
+    gesture_triggers: list[int | None] = [None] * n_frames
     expressions = [0] * n_frames
     if cues:
         sorted_cues = sorted(cues, key=lambda c: c.fraction)
@@ -146,6 +187,7 @@ def analyze_audio(
                 cue = cue_frames[cue_idx][1]
                 if cue.gesture is not None:
                     cur_gesture = cue.gesture
+                    gesture_triggers[i] = cue.gesture
                 if cue.expression is not None:
                     cur_expr = cue.expression
                 if cue.mode is not None:
@@ -167,6 +209,8 @@ def analyze_audio(
                 speak_streak += 1
                 if speak_streak >= int(round(0.45 * fps)):
                     gestures[i] = 2
+                    if speak_streak == int(round(0.45 * fps)):
+                        gesture_triggers[i] = 2
             else:
                 speak_streak = 0
                 gestures[i] = 0
@@ -199,6 +243,8 @@ def analyze_audio(
                 blink=blinks[i],
                 width_bias=round(float(wide_env[i]), 3),
                 expression=expressions[i],
+                gesture_trigger=gesture_triggers[i],
+                pitch_norm=round(float(pitch_env[i]), 3),
             )
         )
     return frames

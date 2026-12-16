@@ -15,7 +15,6 @@ import re
 
 GESTURE_MAP: dict[str, int] = {
     "none": 0,
-    "idle": 0,
     "wave": 1,
     "explain": 2,
     "point": 3,

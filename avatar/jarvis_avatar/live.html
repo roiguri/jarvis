@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Jarvis Live Avatar</title>
   <style>
     :root {
@@ -18,6 +18,7 @@
     html, body {
       margin: 0;
       height: 100%;
+      height: 100dvh;
       background: var(--bg);
       color: var(--text);
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -35,7 +36,7 @@
       align-items: center;
       justify-content: center;
       position: relative;
-      padding: 12px 12px 46px;
+      padding: 42px 12px 44px;
       transition: background 0.25s ease;
     }
     .stage.dark {
@@ -44,10 +45,24 @@
     .stage.light {
       background: radial-gradient(ellipse 68% 54% at 50% 44%, #fffdf8 0%, #efe9df 82%);
     }
-    canvas {
+    .frame-box {
+      position: relative;
       max-width: 100%;
       max-height: 100%;
-      object-fit: contain;
+      height: 100%;
+      aspect-ratio: 9 / 16;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 1px dashed rgba(255, 255, 255, 0.08);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    .stage.light .frame-box { border-color: rgba(24, 26, 31, 0.12); }
+    canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
     }
     .top-hud {
       position: absolute;
@@ -112,29 +127,41 @@
     }
     .speak-row {
       display: flex;
+      flex-direction: column;
       gap: 6px;
-      align-items: center;
     }
     .speak-input {
-      flex: 1;
-      min-width: 0;
+      width: 100%;
+      min-height: 76px;
+      max-height: 160px;
+      resize: none;
+      overflow-y: auto;
       background: #0e1218;
       color: var(--text);
       border: 1px solid var(--border);
       border-radius: 10px;
-      padding: 9px 11px;
-      font-size: 14px;
+      padding: 10px 12px;
+      font-size: 16px;
+      font-family: inherit;
+      line-height: 1.35;
       outline: none;
     }
     .speak-input:focus { border-color: var(--accent); }
+    .action-row {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
     .btn {
-      border-radius: 10px;
-      padding: 9px 12px;
-      font-size: 13px;
+      border-radius: 9px;
+      padding: 7px 11px;
+      font-size: 12px;
       font-weight: 600;
       cursor: pointer;
       white-space: nowrap;
       border: 1px solid var(--border);
+      background: #1d2430;
+      color: var(--text);
     }
     .btn-primary {
       background: var(--accent);
@@ -145,8 +172,23 @@
       background: #222a36;
       color: var(--amber);
       border-color: #3a4759;
+      margin-left: auto;
     }
-    .btn:disabled { opacity: 0.5; cursor: wait; }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .toast-bar {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 5px 10px;
+      border-radius: 8px;
+      background: #1a212c;
+      border: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .toast-bar.show { display: flex; }
+    .toast-bar.error { color: #f49c8c; border-color: #5c312b; }
     .quick-row {
       display: flex;
       gap: 6px;
@@ -165,6 +207,47 @@
       font-size: 11px;
       cursor: pointer;
     }
+    .tag-row {
+      display: flex;
+      gap: 5px;
+      align-items: center;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .tag-row::-webkit-scrollbar { display: none; }
+    .tag-mode-btn {
+      flex: 0 0 auto;
+      background: #1d2430;
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 3px 8px;
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      cursor: pointer;
+    }
+    .tag-mode-btn.live {
+      background: rgba(232, 189, 102, 0.16);
+      color: var(--amber);
+      border-color: var(--amber);
+    }
+    .tag-chip {
+      flex: 0 0 auto;
+      background: #141922;
+      color: var(--amber);
+      border: 1px solid #303a49;
+      border-radius: 6px;
+      padding: 3px 7px;
+      font-size: 11px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      cursor: pointer;
+    }
+    .tag-chip.expr { color: #9ec5e6; border-color: #2c3e52; }
+    .tag-chip.mode { color: #b8c2cf; border-color: #2b3340; }
+    .tag-chip.active { background: rgba(232, 189, 102, 0.22); border-color: var(--amber); color: #fff; }
+    .tag-chip:active { transform: scale(0.95); }
     .download-link {
       font-size: 12px;
       color: var(--amber);
@@ -179,27 +262,39 @@
     <div class="top-hud">
       <div class="pill" id="statusPill">IDLE</div>
       <div class="hud-actions">
+        <button class="hud-btn" id="voiceBtn" title="Cycle TTS voice preset">Jarvis</button>
         <button class="hud-btn" id="cropBtn">Full</button>
         <button class="hud-btn" id="aspectBtn">9:16</button>
         <button class="hud-btn" id="themeBtn">Dark</button>
         <button class="hud-btn" id="capBtn">CC On</button>
       </div>
     </div>
-    <canvas id="avatarCanvas" width="512" height="680"></canvas>
+    <div class="frame-box" id="frameBox">
+      <canvas id="avatarCanvas" width="512" height="680"></canvas>
+    </div>
     <div class="caption-bar" id="captionBar"></div>
   </main>
 
   <section class="dock">
+    <div class="toast-bar" id="toastBar">
+      <span id="toastText"></span>
+      <a class="download-link" id="downloadLink" style="display:none;" download></a>
+    </div>
+
     <form class="speak-row" id="speakForm">
-      <input
+      <textarea
         id="speakInput"
         class="speak-input"
-        type="text"
-        placeholder="Type what Jarvis should say… ([wave], [explain], [point])"
+        rows="3"
+        placeholder="Type what Jarvis should say… (prosody animates automatically, or insert [tags])"
         autocomplete="off"
-      />
-      <button type="submit" class="btn btn-primary" id="speakBtn">Speak</button>
-      <button type="button" class="btn btn-export" id="exportBtn">Export MP4</button>
+      ></textarea>
+      <div class="action-row">
+        <button type="submit" class="btn btn-primary" id="speakBtn">Speak</button>
+        <button type="button" class="btn" id="stopBtn" disabled>Stop</button>
+        <button type="button" class="btn" id="replayBtn" disabled>Replay</button>
+        <button type="button" class="btn btn-export" id="exportBtn">Export MP4</button>
+      </div>
     </form>
 
     <div class="quick-row">
@@ -207,7 +302,22 @@
       <button class="chip" data-say="[wave][happy] Good evening, Roi! [curious] How may I assist you today?">Greet</button>
       <button class="chip" data-say="[focused] All systems are nominal, Roi. Your schedule is clear until three.">Briefing</button>
       <button class="chip" data-say="[point][focused] Look right here — I found the exact file you needed.">Point</button>
-      <a class="download-link" id="downloadLink" style="display:none;" download></a>
+    </div>
+
+    <div class="tag-row" aria-label="Speech action tags">
+      <button type="button" class="tag-mode-btn" id="tagModeBtn" title="Toggle between inserting tags into text and triggering them live">Insert</button>
+      <button type="button" class="tag-chip" data-tag="[wave]" title="One-shot greeting wave">[wave]</button>
+      <button type="button" class="tag-chip" data-tag="[point]" title="One-shot right-hand point">[point]</button>
+      <button type="button" class="tag-chip" data-tag="[explain]" title="One-shot conversational hand beat">[explain]</button>
+      <button type="button" class="tag-chip" data-tag="[none]" title="Clear active gesture">[none]</button>
+      <button type="button" class="tag-chip expr" data-tag="[happy]" title="Happy ^ ^ smiling eyes">[happy]</button>
+      <button type="button" class="tag-chip expr" data-tag="[curious]" title="Curious head tilt &amp; asymmetric eyes">[curious]</button>
+      <button type="button" class="tag-chip expr" data-tag="[focused]" title="Focused narrow brow">[focused]</button>
+      <button type="button" class="tag-chip expr" data-tag="[neutral]" title="Reset to neutral eyes">[neutral]</button>
+      <button type="button" class="tag-chip mode" data-tag="[listening]" title="Attentive listening + ear glow">[listening]</button>
+      <button type="button" class="tag-chip mode" data-tag="[thinking]" title="Look up-right + chest badge pulse">[thinking]</button>
+      <button type="button" class="tag-chip mode" data-tag="[speaking]" title="Speaking mode">[speaking]</button>
+      <button type="button" class="tag-chip mode" data-tag="[idle]" title="Return to calm idle">[idle]</button>
     </div>
   </section>
 
@@ -215,8 +325,12 @@
     const canvas = document.getElementById('avatarCanvas');
     const ctx = canvas.getContext('2d');
     const stageEl = document.getElementById('stage');
+    const frameBox = document.getElementById('frameBox');
     const statusPill = document.getElementById('statusPill');
     const captionBar = document.getElementById('captionBar');
+    const toastBar = document.getElementById('toastBar');
+    const toastText = document.getElementById('toastText');
+    const voiceBtn = document.getElementById('voiceBtn');
     const cropBtn = document.getElementById('cropBtn');
     const aspectBtn = document.getElementById('aspectBtn');
     const themeBtn = document.getElementById('themeBtn');
@@ -224,8 +338,48 @@
     const speakForm = document.getElementById('speakForm');
     const speakInput = document.getElementById('speakInput');
     const speakBtn = document.getElementById('speakBtn');
+    const stopBtn = document.getElementById('stopBtn');
+    const replayBtn = document.getElementById('replayBtn');
     const exportBtn = document.getElementById('exportBtn');
     const downloadLink = document.getElementById('downloadLink');
+
+    function showToast(msg, { error = false, url = null, filename = null, sizeKb = null } = {}) {
+      toastText.textContent = msg;
+      toastBar.className = 'toast-bar show' + (error ? ' error' : '');
+      if (url && filename) {
+        downloadLink.href = url;
+        downloadLink.download = filename;
+        downloadLink.textContent = `⬇ ${filename} (${sizeKb} KB)`;
+        downloadLink.style.display = 'inline';
+      } else {
+        downloadLink.style.display = 'none';
+      }
+    }
+
+    const VOICES = [
+      { id: 'jarvis', label: 'Jarvis' },
+      { id: 'jarvis-brisk', label: 'Brisk' },
+      { id: 'warm-uk', label: 'Warm' },
+      { id: 'hebrew', label: 'Hebrew' },
+    ];
+    let voiceIdx = 0;
+
+    function syncCanvasSize() {
+      const rect = frameBox.getBoundingClientRect();
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const w = Math.max(240, Math.round(rect.width * dpr));
+      const h = Math.max(240, Math.round(rect.height * dpr));
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+      }
+    }
+    function applyAspectBox() {
+      const [aw, ah] = state.aspect.split(':').map(Number);
+      frameBox.style.aspectRatio = `${aw} / ${ah}`;
+      requestAnimationFrame(syncCanvasSize);
+    }
+    window.addEventListener('resize', syncCanvasSize);
 
     const PART_NAMES = [
       'head', 'torso', 'legs_pelvis',
@@ -237,39 +391,60 @@
     for (const name of PART_NAMES) {
       const img = new Image();
       img.onload = () => { loadedCount++; };
-      img.src = `/parts/${name}.png`;
+      img.src = `/parts/${name}.png?v=2`;
       parts[name] = img;
     }
 
     const ASPECTS = ['9:16', '16:9', '1:1'];
     let aspectIdx = 0;
     const state = {
-      mode: 0, gesture: 0, expression: 0, energy: 0, widthBias: 0.5,
-      crop: 'full', theme: 'dark', aspect: '9:16', captions: true,
+      mode: 0, gesture: 0, expression: 0, energy: 0, widthBias: 0.5, pitchNorm: 0,
+      crop: 'full', theme: 'dark', aspect: '9:16', preset: 'jarvis', captions: true,
     };
+    applyAspectBox();
 
-    // Direction 1 animation state: Pixar eye saccades, 2.5D head parallax, and ONE-SHOT gesture/beat envelopes (zero pendulum loops!)
+    function makeSpring(initial = 0, stiffness = 95, damping = 15) {
+      return {
+        pos: initial, vel: 0, stiffness, damping,
+        step(target, dt) {
+          let rem = Math.min(0.06, Math.max(0, dt));
+          const maxSub = 1 / 120;
+          while (rem > 1e-6) {
+            const h = Math.min(maxSub, rem);
+            const acc = this.stiffness * (target - this.pos) - this.damping * this.vel;
+            this.vel += acc * h;
+            this.pos += this.vel * h;
+            rem -= h;
+          }
+          return this.pos;
+        },
+      };
+    }
+
+    // Direction 1 animation state: 2nd-order damped springs, prosody F0/stress/pause driving, and ONE-SHOT gesture envelopes
     const anim = {
-      mouthOpen: 0, mouthWide: 0.5,
+      mouthOpen: 0, mouthWide: 0.5, pitchSmooth: 0,
       eyeScaleY: 1, blinkTimer: 0, nextBlinkAt: 2.2,
-      // Quick eye saccades (fixate, then snap in ~65ms)
       saccadeX: 0, saccadeY: 0, saccadeTargetX: 0, saccadeTargetY: 0, nextSaccadeAt: 1.5,
-      // 2.5D head turn/tilt parallax
-      headTurn: 0, headTurnTarget: 0, headNod: 0,
-      // Smooth expression weights (0=neutral, 1=happy, 2=curious, 3=focused)
+      headTurn: 0, headTurnTarget: 0,
       happyW: 0, curiousW: 0, focusedW: 0,
-      // One-shot gesture timers (seconds elapsed, -1 = inactive)
-      waveT: -1,   // 0..1.45s: raise -> 2 crisp waves -> smoothly lower back to rest
-      pointT: -1,  // 0..1.55s: raise -> hold point -> smoothly lower back to rest
-      // One-shot speech-accent beats (triggered by real vocal peaks!)
-      beatT: -1, beatSide: 1, lastBeatAt: -10, prevEnergy: 0,
-      // Smooth final joint angles (spring-like damping)
-      torsoLean: 0, armLU: 0, armLF: 0, wristL: 0, armRU: 0, armRF: 0, wristR: 0,
+      waveT: -1, pointT: -1,
+      beatT: -1, beatAmp: 1.0, beatSide: 1, lastBeatAt: -10, prevEnergy: 0,
+      pauseDur: 0, wasPaused: false,
+      spTorso: makeSpring(0, 75, 14),
+      spHead: makeSpring(0, 110, 16),
+      spALU: makeSpring(-0.10, 95, 15),
+      spALF: makeSpring(-0.22, 115, 15),
+      spWL: makeSpring(0.05, 135, 14),
+      spARU: makeSpring(0.08, 95, 15),
+      spARF: makeSpring(0.18, 115, 15),
+      spWR: makeSpring(-0.05, 135, 14),
+      torsoLean: 0, headTilt: 0, armLU: -0.10, armLF: -0.22, wristL: 0.05, armRU: 0.08, armRF: 0.18, wristR: -0.05,
     };
 
     let audioCtx = null, analyser = null, activeAudioEl = null;
     let timeBuf = null, freqBuf = null;
-    let envelope = 0, widthSmooth = 0.5, adaptivePeak = 0.12;
+    let envelope = 0, widthSmooth = 0.5, adaptivePeak = 0.12, f0Base = 135, pitchSmoothRaw = 0;
     let liveAudioActive = false;
     let cueTimers = [];
 
@@ -278,7 +453,31 @@
       cueTimers = [];
     }
 
-    function updateAudioFeatures() {
+    function estimateF0Hz(buf, sr) {
+      // Fast decimated autocorrelation F0 estimator for human voice (75..340 Hz)
+      const step = sr >= 40000 ? 2 : 1;
+      const effSr = sr / step;
+      const n = Math.floor(buf.length / step);
+      let mean = 0;
+      for (let i = 0; i < n; i++) mean += buf[i * step];
+      mean /= n;
+      let energy = 0;
+      for (let i = 0; i < n; i++) { const v = buf[i * step] - mean; energy += v * v; }
+      if (energy < 1e-4) return null;
+      const lagMin = Math.max(1, Math.floor(effSr / 340));
+      const lagMax = Math.min(n - 2, Math.floor(effSr / 75));
+      let bestLag = -1, bestVal = 0;
+      for (let lag = lagMin; lag <= lagMax; lag++) {
+        let sum = 0;
+        const limit = n - lag;
+        for (let i = 0; i < limit; i++) sum += (buf[i * step] - mean) * (buf[(i + lag) * step] - mean);
+        if (sum > bestVal) { bestVal = sum; bestLag = lag; }
+      }
+      if (bestLag < 0 || bestVal / energy < 0.35) return null;
+      return effSr / bestLag;
+    }
+
+    function updateAudioFeatures(dt) {
       if (!analyser || !timeBuf || !freqBuf) return null;
       analyser.getFloatTimeDomainData(timeBuf);
       analyser.getByteFrequencyData(freqBuf);
@@ -287,12 +486,14 @@
       for (let i = 0; i < timeBuf.length; i++) sumSq += timeBuf[i] * timeBuf[i];
       const rms = Math.sqrt(sumSq / timeBuf.length);
       if (rms > adaptivePeak) adaptivePeak = rms;
-      else adaptivePeak = Math.max(0.025, adaptivePeak * 0.996);
+      else adaptivePeak = Math.max(0.025, adaptivePeak * Math.pow(0.996, dt * 60));
 
       const floor = adaptivePeak * 0.10;
       const norm = adaptivePeak > floor ? Math.max(0, (rms - floor) / (adaptivePeak - floor)) : 0;
       const target = Math.min(1, Math.pow(norm, 0.80));
-      envelope += (target > envelope ? 0.30 : 0.15) * (target - envelope);
+      // dt-independent snappy envelope (40ms attack / 85ms release, matching analyze.py!)
+      const alpha = target > envelope ? (1 - Math.exp(-dt / 0.040)) : (1 - Math.exp(-dt / 0.085));
+      envelope += alpha * (target - envelope);
       if (envelope < 0.004) envelope = 0;
 
       const sr = audioCtx ? audioCtx.sampleRate : 48000;
@@ -306,14 +507,47 @@
       for (let i = hiStart; i <= hiEnd; i++) hiSum += freqBuf[i];
       const loAvg = loSum / Math.max(1, loEnd - loStart + 1);
       const hiAvg = hiSum / Math.max(1, hiEnd - hiStart + 1);
-      widthSmooth += 0.18 * (((hiAvg + 8) / (loAvg + hiAvg + 16)) - widthSmooth);
+      const wAlpha = 1 - Math.exp(-dt / 0.070);
+      widthSmooth += wAlpha * (((hiAvg + 8) / (loAvg + hiAvg + 16)) - widthSmooth);
 
-      return { energy: envelope * 100, widthBias: widthSmooth };
+      // Real-time pitch (F0) prosody relative to speaker's running baseline
+      let pTgt = 0;
+      if (rms > floor * 1.4) {
+        const f0 = estimateF0Hz(timeBuf, sr);
+        if (f0 !== null) {
+          f0Base += (1 - Math.exp(-dt / 1.8)) * (f0 - f0Base);
+          pTgt = Math.max(-1, Math.min(1, (f0 - f0Base) / Math.max(20, 0.28 * f0Base)));
+        }
+      }
+      pitchSmoothRaw += (1 - Math.exp(-dt / 0.110)) * (pTgt - pitchSmoothRaw);
+
+      return { energy: envelope * 100, widthBias: widthSmooth, pitchNorm: pitchSmoothRaw };
+    }
+
+    let lastPlayback = null; // { blobUrl, cues, cleanText }
+
+    function stopAudio() {
+      clearCueTimers();
+      if (activeAudioEl) {
+        activeAudioEl.onended = null;
+        activeAudioEl.pause();
+        activeAudioEl.currentTime = 0;
+        activeAudioEl = null;
+      }
+      liveAudioActive = false;
+      synthSpeakUntil = 0;
+      envelope = 0;
+      state.energy = 0;
+      state.pitchNorm = 0;
+      state.gesture = 0;
+      state.expression = 0;
+      state.mode = 0;
+      anim.waveT = -1; anim.pointT = -1; anim.beatT = -1;
+      stopBtn.disabled = true;
     }
 
     async function playAudio(url, cues = [], captionText = '') {
-      clearCueTimers();
-      if (activeAudioEl) { activeAudioEl.pause(); activeAudioEl = null; }
+      stopAudio();
       audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
       if (audioCtx.state === 'suspended') await audioCtx.resume();
 
@@ -321,65 +555,75 @@
       const src = audioCtx.createMediaElementSource(el);
       analyser = audioCtx.createAnalyser();
       analyser.fftSize = 1024;
-      analyser.smoothingTimeConstant = 0.55;
+      analyser.smoothingTimeConstant = 0.25;
       timeBuf = new Float32Array(analyser.fftSize);
       freqBuf = new Uint8Array(analyser.frequencyBinCount);
       src.connect(analyser);
       analyser.connect(audioCtx.destination);
       activeAudioEl = el;
       liveAudioActive = true;
+      stopBtn.disabled = false;
       envelope = 0;
       adaptivePeak = 0.12;
       captionBar.textContent = state.captions ? captionText : '';
       state.mode = 3;
 
-      for (const c of cues) {
-        const ms = Math.max(0, Math.round((c.time_s || 0) * 1000));
-        cueTimers.push(setTimeout(() => {
-          if (c.gesture === 1) anim.waveT = 0;       // trigger one-shot 1.45s greeting wave
-          else if (c.gesture === 3) anim.pointT = 0; // trigger one-shot 1.55s point
-          if (c.expression !== null && c.expression !== undefined) state.expression = c.expression;
-          if (c.mode !== null && c.mode !== undefined) state.mode = c.mode;
-        }, ms));
-      }
-
       el.onended = () => {
         clearCueTimers();
         liveAudioActive = false;
+        stopBtn.disabled = true;
         envelope = 0;
         state.energy = 0;
+        state.pitchNorm = 0;
         state.gesture = 0;
         state.expression = 0;
         state.mode = 0;
         cueTimers.push(setTimeout(() => { captionBar.textContent = ''; }, 1200));
       };
       await el.play();
+
+      // Schedule cues AFTER playback actually starts so decode/buffer latency doesn't shift cues early
+      for (const c of cues) {
+        const ms = Math.max(0, Math.round((c.time_s || 0) * 1000));
+        cueTimers.push(setTimeout(() => {
+          if (c.gesture === 0) { anim.waveT = -1; anim.pointT = -1; anim.beatT = -1; }
+          else if (c.gesture === 1) { anim.waveT = 0; anim.pointT = -1; anim.beatT = -1; }
+          else if (c.gesture === 2) { anim.beatT = 0; anim.beatAmp = 1.15; anim.beatSide = -anim.beatSide; anim.waveT = -1; anim.pointT = -1; }
+          else if (c.gesture === 3) { anim.pointT = 0; anim.waveT = -1; anim.beatT = -1; }
+          if (c.expression !== null && c.expression !== undefined) state.expression = c.expression;
+          if (c.mode !== null && c.mode !== undefined) state.mode = c.mode;
+        }, ms));
+      }
     }
 
     async function speakText(rawText) {
       const text = rawText.trim();
       if (!text) return;
-      clearCueTimers();
+      stopAudio();
       speakBtn.disabled = true;
       speakBtn.textContent = '…';
+      toastBar.className = 'toast-bar';
       captionBar.textContent = state.captions ? 'Thinking…' : '';
-      state.gesture = 0;
       state.mode = 2;
       try {
         const res = await fetch('/api/speak', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text }),
+          body: JSON.stringify({ text, preset: state.preset }),
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'TTS failed');
         const bin = atob(data.audio_b64);
         const bytes = new Uint8Array(bin.length);
         for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        if (lastPlayback && lastPlayback.blobUrl) URL.revokeObjectURL(lastPlayback.blobUrl);
         const blobUrl = URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' }));
-        await playAudio(blobUrl, data.cues || [], data.clean_text || text);
+        lastPlayback = { blobUrl, cues: data.cues || [], cleanText: data.clean_text || text };
+        replayBtn.disabled = false;
+        await playAudio(blobUrl, lastPlayback.cues, lastPlayback.cleanText);
       } catch (err) {
-        captionBar.textContent = 'Error: ' + err.message;
+        showToast('Speech error: ' + err.message, { error: true });
+        captionBar.textContent = '';
         state.mode = 0;
       } finally {
         speakBtn.disabled = false;
@@ -390,14 +634,15 @@
     async function exportTrial(rawText) {
       const text = rawText.trim();
       if (!text) {
-        captionBar.textContent = 'Enter text first to export a video.';
+        showToast('Enter text first to export a video.', { error: true });
         return;
       }
+      stopAudio();
       exportBtn.disabled = true;
       speakBtn.disabled = true;
       exportBtn.textContent = 'Rendering…';
       statusPill.textContent = 'EXPORTING MP4…';
-      downloadLink.style.display = 'none';
+      showToast('Rendering H.264 MP4…');
       state.mode = 2;
       try {
         const res = await fetch('/api/export', {
@@ -408,17 +653,13 @@
             crop: state.crop,
             theme: state.theme,
             aspect: state.aspect,
+            preset: state.preset,
             captions: state.captions,
           }),
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Export failed');
-        downloadLink.href = data.download_url;
-        downloadLink.download = data.filename;
-        downloadLink.textContent = `⬇ ${data.filename} (${data.size_kb} KB)`;
-        downloadLink.style.display = 'inline';
-        captionBar.textContent = `Exported ${data.filename} (${data.size_kb} KB)`;
-        // Trigger download automatically
+        showToast('Export ready:', { url: data.download_url, filename: data.filename, sizeKb: data.size_kb });
         const a = document.createElement('a');
         a.href = data.download_url;
         a.download = data.filename;
@@ -426,7 +667,7 @@
         a.click();
         a.remove();
       } catch (err) {
-        captionBar.textContent = 'Export error: ' + err.message;
+        showToast('Export error: ' + err.message, { error: true });
       } finally {
         exportBtn.disabled = false;
         speakBtn.disabled = false;
@@ -435,27 +676,109 @@
       }
     }
 
+    function autoGrowInput() {
+      speakInput.style.height = 'auto';
+      speakInput.style.height = Math.min(160, Math.max(76, speakInput.scrollHeight)) + 'px';
+    }
+    speakInput.addEventListener('input', autoGrowInput);
+    speakInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        speakText(speakInput.value);
+      }
+    });
     speakForm.addEventListener('submit', (e) => {
       e.preventDefault();
       speakText(speakInput.value);
+    });
+    stopBtn.addEventListener('click', () => {
+      stopAudio();
+      captionBar.textContent = '';
+    });
+    replayBtn.addEventListener('click', () => {
+      if (lastPlayback) playAudio(lastPlayback.blobUrl, lastPlayback.cues, lastPlayback.cleanText);
     });
     exportBtn.addEventListener('click', () => exportTrial(speakInput.value));
     document.querySelectorAll('[data-say]').forEach(btn =>
       btn.addEventListener('click', () => {
         speakInput.value = btn.dataset.say;
+        autoGrowInput();
         speakText(btn.dataset.say);
       })
     );
+    const tagModeBtn = document.getElementById('tagModeBtn');
+    let tagTriggerLive = false;
+    let synthSpeakUntil = 0;
+
+    function triggerTagLive(rawTag) {
+      const name = rawTag.replace(/[\[\]]/g, '').toLowerCase();
+      const now = performance.now() / 1000;
+      if (name === 'wave') { anim.waveT = 0; anim.pointT = -1; anim.beatT = -1; }
+      else if (name === 'point') { anim.pointT = 0; anim.waveT = -1; anim.beatT = -1; }
+      else if (name === 'explain') { anim.beatT = 0; anim.beatAmp = 1.15; anim.beatSide = -anim.beatSide; anim.waveT = -1; anim.pointT = -1; }
+      else if (name === 'none') { anim.waveT = -1; anim.pointT = -1; anim.beatT = -1; }
+      else if (name === 'neutral') { state.expression = 0; }
+      else if (name === 'happy') { state.expression = 1; }
+      else if (name === 'curious') { state.expression = 2; }
+      else if (name === 'focused') { state.expression = 3; }
+      else if (name === 'idle') { synthSpeakUntil = 0; state.energy = 0; state.mode = 0; state.expression = 0; anim.waveT = -1; anim.pointT = -1; anim.beatT = -1; }
+      else if (name === 'listening') { synthSpeakUntil = 0; state.energy = 0; state.mode = 1; }
+      else if (name === 'thinking') { synthSpeakUntil = 0; state.energy = 0; state.mode = 2; anim.nextSaccadeAt = 0; }
+      else if (name === 'speaking') { state.mode = 3; if (!liveAudioActive) synthSpeakUntil = now + 1.8; }
+    }
+
+    const tagButtons = Array.from(document.querySelectorAll('[data-tag]'));
+    function syncActiveTagPills() {
+      const exprNames = ['[neutral]', '[happy]', '[curious]', '[focused]'];
+      const modeNames = ['[idle]', '[listening]', '[thinking]', '[speaking]'];
+      for (const btn of tagButtons) {
+        const t = btn.dataset.tag;
+        const isActive = tagTriggerLive && (t === exprNames[state.expression] || t === modeNames[state.mode]);
+        btn.classList.toggle('active', isActive);
+      }
+    }
+
+    tagModeBtn.addEventListener('click', () => {
+      tagTriggerLive = !tagTriggerLive;
+      tagModeBtn.textContent = tagTriggerLive ? '⚡ Live' : 'Insert';
+      tagModeBtn.classList.toggle('live', tagTriggerLive);
+      syncActiveTagPills();
+    });
+
+    tagButtons.forEach(btn =>
+      btn.addEventListener('click', () => {
+        if (tagTriggerLive) {
+          triggerTagLive(btn.dataset.tag);
+          syncActiveTagPills();
+          return;
+        }
+        const tag = btn.dataset.tag + ' ';
+        const start = speakInput.selectionStart ?? speakInput.value.length;
+        const end = speakInput.selectionEnd ?? speakInput.value.length;
+        const val = speakInput.value;
+        const prefix = start > 0 && val[start - 1] !== ' ' ? ' ' : '';
+        speakInput.value = val.slice(0, start) + prefix + tag + val.slice(end);
+        autoGrowInput();
+        const caret = start + prefix.length + tag.length;
+        speakInput.focus();
+        speakInput.setSelectionRange(caret, caret);
+      })
+    );
+    voiceBtn.addEventListener('click', () => {
+      voiceIdx = (voiceIdx + 1) % VOICES.length;
+      state.preset = VOICES[voiceIdx].id;
+      voiceBtn.textContent = VOICES[voiceIdx].label;
+    });
     cropBtn.addEventListener('click', () => {
       state.crop = state.crop === 'full' ? 'bust' : 'full';
       cropBtn.textContent = state.crop === 'full' ? 'Full' : 'Bust';
-      canvas.width = state.crop === 'full' ? 512 : 480;
-      canvas.height = state.crop === 'full' ? 680 : 480;
+      syncCanvasSize();
     });
     aspectBtn.addEventListener('click', () => {
       aspectIdx = (aspectIdx + 1) % ASPECTS.length;
       state.aspect = ASPECTS[aspectIdx];
       aspectBtn.textContent = state.aspect;
+      applyAspectBox();
     });
     themeBtn.addEventListener('click', () => {
       state.theme = state.theme === 'dark' ? 'light' : 'dark';
@@ -483,56 +806,120 @@
       ctx.drawImage(img, -w * ox, -h * oy, w, h);
       ctx.restore();
     }
-    function drawFace(eyeOx, eyeOy, eyeSx, eyeSy, open, wide, happyW, curiousW, focusedW) {
-      // Pixar-style expressive LED eyes (pill eyes + happy curved ^ ^ lift + curious asymmetry + focused upper brow)
+    // Offscreen 2x Retina canvas for clean destination-out eye masks (no dark circles over the LED glow!)
+    const FACE_OX = 200, FACE_OY = 110, FACE_W = 160, FACE_H = 100, FACE_DPR = 2;
+    const faceCanvas = document.createElement('canvas');
+    faceCanvas.width = FACE_W * FACE_DPR;
+    faceCanvas.height = FACE_H * FACE_DPR;
+    const fctx = faceCanvas.getContext('2d');
+
+    function drawFace(eyeOx, eyeOy, eyeSx, eyeSy, open, wide, happyW, curiousW, focusedW, earGlow = 0) {
+      const o = Math.max(0, Math.min(1, open));
+      const wFactor = Math.max(0, Math.min(1, wide));
+      // Smoothly fade mouth in only while speaking; at rest Jarvis matches the iconic mouthless original mark
+      const mouthVis = smoothstep(0.015, 0.14, o);
+      // Eyes rest at exact original mark y (160.4 / 159.4) and gently lift when speaking
+      const eyeLift = -5.2 * mouthVis;
+
+      // 1. Subtle diagonal matte-glass visor sheen clipped cleanly inside the rounded visor
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(229.5, 134.5, 90.0, 51.0, 18.5);
+      ctx.clip();
+      const sg = ctx.createLinearGradient(229, 134, 266, 186);
+      sg.addColorStop(0.0, 'rgba(255, 250, 240, 0.0)');
+      sg.addColorStop(0.45, 'rgba(255, 250, 240, 0.048)');
+      sg.addColorStop(1.0, 'rgba(255, 250, 240, 0.0)');
+      ctx.fillStyle = sg;
+      ctx.beginPath();
+      ctx.moveTo(238, 134);
+      ctx.lineTo(264, 134);
+      ctx.lineTo(242, 186);
+      ctx.lineTo(229, 186);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+
+      // 2. Subtle terracotta ear-disk pulse (synced to speech energy / listening breath)
+      if (earGlow > 0.02) {
+        ctx.save();
+        ctx.shadowColor = `rgba(235, 102, 68, ${(Math.min(1, earGlow) * 0.72).toFixed(3)})`;
+        ctx.shadowBlur = 10;
+        ctx.fillStyle = `rgba(235, 102, 68, ${(Math.min(1, earGlow) * 0.45).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.ellipse(189.9, 159.6, 4.4, 10.6, -0.10, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      fctx.setTransform(FACE_DPR, 0, 0, FACE_DPR, 0, 0);
+      fctx.clearRect(0, 0, FACE_W, FACE_H);
+      fctx.globalCompositeOperation = 'source-over';
+      fctx.globalAlpha = 1;
+
       const eyes = [
-        { cx: 256 + eyeOx, cy: 155 + eyeOy - 1.5 * curiousW, bw: 15 * (1 + 0.08 * curiousW), bh: 27 * (1 + 0.06 * curiousW) },
-        { cx: 300 + eyeOx, cy: 155 + eyeOy + 1.0 * curiousW, bw: 13.5 * (1 - 0.04 * curiousW), bh: 27 * (1 - 0.12 * curiousW) },
+        { cx: 255.2 + eyeOx - FACE_OX, cy: 160.4 + eyeLift + eyeOy - 1.5 * curiousW - FACE_OY, bw: 14.6 * (1 + 0.08 * curiousW), bh: 25.8 * (1 + 0.06 * curiousW) },
+        { cx: 301.2 + eyeOx - FACE_OX, cy: 159.4 + eyeLift + eyeOy + 1.0 * curiousW - FACE_OY, bw: 12.7 * (1 - 0.04 * curiousW), bh: 24.6 * (1 - 0.12 * curiousW) },
       ];
       for (const eye of eyes) {
         const w = eye.bw * eyeSx;
         const h = Math.max(2.4, eye.bh * eyeSy * (1 - 0.14 * focusedW));
-        ctx.fillStyle = '#E5B95C';
-        ctx.beginPath();
-        ctx.roundRect(eye.cx - w * 0.5, eye.cy - h * 0.5, w, h, Math.min(w, h) * 0.5);
-        ctx.fill();
+        fctx.globalCompositeOperation = 'source-over';
+        fctx.fillStyle = '#E6B960';
+        fctx.beginPath();
+        fctx.roundRect(eye.cx - w * 0.5, eye.cy - h * 0.5, w, h, Math.min(w, h) * 0.5);
+        fctx.fill();
 
-        // Happy expression: carve a soft dark cheek-smile crescent under each eye so eyes curve into warm ^ ^ arcs!
+        // Carve happy ^ ^ cheek-smile & focused brow transparently so the LED glow hugs the exact arc
+        fctx.globalCompositeOperation = 'destination-out';
         if (happyW > 0.05 && eyeSy > 0.35) {
-          ctx.fillStyle = '#161512';
-          ctx.beginPath();
-          ctx.ellipse(eye.cx, eye.cy + h * 0.55 - 4.5 * happyW, w * 0.62, 6.5 * happyW, 0, 0, Math.PI * 2);
-          ctx.fill();
+          fctx.beginPath();
+          fctx.ellipse(eye.cx, eye.cy + h * 0.55 - 4.5 * happyW, w * 0.62, 6.5 * happyW, 0, 0, Math.PI * 2);
+          fctx.fill();
         }
-        // Focused expression: subtle flat upper visor mask
         if (focusedW > 0.05 && eyeSy > 0.35) {
-          ctx.fillStyle = '#161512';
-          ctx.fillRect(eye.cx - w * 0.6, eye.cy - h * 0.55 - 2, w * 1.2, 4.5 * focusedW);
+          fctx.fillRect(eye.cx - w * 0.6, eye.cy - h * 0.55 - 2, w * 1.2, 4.5 * focusedW);
         }
       }
 
-      // Continuous zero-pop morphing LED mouth shaped by syllable openness (0..1) + 2-band vowel width (0=O/U, 1=E/I)
-      const mx = 278 + eyeOx * 0.85, my = 174.5 + eyeOy * 0.6;
-      const o = Math.max(0, Math.min(1, open));
-      const wFactor = Math.max(0, Math.min(1, wide));
-      const hw = 11.8 + 1.5 * happyW + ((9.5 + 6.5 * wFactor) - 11.8) * Math.min(1, o * 1.4);
-      const maxDrop = 10.5 - 3.5 * wFactor;
-      const topY = my - 1.5 - 1.8 * o - 0.8 * happyW;
-      const topCtrlY = my + (4.8 + 1.5 * happyW) * (1 - o) - 0.5 * o;
-      const botCtrlY = my + 4.8 + 1.5 * happyW + maxDrop * o;
+      // Composite eyes onto main canvas with soft warm amber LED glow
+      ctx.save();
+      ctx.shadowColor = 'rgba(235, 184, 84, 0.62)';
+      ctx.shadowBlur = 11;
+      ctx.drawImage(faceCanvas, FACE_OX, FACE_OY, FACE_W, FACE_H);
+      ctx.restore();
 
-      ctx.strokeStyle = '#F5D37D';
-      ctx.fillStyle = '#F5D37D';
-      ctx.lineWidth = 3.8;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      ctx.beginPath();
-      ctx.moveTo(mx - hw, topY);
-      ctx.quadraticCurveTo(mx, topCtrlY, mx + hw, topY);
-      ctx.quadraticCurveTo(mx, botCtrlY, mx - hw, topY);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
+      // Expression-aware zero-ghost LED mouth (matches exact eye amber #E6B960; collapses cleanly at rest!)
+      if (mouthVis > 0.01) {
+        const mx = 278.5 + eyeOx * 0.85, my = 175.5 + eyeOy * 0.55;
+        const mAlpha = smoothstep(0.01, 0.055, o);
+        const baseHw = 10.6 + 1.4 * happyW - 0.8 * focusedW + ((8.8 + 5.8 * wFactor) - 10.6) * Math.min(1, o * 1.4);
+        const hw = baseHw * (1 - 0.16 * curiousW) * (0.25 + 0.75 * mouthVis);
+        const maxDrop = 9.6 - 3.0 * wFactor - 1.4 * focusedW + 1.0 * curiousW;
+        // Happy = upturned smile; Neutral = gentle curve; Focused = flat/taut (zero grin!)
+        const curveBias = 2.4 + 2.2 * happyW - 2.6 * focusedW - 0.8 * curiousW;
+        const topY = my - (0.6 + 1.5 * o + 0.9 * happyW - 0.9 * focusedW);
+        const topCtrlY = my + curveBias * (1 - o) - 0.5 * o;
+        const botCtrlY = my + Math.max(0, curveBias) + maxDrop * o * mouthVis;
+
+        ctx.save();
+        ctx.globalAlpha = mAlpha;
+        ctx.shadowColor = 'rgba(235, 184, 84, 0.55)';
+        ctx.shadowBlur = 9;
+        ctx.strokeStyle = '#E6B960';
+        ctx.fillStyle = '#E6B960';
+        ctx.lineWidth = 1.6 + 1.8 * mouthVis;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(mx - hw, topY);
+        ctx.quadraticCurveTo(mx, topCtrlY, mx + hw, topY);
+        ctx.quadraticCurveTo(mx, botCtrlY, mx - hw, topY);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
     }
 
     function smoothstep(a, b, x) {
@@ -549,32 +936,70 @@
       const t = ts / 1000;
 
       if (liveAudioActive) {
-        const feat = updateAudioFeatures();
+        const feat = updateAudioFeatures(dt);
         if (feat !== null) {
           state.energy = feat.energy;
           state.widthBias = feat.widthBias;
+          state.pitchNorm = feat.pitchNorm;
         }
+      } else if (synthSpeakUntil > t) {
+        state.energy = 28 + 52 * Math.abs(Math.sin(t * 7.5)) * (0.65 + 0.35 * Math.sin(t * 13.0));
+        state.widthBias = 0.5 + 0.35 * Math.sin(t * 4.2);
+        state.pitchNorm = 0.45 * Math.sin(t * 3.1);
+      } else if (synthSpeakUntil > 0) {
+        synthSpeakUntil = 0;
+        state.energy = 0;
+        state.pitchNorm = 0;
+        if (state.mode === 3) state.mode = 0;
+      } else {
+        state.pitchNorm = 0;
       }
       if (!exportBtn.disabled) statusPill.textContent = MODE_LABELS[state.mode];
 
-      const lerp = (cur, tgt, rate) => cur + (tgt - cur) * Math.min(1, dt * rate);
-      anim.mouthOpen = lerp(anim.mouthOpen, state.energy / 100, 14);
-      anim.mouthWide = lerp(anim.mouthWide, state.widthBias, 10);
+      // Framerate-independent exponential damping (identical at 24fps, 60Hz, and 120Hz!)
+      const lerp = (cur, tgt, rate) => cur + (tgt - cur) * (1 - Math.exp(-dt * rate));
+      anim.mouthOpen = lerp(anim.mouthOpen, state.energy / 100, 26);
+      anim.mouthWide = lerp(anim.mouthWide, state.widthBias, 14);
+      anim.pitchSmooth = lerp(anim.pitchSmooth, state.pitchNorm, 9);
       anim.happyW = lerp(anim.happyW, state.expression === 1 ? 1 : 0, 8);
       anim.curiousW = lerp(anim.curiousW, state.expression === 2 ? 1 : 0, 8);
       anim.focusedW = lerp(anim.focusedW, state.expression === 3 ? 1 : 0, 8);
 
-      // 1. Speech-accent peak detector -> triggers ONE-SHOT natural beat (no pendulum looping!)
+      // 1a. Prosody pause-driven gaze aversion & eye-contact lock on speech resume
+      if (state.mode === 3) {
+        if (anim.mouthOpen < 0.08) {
+          anim.pauseDur += dt;
+          if (anim.pauseDur >= 0.18 && anim.pauseDur <= 0.28 && !anim.wasPaused) {
+            anim.wasPaused = true;
+            anim.saccadeTargetX = Math.random() > 0.5 ? 3.4 : -3.4;
+            anim.saccadeTargetY = -1.2;
+            anim.headTurnTarget = anim.saccadeTargetX > 0 ? 0.25 : -0.25;
+          }
+        } else {
+          if (anim.wasPaused && anim.mouthOpen > 0.20) {
+            anim.saccadeTargetX = 0;
+            anim.saccadeTargetY = -0.4;
+            anim.headTurnTarget = 0;
+          }
+          anim.pauseDur = 0;
+          anim.wasPaused = false;
+        }
+      } else {
+        anim.pauseDur = 0;
+        anim.wasPaused = false;
+      }
+
+      // 1b. Prosody stress-scaled conversational beat + head nod
       if (state.mode === 3 && anim.waveT < 0 && anim.pointT < 0) {
-        const rising = anim.mouthOpen - anim.prevEnergy > 0.06;
-        if (rising && anim.mouthOpen > 0.42 && (t - anim.lastBeatAt) > 1.35) {
+        const risingRate = (anim.mouthOpen - anim.prevEnergy) / Math.max(1e-3, dt);
+        if (risingRate > 1.35 && anim.mouthOpen > 0.36 && (t - anim.lastBeatAt) > 1.05) {
           anim.beatT = 0;
-          anim.beatSide = -anim.beatSide; // alternate subtle left/right emphasis
+          anim.beatAmp = Math.max(0.65, Math.min(1.25, 0.62 + 0.52 * anim.mouthOpen + 0.25 * Math.abs(anim.pitchSmooth)));
+          anim.beatSide = -anim.beatSide;
           anim.lastBeatAt = t;
-          // Also snap eye-contact back on emphasized words
-          anim.saccadeTargetX = anim.beatSide * 1.2;
-          anim.saccadeTargetY = -0.8;
-          anim.headTurnTarget = anim.beatSide * 0.45;
+          anim.saccadeTargetX = anim.beatSide * 1.1;
+          anim.saccadeTargetY = -0.8 - 0.8 * Math.max(0, anim.pitchSmooth);
+          anim.headTurnTarget = anim.beatSide * 0.42;
         }
       }
       anim.prevEnergy = anim.mouthOpen;
@@ -582,13 +1007,13 @@
       // 2. Natural quick eye saccades (fixate, then snap cleanly every 1.4..3.0s)
       if (t >= anim.nextSaccadeAt) {
         if (state.mode === 2) {
-          anim.saccadeTargetX = 4.2;
-          anim.saccadeTargetY = -3.8;
-          anim.headTurnTarget = 0.55;
+          anim.saccadeTargetX = 6.2;
+          anim.saccadeTargetY = -4.8;
+          anim.headTurnTarget = 0.65;
         } else if (state.mode === 3) {
-          anim.saccadeTargetX = (Math.random() - 0.5) * 4.2;
-          anim.saccadeTargetY = (Math.random() - 0.5) * 2.0;
-          anim.headTurnTarget = (Math.random() - 0.5) * 0.7;
+          anim.saccadeTargetX = (Math.random() - 0.5) * 4.0;
+          anim.saccadeTargetY = (Math.random() - 0.5) * 1.8;
+          anim.headTurnTarget = (Math.random() - 0.5) * 0.65;
         } else {
           anim.saccadeTargetX = (Math.random() - 0.5) * 3.0;
           anim.saccadeTargetY = (Math.random() - 0.5) * 1.4;
@@ -596,9 +1021,9 @@
         }
         anim.nextSaccadeAt = t + 1.4 + Math.random() * 1.6;
       }
-      anim.saccadeX = lerp(anim.saccadeX, anim.saccadeTargetX, 24); // crisp ~65ms saccade snap!
+      anim.saccadeX = lerp(anim.saccadeX, anim.saccadeTargetX, 24);
       anim.saccadeY = lerp(anim.saccadeY, anim.saccadeTargetY, 24);
-      anim.headTurn = lerp(anim.headTurn, anim.headTurnTarget + 0.55 * anim.curiousW, 4.5);
+      anim.headTurn = lerp(anim.headTurn, anim.headTurnTarget + 0.55 * anim.curiousW + 0.35 * Math.max(0, anim.pitchSmooth), 4.8);
 
       // 3. Natural eye blink
       if (t >= anim.nextBlinkAt) {
@@ -612,67 +1037,87 @@
         anim.eyeScaleY = 1;
       }
 
-      // 4. Advance ONE-SHOT gesture envelopes (raise -> crisp action -> settle back to composed rest!)
-      let tgtTorso = 0, tgtALU = 0, tgtALF = 0, tgtWL = 0, tgtARU = 0, tgtARF = 0, tgtWR = 0;
+      // 4. Genuinely relaxed asymmetric idle stance (~12 deg inward bend) + subtle organic sway
+      const idleSway = 0.015 * Math.sin(t * 0.85);
+      const restALU = -0.10 + 0.024 * Math.sin(t * 1.15);
+      const restALF = -0.22 + 0.022 * Math.sin(t * 1.15 - 0.5);
+      const restWL = 0.05;
+      const restARU = 0.08 + 0.020 * Math.sin(t * 1.15 - 0.9);
+      const restARF = 0.18 + 0.018 * Math.sin(t * 1.15 - 1.3);
+      const restWR = -0.05;
+
+      let tgtTorso = idleSway;
+      let tgtALU = restALU, tgtALF = restALF, tgtWL = restWL;
+      let tgtARU = restARU, tgtARF = restARF, tgtWR = restWR;
+      if (state.mode === 2) {
+        tgtTorso = idleSway - 0.024;
+        tgtALU = restALU + 0.18;
+        tgtALF = restALF - 0.56;
+        tgtWL = -0.12;
+      }
       let showWaveHand = false, showPointHand = false;
 
       if (anim.waveT >= 0) {
         anim.waveT += dt;
         const wt = anim.waveT;
-        const env = smoothstep(0.0, 0.24, wt) * (1 - smoothstep(1.10, 1.48, wt));
-        showWaveHand = env > 0.45;
-        // Two crisp friendly waves (not endless!) with secondary wrist lag
-        const wavePhase = Math.max(0, wt - 0.20) * Math.PI * 3.4;
-        const waveEnv = smoothstep(0.18, 0.32, wt) * (1 - smoothstep(0.95, 1.15, wt));
-        tgtTorso = 0.032 * env;
-        tgtALU = (1.24 + 0.04 * Math.sin(wavePhase)) * env;
-        tgtALF = (1.46 + 0.20 * Math.sin(wavePhase) * waveEnv) * env;
-        tgtWL = (0.18 + 0.22 * Math.sin(wavePhase - 0.55) * waveEnv) * env;
-        tgtARU = -0.05 * env;
-        if (wt >= 1.50) anim.waveT = -1;
+        const ant = wt < 0.14 ? Math.sin(Math.min(1, wt / 0.14) * Math.PI) * -0.08 : 0;
+        const upEnv = smoothstep(0.04, 0.26, wt) * (1 - smoothstep(1.02, 1.48, wt));
+        const foreEnv = smoothstep(0.02, 0.22, wt) * (1 - smoothstep(0.92, 1.26, wt));
+        const tuck = smoothstep(0.96, 1.24, wt) * (1 - smoothstep(1.28, 1.56, wt));
+        showWaveHand = foreEnv > 0.44;
+        const wavePhase = Math.max(0, wt - 0.22) * Math.PI * 3.4;
+        const waveEnv = smoothstep(0.18, 0.32, wt) * (1 - smoothstep(0.92, 1.10, wt));
+        tgtTorso = idleSway + 0.036 * upEnv + ant * 0.25;
+        tgtALU = restALU * (1 - upEnv) + (1.18 + 0.04 * Math.sin(wavePhase)) * upEnv + ant;
+        tgtALF = restALF * (1 - foreEnv) + (1.42 + 0.20 * Math.sin(wavePhase) * waveEnv) * foreEnv - 0.26 * tuck;
+        tgtWL = restWL * (1 - foreEnv) + (0.18 + 0.22 * Math.sin(wavePhase - 0.55) * waveEnv) * foreEnv;
+        tgtARU = restARU - 0.07 * upEnv;
+        if (wt >= 1.58) anim.waveT = -1;
       } else if (anim.pointT >= 0) {
         anim.pointT += dt;
         const pt = anim.pointT;
-        const env = smoothstep(0.0, 0.22, pt) * (1 - smoothstep(1.15, 1.55, pt));
-        showPointHand = env > 0.45;
-        tgtTorso = 0.028 * env;
-        tgtALU = 0.06 * env;
-        tgtALF = -0.18 * env;
-        tgtARU = -0.94 * env;
-        tgtARF = -0.12 * env;
-        tgtWR = -0.06 * env;
-        if (pt >= 1.58) anim.pointT = -1;
+        const ant = pt < 0.12 ? Math.sin(Math.min(1, pt / 0.12) * Math.PI) * 0.06 : 0;
+        const upEnv = smoothstep(0.04, 0.24, pt) * (1 - smoothstep(1.12, 1.52, pt));
+        const tuck = smoothstep(1.06, 1.32, pt) * (1 - smoothstep(1.34, 1.60, pt));
+        showPointHand = upEnv > 0.44;
+        tgtTorso = idleSway + 0.034 * upEnv;
+        tgtALU = restALU + 0.10 * upEnv;
+        tgtALF = restALF - 0.24 * upEnv;
+        tgtARU = restARU * (1 - upEnv) - 0.92 * upEnv + ant;
+        tgtARF = restARF * (1 - upEnv) - 0.10 * upEnv + 0.34 * tuck;
+        tgtWR = restWR * (1 - upEnv) - 0.06 * upEnv;
+        if (pt >= 1.62) anim.pointT = -1;
       } else if (anim.beatT >= 0) {
-        // Subtle, composed one-shot speech beat (0.75s total: quick lift -> soft hold -> smooth settle)
         anim.beatT += dt;
         const bt = anim.beatT;
-        const env = smoothstep(0.0, 0.16, bt) * (1 - smoothstep(0.32, 0.78, bt));
-        const lagEnv = smoothstep(0.06, 0.24, bt) * (1 - smoothstep(0.38, 0.82, bt));
+        const env = smoothstep(0.0, 0.16, bt) * (1 - smoothstep(0.32, 0.80, bt)) * anim.beatAmp;
+        const lagEnv = smoothstep(0.06, 0.24, bt) * (1 - smoothstep(0.38, 0.84, bt)) * anim.beatAmp;
         if (anim.beatSide > 0) {
-          tgtTorso = 0.018 * env;
-          tgtALU = 0.16 * env;
-          tgtALF = -0.42 * env;
-          tgtWL = -0.14 * lagEnv;
-          tgtARU = -0.04 * env;
+          tgtTorso = idleSway + 0.026 * env;
+          tgtALU = restALU + 0.32 * env;
+          tgtALF = restALF - 0.84 * env;
+          tgtWL = restWL - 0.22 * lagEnv;
+          tgtARU = restARU - 0.08 * env;
+          tgtARF = restARF + 0.24 * env;
         } else {
-          tgtTorso = -0.016 * env;
-          tgtALU = 0.06 * env;
-          tgtALF = -0.16 * env;
-          tgtARU = -0.14 * env;
-          tgtARF = -0.18 * env;
-          tgtWR = 0.10 * lagEnv;
+          tgtTorso = idleSway - 0.024 * env;
+          tgtALU = restALU + 0.14 * env;
+          tgtALF = restALF - 0.32 * env;
+          tgtARU = restARU - 0.30 * env;
+          tgtARF = restARF + 0.72 * env;
+          tgtWR = restWR + 0.18 * lagEnv;
         }
-        if (bt >= 0.84) anim.beatT = -1;
+        if (bt >= 0.86) anim.beatT = -1;
       }
 
-      // Smoothly damp joints toward one-shot targets
-      anim.torsoLean = lerp(anim.torsoLean, tgtTorso, 11);
-      anim.armLU = lerp(anim.armLU, tgtALU, 12);
-      anim.armLF = lerp(anim.armLF, tgtALF, 12);
-      anim.wristL = lerp(anim.wristL, tgtWL, 10);
-      anim.armRU = lerp(anim.armRU, tgtARU, 12);
-      anim.armRF = lerp(anim.armRF, tgtARF, 12);
-      anim.wristR = lerp(anim.wristR, tgtWR, 10);
+      // 2nd-order damped spring integration (natural momentum, subtle overshoot, organic settle!)
+      anim.torsoLean = anim.spTorso.step(tgtTorso, dt);
+      anim.armLU = anim.spALU.step(tgtALU, dt);
+      anim.armLF = anim.spALF.step(tgtALF, dt);
+      anim.wristL = anim.spWL.step(tgtWL, dt);
+      anim.armRU = anim.spARU.step(tgtARU, dt);
+      anim.armRF = anim.spARF.step(tgtARF, dt);
+      anim.wristR = anim.spWR.step(tgtWR, dt);
 
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       if (loadedCount < PART_NAMES.length) {
@@ -688,15 +1133,17 @@
       const dx = (canvas.width - viewW * scale) * 0.5 - viewX * scale;
       const dy = (canvas.height - viewH * scale) * 0.5 - viewY * scale;
 
-      const torsoBobY = -2.2 * (0.5 - 0.5 * Math.sin(t * 1.9));
-      const headBobY = -1.8 * (0.5 - 0.5 * Math.sin(t * 1.9 - 0.35)) - 1.5 * anim.mouthOpen;
-      const beatNod = anim.beatT >= 0 ? -0.05 * smoothstep(0.0, 0.14, anim.beatT) * (1 - smoothstep(0.28, 0.65, anim.beatT)) : 0;
-      const headTiltRad = 0.08 * anim.headTurn + 0.09 * anim.curiousW - 0.045 * anim.mouthOpen + beatNod;
+      const torsoBobY = -2.4 * (0.5 - 0.5 * Math.sin(t * 1.9));
+      const headBobY = -1.9 * (0.5 - 0.5 * Math.sin(t * 1.9 - 0.35)) - 1.6 * anim.mouthOpen;
+      const beatNod = anim.beatT >= 0 ? -0.065 * anim.beatAmp * smoothstep(0.0, 0.13, anim.beatT) * (1 - smoothstep(0.26, 0.62, anim.beatT)) : 0;
+      const thinkTilt = state.mode === 2 ? 0.12 : 0;
+      const tgtHeadTilt = 0.08 * anim.headTurn + 0.09 * anim.curiousW + 0.075 * anim.pitchSmooth + thinkTilt - 0.045 * anim.mouthOpen + beatNod;
+      const headTiltRad = anim.spHead.step(tgtHeadTilt, dt);
 
-      // 2.5D head-turn parallax: shift visor face slightly with headTurn so helmet feels 3D!
+      // 2.5D head-turn parallax + pitch eye lift
       const eyeOx = anim.saccadeX + anim.headTurn * 3.8;
-      const eyeOy = anim.saccadeY - 1.0 * anim.mouthOpen;
-      const eyeSx = state.mode === 1 ? 1.08 : 1.0 + 0.03 * anim.mouthOpen;
+      const eyeOy = anim.saccadeY - 1.0 * anim.mouthOpen - 1.8 * Math.max(0, anim.pitchSmooth);
+      const eyeSx = state.mode === 1 ? 1.08 : 1.0 + 0.03 * anim.mouthOpen + 0.03 * Math.max(0, anim.pitchSmooth);
 
       ctx.save();
       ctx.translate(dx, dy);
@@ -712,43 +1159,79 @@
         ctx.restore();
       }
 
+      // 1. Legs & Pelvis with subtle grounded breathing micro-squash anchored at feet (y=626)
+      ctx.save();
+      ctx.translate(256, 626);
+      ctx.scale(1, 1 + 0.008 * Math.sin(t * 1.9));
+      ctx.translate(-256, -626);
       drawPart('legs_pelvis', 178.5, 352.0);
+      ctx.restore();
 
       ctx.save();
       ctx.translate(256, 368 + torsoBobY);
       ctx.rotate(anim.torsoLean);
       ctx.translate(-256, -368);
 
+      // 2a. Right arm + circular elbow joint cap + articulated shrugging shoulder
+      const shrugR = -6.0 * Math.max(0, Math.sin(-anim.armRU));
       ctx.save();
+      ctx.translate(0, shrugR);
       ctx.translate(332, 270); ctx.rotate(anim.armRU); ctx.translate(-332, -270);
       drawPart('arm_right_upper', 316.0, 254.0);
+      ctx.fillStyle = '#181714';
+      ctx.beginPath(); ctx.arc(346, 330, 10.5, 0, Math.PI * 2); ctx.fill();
       ctx.translate(346, 330); ctx.rotate(anim.armRF); ctx.translate(-346, -330);
       drawPart('arm_right_forearm', 326.0, 315.0);
       ctx.translate(374, 386); ctx.rotate(anim.wristR); ctx.translate(-374, -386);
       if (showPointHand) drawAnchoredHand('hand_point_right', 374, 386, 0.10, 0.52, Math.PI / 2);
       else drawPart('hand_right_relaxed', 354.0, 375.5);
       ctx.restore();
+      ctx.save();
+      ctx.translate(0, shrugR);
+      ctx.translate(332, 250); ctx.rotate(0.42 * anim.armRU); ctx.translate(-332, -250);
       drawPart('shoulder_right', 314.0, 228.5);
+      ctx.restore();
 
       drawPart('torso', 177.0, 194.0);
+      if (state.mode === 2) {
+        const pulse = 0.5 + 0.5 * Math.sin(t * 5.2);
+        ctx.save();
+        ctx.shadowColor = `rgba(242, 128, 74, ${(0.55 + 0.45 * pulse).toFixed(3)})`;
+        ctx.shadowBlur = 12;
+        ctx.fillStyle = `rgba(242, 128, 74, ${(0.45 + 0.45 * pulse).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(304.4, 262.2, 7.2 + 2.8 * pulse, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
 
+      // 2c. Left arm + circular elbow joint cap + articulated shrugging shoulder
+      const shrugL = -6.0 * Math.max(0, Math.sin(anim.armLU));
       ctx.save();
+      ctx.translate(0, shrugL);
       ctx.translate(176, 272); ctx.rotate(anim.armLU); ctx.translate(-176, -272);
       drawPart('arm_left_upper', 129.5, 255.0);
+      ctx.fillStyle = '#181714';
+      ctx.beginPath(); ctx.arc(148, 330, 10.5, 0, Math.PI * 2); ctx.fill();
       ctx.translate(148, 330); ctx.rotate(anim.armLF); ctx.translate(-148, -330);
       drawPart('arm_left_forearm', 117.0, 314.0);
       ctx.translate(135, 390); ctx.rotate(anim.wristL); ctx.translate(-135, -390);
       if (showWaveHand) drawAnchoredHand('hand_wave_front', 135, 390, 0.45, 0.90, Math.PI);
       else drawPart('hand_left_relaxed', 108.0, 384.5);
       ctx.restore();
+      ctx.save();
+      ctx.translate(0, shrugL);
+      ctx.translate(176, 250); ctx.rotate(0.42 * anim.armLU); ctx.translate(-176, -250);
       drawPart('shoulder_left', 151.5, 226.0);
+      ctx.restore();
 
       ctx.save();
       ctx.translate(256, 214 + headBobY);
       ctx.rotate(headTiltRad);
       ctx.translate(-256, -214);
       drawPart('head', 177.5, 72.5);
-      drawFace(eyeOx, eyeOy, eyeSx, anim.eyeScaleY, anim.mouthOpen, anim.mouthWide, anim.happyW, anim.curiousW, anim.focusedW);
+      const earGlow = state.mode === 1 ? (0.35 + 0.35 * Math.sin(t * 3.0)) : (anim.mouthOpen > 0.02 ? (0.18 + 0.68 * anim.mouthOpen) : 0);
+      drawFace(eyeOx, eyeOy, eyeSx, anim.eyeScaleY, anim.mouthOpen, anim.mouthWide, anim.happyW, anim.curiousW, anim.focusedW, earGlow);
       ctx.restore();
 
       ctx.restore();

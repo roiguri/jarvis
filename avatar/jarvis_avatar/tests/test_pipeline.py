@@ -133,3 +133,20 @@ def test_bilingual_auto_voice_selection() -> None:
     v_mix, _, _ = resolve_edge_settings(preset="jarvis", text="Good evening רועי, all systems are nominal.")
     assert v_mix == "he-IL-AvriNeural"
 
+
+def test_idle_tag_maps_to_mode_and_repeated_gestures_emit_triggers(tmp_path: Path) -> None:
+    parsed = parse_script("[explain] First point. [explain] Second point. [none] Done. [idle]")
+    assert parsed.clean_text == "First point. Second point. Done."
+    assert parsed.cues[0].gesture == 2 and parsed.cues[0].mode is None
+    assert parsed.cues[1].gesture == 2 and parsed.cues[1].mode is None
+    assert parsed.cues[2].gesture == 0 and parsed.cues[2].mode is None
+    assert parsed.cues[3].mode == 0 and parsed.cues[3].gesture is None
+
+    wav_path = _write_test_wav(tmp_path / "repeat.wav")
+    frames = analyze_audio(wav_path, fps=24, cues=parsed.cues, pad_tail_s=0.2)
+    explain_triggers = [f.frame for f in frames if f.gesture_trigger == 2]
+    assert len(explain_triggers) == 2
+    assert explain_triggers[1] > explain_triggers[0]
+    assert any(f.gesture_trigger == 0 for f in frames)
+
+
