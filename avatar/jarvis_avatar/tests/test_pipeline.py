@@ -8,7 +8,9 @@ import struct
 import wave
 
 from jarvis_avatar.analyze import analyze_audio
+from jarvis_avatar.mocap import PoseLandmarks2D, export_rml_animation, smooth_pose_sequence, solve_rig_angles
 from jarvis_avatar.script_parser import parse_script
+from jarvis_avatar.tts import resolve_edge_settings
 
 
 def _write_test_wav(path: Path, duration_s: float = 2.0, sr: int = 16000) -> Path:
@@ -61,3 +63,35 @@ def test_analyze_audio_tracks_speech_energy_and_cues(tmp_path: Path) -> None:
     assert any(f.gesture == 2 for f in frames)
     assert frames[-1].gesture == 0
     assert frames[-1].mode == 0
+
+
+def test_voice_preset_jarvis_defaults_and_overrides() -> None:
+    v, r, p = resolve_edge_settings(preset="jarvis")
+    assert v == "en-GB-RyanNeural"
+    assert r == "-4%"
+    assert p == "-4Hz"
+    v2, r2, p2 = resolve_edge_settings(preset="jarvis", rate="+2%")
+    assert (v2, r2, p2) == ("en-GB-RyanNeural", "+2%", "-4Hz")
+
+
+def test_mocap_solver_and_rml_export() -> None:
+    # Synthetic human raising viewer-left hand above shoulder (wave) while viewer-right arm rests
+    wave_lm = PoseLandmarks2D(
+        vleft_shoulder=(0.40, 0.40),
+        vleft_elbow=(0.25, 0.35),
+        vleft_wrist=(0.24, 0.18),  # raised above shoulder -> triggers wave palm Solo (0:91)
+        vright_shoulder=(0.60, 0.40),
+        vright_elbow=(0.65, 0.56),
+        vright_wrist=(0.68, 0.72),
+        hip_center=(0.50, 0.68),
+        nose=(0.50, 0.25),
+    )
+    poses = [solve_rig_angles(wave_lm) for _ in range(10)]
+    assert poses[0].hand_left_solo_id == "0:91"
+    assert poses[0].hand_right_solo_id == "0:93"
+    smoothed = smooth_pose_sequence(poses)
+    rml = export_rml_animation(smoothed, name="gesture_wave_mocap", anim_id="0:120")
+    assert '<LinearAnimation fps="60"' in rml
+    assert 'name="gesture_wave_mocap" id="0:120"' in rml
+    assert '<KeyFrameId value="0:91" frame="0"/>' in rml
+

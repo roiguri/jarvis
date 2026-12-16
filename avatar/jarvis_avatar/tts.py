@@ -2,33 +2,40 @@
 
 Supported providers:
 - `edge` (default, zero API key): Microsoft Edge neural voices.
-  Default voice `en-GB-RyanNeural` (refined British male voice — closest free
-  match to Jarvis).
-- `elevenlabs` (future custom/cloned Jarvis voice): set `ELEVENLABS_API_KEY`
-  and `--voice <voice_id>`.
-- `file`: bring your own `.wav` / `.mp3` audio file.
+  Includes `--preset jarvis` (measured British butler cadence on `en-GB-RyanNeural`).
+- `elevenlabs`: set `ELEVENLABS_API_KEY` and `--voice <voice_id>` (or `ELEVENLABS_VOICE_ID`).
+- `clone`: local voice-cloning HTTP server (Chatterbox / XTTS / F5-TTS) accepting
+  JSON `{text, ref_audio_b64}` at `JARVIS_TTS_CLONE_URL` (or `--clone-url`).
+- `--audio <path>`: bring your own `.wav` / `.mp3` audio file.
 """
 
 from __future__ import annotations
 
 import asyncio
+import base64
+import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
 from typing import Protocol
 import urllib.request
-import json
 
 import imageio_ffmpeg
 
 
 DEFAULT_EDGE_VOICE = "en-GB-RyanNeural"
 
+VOICE_PRESETS: dict[str, dict[str, str]] = {
+    "default": {"voice": DEFAULT_EDGE_VOICE, "rate": "+0%", "pitch": "+0Hz"},
+    "jarvis": {"voice": "en-GB-RyanNeural", "rate": "-4%", "pitch": "-4Hz"},
+    "jarvis-brisk": {"voice": "en-GB-RyanNeural", "rate": "+4%", "pitch": "-3Hz"},
+    "warm-uk": {"voice": "en-GB-ThomasNeural", "rate": "-2%", "pitch": "-2Hz"},
+}
+
 
 class TTSProvider(Protocol):
     def synthesize(self, text: str, out_wav: Path) -> Path:
-        """Synthesize `text` to a mono 16kHz/24kHz PCM WAV file at `out_wav`."""
+        """Synthesize `text` to a mono PCM WAV file at `out_wav`."""
         ...
 
 
@@ -91,12 +98,19 @@ class EdgeTTSProvider:
 class ElevenLabsTTSProvider:
     """Pluggable ElevenLabs provider (supports custom/cloned Jarvis voices)."""
 
-    def __init__(self, voice_id: str, api_key: str | None = None, model_id: str = "eleven_multilingual_v2"):
-        self.voice_id = voice_id
+    def __init__(
+        self,
+        voice_id: str | None = None,
+        api_key: str | None = None,
+        model_id: str = "eleven_multilingual_v2",
+    ):
+        self.voice_id = voice_id or os.environ.get("ELEVENLABS_VOICE_ID", "")
         self.api_key = api_key or os.environ.get("ELEVENLABS_API_KEY", "")
         self.model_id = model_id
         if not self.api_key:
             raise RuntimeError("ELEVENLABS_API_KEY is required for provider='elevenlabs'")
+        if not self.voice_id:
+            raise RuntimeError("Pass --voice <voice_id> or set ELEVENLABS_VOICE_ID for provider='elevenlabs'")
 
     def synthesize(self, text: str, out_wav: Path) -> Path:
         url = f"https://api.elevenlabs.io/v1/text-to-speech/{self.voice_id}"
@@ -122,14 +136,68 @@ class ElevenLabsTTSProvider:
                 tmp_mp3.unlink()
 
 
+class LocalCloneTTSProvider:
+    """Adapter for a local voice-cloning HTTP endpoint (e.g. Chatterbox / XTTS / F5-TTS).
+
+    Expects an HTTP POST endpoint accepting JSON:
+        {"text": "...", "ref_audio_b64": "<base64 wav/mp3>"}
+    and returning raw WAV/MP3 bytes.
+    """
+
+    def __init__(self, ref_audio: Path, endpoint_url: str | None = None):
+        self.ref_audio = ref_audio
+        self.endpoint_url = endpoint_url or os.environ.get("JARVIS_TTS_CLONE_URL", "http://127.0.0.1:8020/tts")
+        if not self.ref_audio.exists():
+            raise FileNotFoundError(f"Reference voice clip not found: {self.ref_audio}")
+
+    def synthesize(self, text: str, out_wav: Path) -> Path:
+        ref_b64 = base64.b64encode(self.ref_audio.read_bytes()).decode("ascii")
+        payload = json.dumps({"text": text, "ref_audio_b64": ref_b64}).encode("utf-8")
+        req = urllib.request.Request(
+            self.endpoint_url,
+            data=payload,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        out_wav.parent.mkdir(parents=True, exist_ok=True)
+        tmp_audio = out_wav.with_suffix(".clone.audio")
+        with urllib.request.urlopen(req, timeout=120) as resp:
+            tmp_audio.write_bytes(resp.read())
+        try:
+            return convert_to_wav(tmp_audio, out_wav)
+        finally:
+            if tmp_audio.exists():
+                tmp_audio.unlink()
+
+
+def resolve_edge_settings(
+    *,
+    preset: str = "jarvis",
+    voice: str | None = None,
+    rate: str | None = None,
+    pitch: str | None = None,
+) -> tuple[str, str, str]:
+    """Resolve final Edge-TTS (voice, rate, pitch) from preset + explicit overrides."""
+    base = VOICE_PRESETS.get(preset, VOICE_PRESETS["default"])
+    return (
+        voice or base["voice"],
+        rate or base["rate"],
+        pitch or base["pitch"],
+    )
+
+
 def prepare_audio(
     *,
     text: str | None = None,
     audio_path: Path | None = None,
     out_wav: Path,
     provider: str = "edge",
+    preset: str = "jarvis",
     voice: str | None = None,
-    rate: str = "+0%",
+    rate: str | None = None,
+    pitch: str | None = None,
+    ref_audio: Path | None = None,
+    clone_url: str | None = None,
 ) -> Path:
     """Produce a normalized mono PCM WAV from either an audio file or TTS text."""
     if audio_path is not None:
@@ -137,20 +205,19 @@ def prepare_audio(
             raise FileNotFoundError(f"Audio file not found: {audio_path}")
         if audio_path.resolve() == out_wav.resolve():
             return out_wav
-        if audio_path.suffix.lower() == ".wav":
-            return convert_to_wav(audio_path, out_wav)
         return convert_to_wav(audio_path, out_wav)
 
     if not text:
         raise ValueError("Provide either `text` or `audio_path`.")
 
     if provider == "edge":
-        tts = EdgeTTSProvider(voice=voice or DEFAULT_EDGE_VOICE, rate=rate)
-        return tts.synthesize(text, out_wav)
+        v, r, p = resolve_edge_settings(preset=preset, voice=voice, rate=rate, pitch=pitch)
+        return EdgeTTSProvider(voice=v, rate=r, pitch=p).synthesize(text, out_wav)
     if provider == "elevenlabs":
-        if not voice:
-            raise ValueError("--voice <voice_id> is required for provider='elevenlabs'")
-        tts = ElevenLabsTTSProvider(voice_id=voice)
-        return tts.synthesize(text, out_wav)
+        return ElevenLabsTTSProvider(voice_id=voice).synthesize(text, out_wav)
+    if provider == "clone":
+        if ref_audio is None:
+            raise ValueError("--ref-audio <sample.wav> is required for provider='clone'")
+        return LocalCloneTTSProvider(ref_audio=ref_audio, endpoint_url=clone_url).synthesize(text, out_wav)
 
-    raise ValueError(f"Unsupported TTS provider: {provider!r}. Use 'edge' or 'elevenlabs'.")
+    raise ValueError(f"Unsupported TTS provider: {provider!r}. Use 'edge', 'elevenlabs', or 'clone'.")
