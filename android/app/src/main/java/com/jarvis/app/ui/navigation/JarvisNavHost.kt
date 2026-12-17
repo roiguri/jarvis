@@ -483,7 +483,12 @@ fun JarvisNavHost(
                         // nothing to navigate away from — and the composer the share just went into is
                         // behind it until this closes it.
                         onComposerRequestApplied = { coroutineScope.launch { drawerState.close() } },
-                        onOpenLive = { navController.navigate(Live) },
+                        onOpenLive = {
+                            navController.navigate(Live) {
+                                launchSingleTop = true
+                            }
+                        },
+                        liveActive = liveUi?.isActive == true,
                     )
                 }
             }

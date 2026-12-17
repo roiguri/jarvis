@@ -445,16 +445,16 @@ private fun CallEndGlyph(color: Color, modifier: Modifier = Modifier) {
         val w = size.width
         val h = size.height
         val path = Path().apply {
-            // Classic curved downward phone handset
-            moveTo(w * 0.12f, h * 0.58f)
-            quadraticTo(w * 0.50f, h * 0.24f, w * 0.88f, h * 0.58f)
-            quadraticTo(w * 0.92f, h * 0.64f, w * 0.86f, h * 0.70f)
-            lineTo(w * 0.74f, h * 0.70f)
-            quadraticTo(w * 0.68f, h * 0.68f, w * 0.66f, h * 0.60f)
-            quadraticTo(w * 0.50f, h * 0.50f, w * 0.34f, h * 0.60f)
-            quadraticTo(w * 0.32f, h * 0.68f, w * 0.26f, h * 0.70f)
-            lineTo(w * 0.14f, h * 0.70f)
-            quadraticTo(w * 0.08f, h * 0.64f, w * 0.12f, h * 0.58f)
+            // Classic curved downward phone handset, vertically centered around y = 0.50
+            moveTo(w * 0.10f, h * 0.54f)
+            quadraticTo(w * 0.50f, h * 0.24f, w * 0.90f, h * 0.54f)
+            quadraticTo(w * 0.94f, h * 0.60f, w * 0.88f, h * 0.66f)
+            lineTo(w * 0.74f, h * 0.66f)
+            quadraticTo(w * 0.68f, h * 0.64f, w * 0.66f, h * 0.55f)
+            quadraticTo(w * 0.50f, h * 0.46f, w * 0.34f, h * 0.55f)
+            quadraticTo(w * 0.32f, h * 0.64f, w * 0.26f, h * 0.66f)
+            lineTo(w * 0.12f, h * 0.66f)
+            quadraticTo(w * 0.06f, h * 0.60f, w * 0.10f, h * 0.54f)
             close()
         }
         drawPath(path, color = color)

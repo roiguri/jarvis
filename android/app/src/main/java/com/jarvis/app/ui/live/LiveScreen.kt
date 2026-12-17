@@ -243,58 +243,29 @@ fun LiveScreen(
             .windowInsetsPadding(WindowInsets.statusBars),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        // Clean top bar: minimize chevron on the left + quiet centered state pill.
-        Spacer(Modifier.height(12.dp))
-        Box(
+        // Ultra-clean top bar: ONLY the quiet centered state pill (system Back minimizes to Chat).
+        Spacer(Modifier.height(16.dp))
+        Row(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
+                .clip(RoundedCornerShape(999.dp))
+                .background(MaterialTheme.colorScheme.surface)
+                .border(1.dp, colors.borderCard, RoundedCornerShape(999.dp))
+                .padding(horizontal = 14.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Box(
                 modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .size(40.dp)
+                    .size(8.dp)
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surface)
-                    .border(1.dp, colors.borderCard, CircleShape)
-                    .clickable {
-                        if (ui.isActive) onMinimize() else {
-                            controller.endSession()
-                            onClose()
-                        }
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = "‹",
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-            }
-            Row(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(MaterialTheme.colorScheme.surface)
-                    .border(1.dp, colors.borderCard, RoundedCornerShape(999.dp))
-                    .padding(horizontal = 14.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(stateDotColor),
-                )
-                Text(
-                    text = ui.attachmentNotice ?: stateLabel,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-            }
+                    .background(stateDotColor),
+            )
+            Text(
+                text = ui.attachmentNotice ?: stateLabel,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
         }
 
         val avatarMode = when (ui.state) {

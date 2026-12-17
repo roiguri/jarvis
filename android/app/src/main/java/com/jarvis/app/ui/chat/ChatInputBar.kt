@@ -225,6 +225,7 @@ internal fun ChatInputBar(
     replyImageLoader: ImageLoader,
     onCancelReply: () -> Unit,
     onStartLive: (() -> Unit)? = null,
+    liveActive: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalJarvisColors.current
@@ -599,6 +600,7 @@ internal fun ChatInputBar(
                             puckAlpha = micPuckAlpha.value,
                             onSend = onSend,
                             onStartLive = onStartLive,
+                            liveActive = liveActive,
                             onRecordPress = onRecordPress,
                             onRecordRelease = onRecordRelease,
                             onRecordCancel = onRecordCancel,
@@ -668,6 +670,7 @@ private fun TrailingComposerControl(
     puckAlpha: Float,
     onSend: () -> Unit,
     onStartLive: (() -> Unit)?,
+    liveActive: Boolean,
     onRecordPress: () -> Unit,
     onRecordRelease: () -> Unit,
     onRecordCancel: () -> Unit,
@@ -765,6 +768,17 @@ private fun TrailingComposerControl(
                 enter = fadeIn(tween(140)) + scaleIn(tween(140), initialScale = 0.85f),
                 exit = fadeOut(tween(110)) + scaleOut(tween(110), targetScale = 0.85f),
             ) {
+                val colors = LocalJarvisColors.current
+                val pulseTransition = rememberInfiniteTransition(label = "live-btn-pulse")
+                val pulseAlpha by pulseTransition.animateFloat(
+                    initialValue = 0.18f,
+                    targetValue = 0.42f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(900),
+                        repeatMode = RepeatMode.Reverse,
+                    ),
+                    label = "live-btn-halo",
+                )
                 Box(
                     modifier = Modifier
                         .size(48.dp)
@@ -772,11 +786,19 @@ private fun TrailingComposerControl(
                         .clickable(enabled = !isHoldingVoice, onClick = onStartLive),
                     contentAlignment = Alignment.Center,
                 ) {
+                    if (liveActive) {
+                        Box(
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(CircleShape)
+                                .background(colors.success.copy(alpha = pulseAlpha)),
+                        )
+                    }
                     Box(
                         modifier = Modifier
                             .size(40.dp)
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary),
+                            .background(if (liveActive) colors.success else MaterialTheme.colorScheme.primary),
                         contentAlignment = Alignment.Center,
                     ) {
                         LiveWaveGlyph(
