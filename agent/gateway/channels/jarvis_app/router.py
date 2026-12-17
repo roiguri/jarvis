@@ -85,6 +85,7 @@ class JarvisAppInboundRouter:
         resolve_attachment: ResolveAttachment | None = None,
         on_device_signal: Callable[[str, str, dict | None], Awaitable[None]] | None = None,
         on_signals_sync: Callable[[list[dict]], Awaitable[None]] | None = None,
+        on_live_session: Callable[[str, str | None], Awaitable[None]] | None = None,
     ) -> None:
         self._channel = channel
         self._client = client
@@ -93,6 +94,8 @@ class JarvisAppInboundRouter:
         self._resolve_attachment = resolve_attachment
         self._on_device_signal = on_device_signal
         self._on_signals_sync = on_signals_sync
+        self._on_live_session = on_live_session
+        self._live_task: asyncio.Task[None] | None = None
         self._queue: asyncio.Queue = asyncio.Queue()
         # App queries get their own queue and drain task. The turn queue is
         # serialised so two messages never run overlapping LLM turns on one
@@ -138,6 +141,10 @@ class JarvisAppInboundRouter:
         consumer.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await consumer
+        if self._live_task is not None and not self._live_task.done():
+            self._live_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await self._live_task
 
     async def _declare_all(self) -> None:
         """Publish everything the hub holds on the agent's behalf: the slash
@@ -251,8 +258,26 @@ class JarvisAppInboundRouter:
                     await self._app_queue.put(update)
                 elif update.get("type") == "device_signal":
                     await self._signal_queue.put(update)
+                elif update.get("type") == "live_session_requested":
+                    self._dispatch_live_session(update)
                 else:
                     await self._queue.put(update)
+
+    def _dispatch_live_session(self, update: dict) -> None:
+        """Launch a dedicated Live bridge task immediately on fetch, never
+        queuing behind slow text turns (which would miss Hub's 10s attach
+        timeout). Cancels any prior active Live task (max 1 active)."""
+        if self._on_live_session is None:
+            logger.warning("jarvis-app live_session_requested ignored: no live handler wired")
+            return
+        session_id = update.get("session_id")
+        if not session_id:
+            logger.warning("jarvis-app malformed live_session_requested: %s", update)
+            return
+        voice = update.get("voice")
+        if self._live_task is not None and not self._live_task.done():
+            self._live_task.cancel()
+        self._live_task = asyncio.create_task(self._on_live_session(session_id, voice))
 
     async def _consume_loop(self) -> None:
         while True:
