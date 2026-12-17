@@ -32,6 +32,8 @@ data class LiveUiState(
     val errorMessage: String? = null,
     val readySeq: Int = 0,
     val interruptSeq: Int = 0,
+    val uploadingAttachment: Boolean = false,
+    val attachmentNotice: String? = null,
 ) {
     val isActive: Boolean
         get() = state != LiveState.IDLE && state != LiveState.ERROR

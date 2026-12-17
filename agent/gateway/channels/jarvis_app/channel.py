@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import logging
+from collections.abc import Awaitable, Callable
 from io import BytesIO
 
 try:
@@ -164,9 +165,23 @@ _BLOCK_WIRE = {Form: _form_wire}
 class JarvisAppChannel(Channel):
     name = "jarvis-app"
 
-    def __init__(self, client: HubClient, owner_id: str) -> None:
+    def __init__(
+        self,
+        client: HubClient,
+        owner_id: str,
+        *,
+        on_proactive_send: Callable[[str, str | None], Awaitable[object]] | None = None,
+    ) -> None:
         self._client = client
         self._owner_id = owner_id
+        self._on_proactive_send = on_proactive_send
+        self._bg_tasks: set[asyncio.Task[None]] = set()
+
+    def set_proactive_hook(
+        self, hook: Callable[[str, str | None], Awaitable[object]] | None
+    ) -> None:
+        """Bind an optional fire-and-forget voice hook (e.g. active Jarvis Live session)."""
+        self._on_proactive_send = hook
 
     # ------------------------------------------------------------------
     # Channel ABC
@@ -191,6 +206,18 @@ class JarvisAppChannel(Channel):
 
     async def send_to_owner(self, text: str, *, event: str | None = None) -> None:
         await self._client.send_message(_with_source({"text": text}, event))
+        hook = self._on_proactive_send
+        if hook is not None and text.strip():
+
+            async def _fire() -> None:
+                try:
+                    await hook(text, event)
+                except Exception:
+                    logger.debug("proactive live voice hook failed", exc_info=True)
+
+            task = asyncio.create_task(_fire())
+            self._bg_tasks.add(task)
+            task.add_done_callback(self._bg_tasks.discard)
 
     async def send_to_owner_media(
         self,

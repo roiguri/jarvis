@@ -1,7 +1,11 @@
 package com.jarvis.app.data.live
 
 import android.content.Context
+import android.net.Uri
+import com.jarvis.app.data.chat.MessagesApi
 import com.jarvis.app.data.events.EventStream
+import com.jarvis.app.data.network.AttachmentUploadSource
+import com.jarvis.app.data.network.NetworkOutcome
 import com.jarvis.app.data.session.SessionRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -27,6 +31,8 @@ class LiveSessionController(
     private val sessionRepository: SessionRepository,
     private val eventStream: EventStream,
     httpClient: OkHttpClient,
+    private val messagesApi: MessagesApi? = null,
+    private val attachmentSource: AttachmentUploadSource? = null,
     private val defaultVoice: String = DEFAULT_VOICE,
 ) {
     private val client = LiveSessionClient(httpClient)
@@ -86,6 +92,66 @@ class LiveSessionController(
 
     fun sendImageAttachment(attachmentId: String): Boolean {
         return client.sendJson("""{"type":"image_attachment","attachment_id":"$attachmentId"}""")
+    }
+
+    /**
+     * Uploads a picked/captured image via `POST /v1/attachments` and immediately notifies
+     * Gemini 4 Live via `{"type":"image_attachment","attachment_id":...}` so Jarvis sees it natively.
+     */
+    fun uploadAndSendPhoto(uri: Uri) {
+        val api = messagesApi ?: return
+        val source = attachmentSource ?: return
+        scope.launch {
+            _uiState.update { it.copy(uploadingAttachment = true, attachmentNotice = "Sharing photo…") }
+            val session = sessionRepository.currentSession()
+            if (session == null) {
+                _uiState.update { it.copy(uploadingAttachment = false, attachmentNotice = "Not signed in.") }
+                return@launch
+            }
+            val uriStr = uri.toString()
+            val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
+            val ext = mime.substringAfter('/', "jpg").substringBefore(';')
+            val filename = "live_photo_${System.currentTimeMillis()}.$ext"
+            val sizeBytes = runCatching {
+                context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length }
+            }.getOrNull()?.takeIf { it > 0L }
+
+            val outcome = runCatching {
+                api.uploadAttachment(
+                    baseUrl = session.connection.baseUrl,
+                    token = session.token,
+                    mimeType = mime,
+                    filename = filename,
+                    sizeBytes = sizeBytes,
+                    width = null,
+                    height = null,
+                    blurPreview = null,
+                    durationMs = null,
+                    openBytes = { source.open(uriStr) },
+                )
+            }.getOrNull()
+
+            when (outcome) {
+                is NetworkOutcome.Success -> {
+                    val sent = sendImageAttachment(outcome.body.id)
+                    _uiState.update {
+                        it.copy(
+                            uploadingAttachment = false,
+                            attachmentNotice = if (sent) "Photo shared with Jarvis" else "Live session not ready",
+                        )
+                    }
+                    delay(2_600L)
+                    _uiState.update { it.copy(attachmentNotice = null) }
+                }
+                else -> {
+                    _uiState.update {
+                        it.copy(uploadingAttachment = false, attachmentNotice = "Couldn't upload photo")
+                    }
+                    delay(2_600L)
+                    _uiState.update { it.copy(attachmentNotice = null) }
+                }
+            }
+        }
     }
 
     fun endSession() {

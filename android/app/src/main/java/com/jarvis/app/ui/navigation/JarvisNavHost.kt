@@ -4,15 +4,21 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.rememberDrawerState
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
@@ -43,6 +49,7 @@ import com.jarvis.app.ui.chat.LocalBubblePreviews
 import com.jarvis.app.ui.chat.attachments.LocalVideoMedia
 import com.jarvis.app.ui.components.rememberReducedMotion
 import com.jarvis.app.ui.live.LiveScreen
+import com.jarvis.app.ui.live.ReturnToLiveBar
 import com.jarvis.app.ui.menu.AppsDrawer
 import com.jarvis.app.ui.menu.MenuViewModel
 import com.jarvis.app.ui.search.SearchScreen
@@ -188,12 +195,35 @@ fun JarvisNavHost(
     // Chat and an app push; everything else keeps the framework's fade. `ScreenTransitions` carries
     // why the fade was wrong for that one pair and right for the rest.
     val reducedMotion = rememberReducedMotion()
+    val appContainer = (LocalContext.current.applicationContext as? JarvisApplication)?.container
+    val liveUi = appContainer?.liveSessionController?.uiState?.collectAsStateWithLifecycle()?.value
+    val showReturnToLive = liveUi?.isActive == true &&
+        currentEntry?.let { it.isChat() || it.isAppScreen() || it.isSearch() || it.isSettings() } == true
 
-    NavHost(
-        navController = navController,
-        startDestination = startDestination,
-        modifier = modifier,
-    ) {
+    Column(modifier = modifier.fillMaxSize()) {
+        AnimatedVisibility(
+            visible = showReturnToLive,
+            enter = expandVertically(),
+            exit = shrinkVertically(),
+        ) {
+            if (liveUi != null) {
+                ReturnToLiveBar(
+                    ui = liveUi,
+                    onReturnToLive = {
+                        navController.navigate(Live) {
+                            launchSingleTop = true
+                        }
+                    },
+                    onEndLive = { appContainer?.liveSessionController?.endSession() },
+                )
+            }
+        }
+
+        NavHost(
+            navController = navController,
+            startDestination = startDestination,
+            modifier = Modifier.weight(1f),
+        ) {
         composable<Welcome> {
             // Straight to URL entry: with in-app scanning deferred, a method-choice
             // screen would be a menu of one.
@@ -520,8 +550,16 @@ fun JarvisNavHost(
         }
         composable<Live> {
             val container = (LocalContext.current.applicationContext as JarvisApplication).container
+            val baseUrl by produceState<String?>(initialValue = null, container.sessionRepository) {
+                value = container.sessionRepository.currentSession()?.connection?.baseUrl
+            }
             LiveScreen(
                 controller = container.liveSessionController,
+                messageCache = container.messageCache,
+                actionCoordinator = container.blockActionCoordinator,
+                imageLoader = container.attachmentImageLoader,
+                attachmentBaseUrl = baseUrl,
+                onMinimize = { navController.popBackStack() },
                 onClose = { navController.popBackStack() },
             )
         }
@@ -569,6 +607,7 @@ fun JarvisNavHost(
                 )
             }
         }
+    }
     }
 }
 

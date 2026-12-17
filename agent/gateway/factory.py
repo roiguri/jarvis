@@ -304,6 +304,10 @@ def _build_jarvis_app_stack(
     )
     confirmation_ui.bind_store(store)
     live_bridge = JarvisLiveBridge(client, live_callbacks) if live_callbacks is not None else None
+    if live_bridge is not None:
+        channel.set_proactive_hook(
+            lambda text, event: live_bridge.inject_proactive(text, event=event)
+        )
     router = JarvisAppInboundRouter(
         channel,
         client,

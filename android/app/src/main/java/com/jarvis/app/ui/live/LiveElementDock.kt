@@ -1,0 +1,307 @@
+package com.jarvis.app.ui.live
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.ImageLoader
+import coil3.compose.AsyncImage
+import com.jarvis.app.data.actions.BlockActionCoordinator
+import com.jarvis.app.data.cache.CachedMessage
+import com.jarvis.app.data.cache.MessageCache
+import com.jarvis.app.data.model.ConfirmationBlock
+import com.jarvis.app.data.model.FormBlock
+import com.jarvis.app.ui.chat.blocks.ConfirmationBlockCard
+import com.jarvis.app.ui.chat.blocks.FormBlockCard
+import com.jarvis.app.ui.theme.LocalJarvisColors
+
+private enum class LiveElementKind {
+    CONFIRM,
+    FORM,
+    REMINDER,
+    MEDIA,
+}
+
+private data class LiveElementChipItem(
+    val serverId: Int,
+    val message: CachedMessage,
+    val kind: LiveElementKind,
+    val label: String,
+)
+
+/**
+ * Unified interactive element dock for Live Mode (Slice 5).
+ *
+ * Observes [MessageCache.recentSyncedFlow] and surfaces compact chips for:
+ * - Unresolved `ConfirmationBlock` / `FormBlock` items (plus any resolved during this session)
+ * - Proactive reminders / heartbeats arriving during the session (`source` in `reminder|heartbeat|notifier`)
+ * - New assistant media attachments arriving during the session
+ *
+ * Tapping a chip opens a [ModalBottomSheet] reusing the exact existing [ConfirmationBlockCard]
+ * and [FormBlockCard] composables wired through the app-scoped [BlockActionCoordinator].
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun LiveElementDock(
+    messageCache: MessageCache,
+    actionCoordinator: BlockActionCoordinator,
+    imageLoader: ImageLoader,
+    attachmentBaseUrl: String?,
+    onElementArrived: () -> Unit,
+    onOpenInChat: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val recentMessages by messageCache.recentSyncedFlow(limit = 20)
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val tapStates by actionCoordinator.tapStates.collectAsStateWithLifecycle()
+    val colors = LocalJarvisColors.current
+
+    // Baseline serverId captured when the Live surface opens so historical messages stay quiet,
+    // while any still-unresolved confirmation/form remains immediately actionable.
+    var baselineServerId by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(recentMessages) {
+        if (baselineServerId == null && recentMessages.isNotEmpty()) {
+            baselineServerId = recentMessages.mapNotNull { it.serverId }.maxOrNull() ?: 0
+        }
+    }
+
+    var dismissedIds by remember { mutableStateOf<Set<Int>>(emptySet()) }
+    var seenIds by remember { mutableStateOf<Set<Int>>(emptySet()) }
+    var activeItemServerId by remember { mutableStateOf<Int?>(null) }
+
+    val items = remember(recentMessages, baselineServerId, dismissedIds) {
+        val base = baselineServerId ?: Int.MAX_VALUE
+        recentMessages.mapNotNull { msg ->
+            val sid = msg.serverId ?: return@mapNotNull null
+            if (sid in dismissedIds) return@mapNotNull null
+
+            val confirm = msg.blocks.filterIsInstance<ConfirmationBlock>().firstOrNull()
+            val form = msg.blocks.filterIsInstance<FormBlock>().firstOrNull()
+            val isNewThisSession = sid > base
+
+            when {
+                confirm != null && (confirm.state == null || isNewThisSession) -> LiveElementChipItem(
+                    serverId = sid,
+                    message = msg,
+                    kind = LiveElementKind.CONFIRM,
+                    label = confirm.payload.title?.takeIf { it.isNotBlank() } ?: "Confirm action",
+                )
+                form != null && (form.state == null || isNewThisSession) -> LiveElementChipItem(
+                    serverId = sid,
+                    message = msg,
+                    kind = LiveElementKind.FORM,
+                    label = form.payload.title.ifBlank { "Form" },
+                )
+                isNewThisSession && msg.role == "assistant" && msg.source in PROACTIVE_SOURCES -> LiveElementChipItem(
+                    serverId = sid,
+                    message = msg,
+                    kind = LiveElementKind.REMINDER,
+                    label = msg.text.trim().lineSequence().firstOrNull()?.take(34) ?: "Update",
+                )
+                isNewThisSession && msg.role == "assistant" && msg.attachments.isNotEmpty() -> LiveElementChipItem(
+                    serverId = sid,
+                    message = msg,
+                    kind = LiveElementKind.MEDIA,
+                    label = msg.attachments.firstOrNull()?.filename ?: "Attachment",
+                )
+                else -> null
+            }
+        }
+    }
+
+    LaunchedEffect(items) {
+        val fresh = items.map { it.serverId }.filter { it !in seenIds }
+        if (fresh.isNotEmpty()) {
+            seenIds = seenIds + fresh
+            if (items.any { it.serverId in fresh && (it.kind == LiveElementKind.CONFIRM || it.kind == LiveElementKind.FORM) }) {
+                onElementArrived()
+            }
+        }
+    }
+
+    if (items.isNotEmpty()) {
+        Row(
+            modifier = modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            items.forEach { item ->
+                val dotColor = when (item.kind) {
+                    LiveElementKind.CONFIRM -> colors.warning
+                    LiveElementKind.FORM -> MaterialTheme.colorScheme.primary
+                    LiveElementKind.REMINDER -> colors.success
+                    LiveElementKind.MEDIA -> MaterialTheme.colorScheme.primary
+                }
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(MaterialTheme.colorScheme.surface)
+                        .border(1.dp, colors.borderCard, RoundedCornerShape(999.dp))
+                        .clickable { activeItemServerId = item.serverId }
+                        .padding(start = 12.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(dotColor),
+                    )
+                    Text(
+                        text = item.label,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = LocalTextStyle.current.copy(textDirection = TextDirection.Content),
+                        modifier = Modifier.widthIn(max = 180.dp),
+                    )
+                    Text(
+                        text = "×",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.textTertiary,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable { dismissedIds = dismissedIds + item.serverId }
+                            .padding(horizontal = 4.dp),
+                    )
+                }
+            }
+        }
+    }
+
+    val selected = items.firstOrNull { it.serverId == activeItemServerId }
+    if (selected != null) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { activeItemServerId = null },
+            sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.surface,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                val msg = selected.message
+                val confirm = msg.blocks.filterIsInstance<ConfirmationBlock>().firstOrNull()
+                val form = msg.blocks.filterIsInstance<FormBlock>().firstOrNull()
+                when {
+                    confirm != null -> {
+                        ConfirmationBlockCard(
+                            block = confirm,
+                            localId = msg.localId,
+                            tapState = tapStates[selected.serverId],
+                            onTap = { actionId -> actionCoordinator.tap(selected.serverId, actionId) },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    form != null -> {
+                        FormBlockCard(
+                            block = form,
+                            tapState = tapStates[selected.serverId],
+                            onTap = { actionId, values ->
+                                actionCoordinator.tap(selected.serverId, actionId, values)
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    else -> {
+                        val firstImg = msg.attachments.firstOrNull { it.kind == "image" }
+                        if (firstImg != null && !attachmentBaseUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = "${attachmentBaseUrl.trimEnd('/')}/v1/attachments/${firstImg.id}",
+                                contentDescription = firstImg.filename ?: "Attachment",
+                                imageLoader = imageLoader,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(220.dp)
+                                    .clip(RoundedCornerShape(14.dp)),
+                            )
+                        }
+                        if (msg.text.isNotBlank()) {
+                            Text(
+                                text = msg.text.trim(),
+                                fontSize = 15.sp,
+                                lineHeight = 22.sp,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                style = LocalTextStyle.current.copy(textDirection = TextDirection.Content),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(MaterialTheme.colorScheme.primary)
+                                    .clickable {
+                                        activeItemServerId = null
+                                        onOpenInChat()
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                            ) {
+                                Text(
+                                    text = "View in Chat",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+            }
+        }
+    }
+}
+
+private val PROACTIVE_SOURCES = setOf("heartbeat", "reminder", "notifier")

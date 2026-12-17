@@ -2,11 +2,16 @@ package com.jarvis.app.ui.live
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.view.HapticFeedbackConstants
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -51,10 +56,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.ImageLoader
+import com.jarvis.app.data.actions.BlockActionCoordinator
+import com.jarvis.app.data.cache.MessageCache
 import com.jarvis.app.data.live.LiveAudioRoute
 import com.jarvis.app.data.live.LiveSessionController
 import com.jarvis.app.data.live.LiveState
+import com.jarvis.app.ui.chat.attachments.AttachSheet
+import com.jarvis.app.ui.chat.attachments.attachmentFileProviderUri
 import com.jarvis.app.ui.theme.LocalJarvisColors
+import java.io.File
 
 /**
  * Full-screen Jarvis Live Mode surface featuring the native 60/120 Hz Compose [JarvisAvatar].
@@ -65,6 +76,11 @@ import com.jarvis.app.ui.theme.LocalJarvisColors
 @Composable
 fun LiveScreen(
     controller: LiveSessionController,
+    messageCache: MessageCache,
+    actionCoordinator: BlockActionCoordinator,
+    imageLoader: ImageLoader,
+    attachmentBaseUrl: String?,
+    onMinimize: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -74,8 +90,40 @@ fun LiveScreen(
     val colors = LocalJarvisColors.current
 
     var permissionDenied by remember { mutableStateOf(false) }
+    var showAttachSheet by remember { mutableStateOf(false) }
+    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
     var gestureSeq by remember { mutableIntStateOf(0) }
     var gestureTrigger by remember { mutableStateOf<Pair<Int, AvatarGesture>?>(null) }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null) controller.uploadAndSendPhoto(uri)
+    }
+    val filePickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) controller.uploadAndSendPhoto(uri)
+    }
+    val cameraLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.TakePicture(),
+    ) { captured ->
+        val uri = pendingCameraUri
+        pendingCameraUri = null
+        if (captured && uri != null) controller.uploadAndSendPhoto(uri)
+    }
+    val launchCamera: () -> Unit = {
+        val dir = File(context.cacheDir, "attachments").apply { mkdirs() }
+        val file = File(dir, "live_cam_${System.currentTimeMillis()}.jpg")
+        val uri = attachmentFileProviderUri(context, file)
+        pendingCameraUri = uri
+        cameraLauncher.launch(uri)
+    }
+    val cameraPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) launchCamera()
+    }
 
     val micPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -148,8 +196,14 @@ fun LiveScreen(
     }
 
     BackHandler {
-        controller.endSession()
-        onClose()
+        if (showAttachSheet) {
+            showAttachSheet = false
+        } else if (ui.isActive) {
+            onMinimize()
+        } else {
+            controller.endSession()
+            onClose()
+        }
     }
 
     val stateDotColor = when {
@@ -185,29 +239,58 @@ fun LiveScreen(
             .windowInsetsPadding(WindowInsets.navigationBars),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        // Ultra-clean top bar: ONLY the quiet state pill.
-        Spacer(Modifier.height(16.dp))
-        Row(
+        // Clean top bar: minimize chevron on the left + quiet centered state pill.
+        Spacer(Modifier.height(12.dp))
+        Box(
             modifier = Modifier
-                .clip(RoundedCornerShape(999.dp))
-                .background(MaterialTheme.colorScheme.surface)
-                .border(1.dp, colors.borderCard, RoundedCornerShape(999.dp))
-                .padding(horizontal = 14.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
         ) {
             Box(
                 modifier = Modifier
-                    .size(8.dp)
+                    .align(Alignment.CenterStart)
+                    .size(40.dp)
                     .clip(CircleShape)
-                    .background(stateDotColor),
-            )
-            Text(
-                text = stateLabel,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(1.dp, colors.borderCard, CircleShape)
+                    .clickable {
+                        if (ui.isActive) onMinimize() else {
+                            controller.endSession()
+                            onClose()
+                        }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "‹",
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(1.dp, colors.borderCard, RoundedCornerShape(999.dp))
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(stateDotColor),
+                )
+                Text(
+                    text = ui.attachmentNotice ?: stateLabel,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
         }
 
         val avatarMode = when (ui.state) {
@@ -318,15 +401,51 @@ fun LiveScreen(
             }
         }
 
-        // Bottom controls: [ Audio Route ]  [ Mute ]  [ End ]
+        // Unified Live Element Dock (confirmations, forms, reminders, media chips).
+        LiveElementDock(
+            messageCache = messageCache,
+            actionCoordinator = actionCoordinator,
+            imageLoader = imageLoader,
+            attachmentBaseUrl = attachmentBaseUrl,
+            onElementArrived = {
+                gestureSeq += 1
+                gestureTrigger = gestureSeq to AvatarGesture.POINT
+            },
+            onOpenInChat = onMinimize,
+        )
+
+        // Bottom controls: [ + Attach ]  [ Audio Route ]  [ Mute ]  [ End ]
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 24.dp)
-                .padding(bottom = 28.dp, top = 12.dp),
+                .padding(bottom = if (showAttachSheet) 10.dp else 28.dp, top = 12.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            Box(
+                modifier = Modifier
+                    .size(52.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (showAttachSheet) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                    )
+                    .border(
+                        1.dp,
+                        if (showAttachSheet) MaterialTheme.colorScheme.primary else colors.borderCard,
+                        CircleShape,
+                    )
+                    .clickable { showAttachSheet = !showAttachSheet },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = if (showAttachSheet) "×" else "+",
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (showAttachSheet) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                )
+            }
+
             val routeLabel = when (ui.audioRoute) {
                 LiveAudioRoute.BLUETOOTH -> "BT"
                 LiveAudioRoute.SPEAKER -> "Spk"
@@ -390,6 +509,35 @@ fun LiveScreen(
                     color = MaterialTheme.colorScheme.onError,
                 )
             }
+        }
+
+        AnimatedVisibility(
+            visible = showAttachSheet,
+            enter = expandVertically(expandFrom = Alignment.Bottom),
+            exit = shrinkVertically(shrinkTowards = Alignment.Bottom),
+        ) {
+            AttachSheet(
+                onDismissRequest = { showAttachSheet = false },
+                onPickPhotos = {
+                    photoPickerLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                    )
+                },
+                onCapturePhoto = {
+                    val hasCam = ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.CAMERA,
+                    ) == PackageManager.PERMISSION_GRANTED
+                    if (hasCam) {
+                        launchCamera()
+                    } else {
+                        cameraPermLauncher.launch(Manifest.permission.CAMERA)
+                    }
+                },
+                onPickFiles = {
+                    filePickerLauncher.launch(arrayOf("image/*"))
+                },
+            )
         }
     }
 }
