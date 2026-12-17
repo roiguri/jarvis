@@ -7,13 +7,6 @@ import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -31,28 +24,29 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -63,8 +57,7 @@ import com.jarvis.app.data.live.LiveState
 import com.jarvis.app.ui.theme.LocalJarvisColors
 
 /**
- * Clean full-screen Jarvis Live Mode surface (Slice 3 bare shell — Slice 4 drops
- * the native Compose `JarvisAvatar` canvas into the center stage).
+ * Full-screen Jarvis Live Mode surface featuring the native 60/120 Hz Compose [JarvisAvatar].
  *
  * Uses only theme tokens (`MaterialTheme.colorScheme` / `LocalJarvisColors`) so
  * `scripts/ci/check_android_theme.py` stays green across Light and Dark themes.
@@ -81,6 +74,8 @@ fun LiveScreen(
     val colors = LocalJarvisColors.current
 
     var permissionDenied by remember { mutableStateOf(false) }
+    var gestureSeq by remember { mutableIntStateOf(0) }
+    var gestureTrigger by remember { mutableStateOf<Pair<Int, AvatarGesture>?>(null) }
 
     val micPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -126,10 +121,20 @@ fun LiveScreen(
         }
     }
 
-    // Subtle haptic tick when Gemini 4 Live signals `ready` and the mic goes hot.
+    // Subtle haptic tick + greeting wave when Gemini 4 Live signals `ready` and the mic goes hot.
     LaunchedEffect(ui.readySeq) {
         if (ui.readySeq > 0) {
             view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+            gestureSeq += 1
+            gestureTrigger = gestureSeq to AvatarGesture.WAVE
+        }
+    }
+
+    // Cancel any active avatar gesture immediately on user barge-in.
+    LaunchedEffect(ui.interruptSeq) {
+        if (ui.interruptSeq > 0) {
+            gestureSeq += 1
+            gestureTrigger = gestureSeq to AvatarGesture.NONE_CANCEL
         }
     }
 
@@ -177,8 +182,7 @@ fun LiveScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .windowInsetsPadding(WindowInsets.statusBars)
-            .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(horizontal = 24.dp),
+            .windowInsetsPadding(WindowInsets.navigationBars),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         // Ultra-clean top bar: ONLY the quiet state pill.
@@ -206,69 +210,58 @@ fun LiveScreen(
             )
         }
 
-        // Center stage (Slice 4 replaces this orb with the native Compose JarvisAvatar).
+        val avatarMode = when (ui.state) {
+            LiveState.SPEAKING -> AvatarMode.SPEAKING
+            LiveState.THINKING -> AvatarMode.THINKING
+            LiveState.LISTENING -> AvatarMode.LISTENING
+            else -> AvatarMode.IDLE
+        }
+
+        // Fixed-position full-width center stage: waving/pointing hands never clip horizontally,
+        // and Jarvis stays anchored regardless of subtitle height.
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
             contentAlignment = Alignment.Center,
         ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(24.dp),
-            ) {
-                LiveStateOrb(
-                    state = ui.state,
-                    micLevel = if (ui.muted || ui.ringMuted) 0f else ui.micLevel,
-                    accent = stateDotColor,
-                    surface = MaterialTheme.colorScheme.surface,
-                    border = colors.borderCard,
-                )
+            JarvisAvatar(
+                mode = avatarMode,
+                prosodyAnalyzer = controller.prosodyAnalyzer,
+                crop = AvatarCrop.BUST_CHAT,
+                userMicLevel = if (ui.muted || ui.ringMuted) 0f else ui.micLevel,
+                gestureTrigger = gestureTrigger,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(340.dp),
+            )
+        }
 
-                // Dual live subtitles: always show both your turn and Jarvis's reply.
+        // Fixed-height scrollable dual subtitle tray strictly below Jarvis (never shifts avatar).
+        val subtitleScroll = rememberScrollState()
+        LaunchedEffect(ui.userCaption, ui.assistantCaption) {
+            subtitleScroll.animateScrollTo(subtitleScroll.maxValue)
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(88.dp)
+                .padding(horizontal = 24.dp),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            if (ui.state == LiveState.ERROR || permissionDenied) {
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp),
+                    modifier = Modifier.fillMaxSize(),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
                 ) {
-                    if (ui.userCaption.isNotBlank()) {
-                        Text(
-                            text = ui.userCaption.trim(),
-                            fontSize = 13.sp,
-                            lineHeight = 18.sp,
-                            color = colors.textTertiary,
-                            textAlign = TextAlign.Center,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    if (ui.assistantCaption.isNotBlank()) {
-                        Text(
-                            text = ui.assistantCaption.trim(),
-                            fontSize = 15.sp,
-                            lineHeight = 21.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            textAlign = TextAlign.Center,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    } else if (ui.state == LiveState.ERROR || permissionDenied) {
-                        Text(
-                            text = "Tap Retry below to reconnect.",
-                            fontSize = 14.sp,
-                            lineHeight = 20.sp,
-                            color = colors.textSecondary,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
-                }
-
-                if (ui.state == LiveState.ERROR || permissionDenied) {
+                    Text(
+                        text = "Tap Retry below to reconnect.",
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp,
+                        color = colors.textSecondary,
+                        textAlign = TextAlign.Center,
+                    )
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
@@ -290,6 +283,38 @@ fun LiveScreen(
                         )
                     }
                 }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(subtitleScroll),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (ui.userCaption.isNotBlank()) {
+                        Text(
+                            text = ui.userCaption.trim(),
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp,
+                            color = colors.textTertiary,
+                            textAlign = TextAlign.Center,
+                            style = LocalTextStyle.current.copy(textDirection = TextDirection.Content),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    if (ui.assistantCaption.isNotBlank()) {
+                        Text(
+                            text = ui.assistantCaption.trim(),
+                            fontSize = 15.sp,
+                            lineHeight = 21.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            textAlign = TextAlign.Center,
+                            style = LocalTextStyle.current.copy(textDirection = TextDirection.Content),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
             }
         }
 
@@ -297,6 +322,7 @@ fun LiveScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(horizontal = 24.dp)
                 .padding(bottom = 28.dp, top = 12.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
@@ -365,67 +391,5 @@ fun LiveScreen(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun LiveStateOrb(
-    state: LiveState,
-    micLevel: Float,
-    accent: androidx.compose.ui.graphics.Color,
-    surface: androidx.compose.ui.graphics.Color,
-    border: androidx.compose.ui.graphics.Color,
-) {
-    val transition = rememberInfiniteTransition(label = "live-orb")
-    val pulse by transition.animateFloat(
-        initialValue = 0.88f,
-        targetValue = if (state == LiveState.SPEAKING) 1.14f else 1.04f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(
-                durationMillis = if (state == LiveState.SPEAKING) 550 else 1600,
-                easing = FastOutSlowInEasing,
-            ),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "orb-pulse",
-    )
-
-    Canvas(modifier = Modifier.size(168.dp)) {
-        val center = Offset(size.width / 2f, size.height / 2f)
-        val baseRadius = size.minDimension * 0.34f
-        val micBoost = 1f + micLevel * 0.28f
-        drawCircle(
-            color = accent.copy(alpha = (0.16f + micLevel * 0.22f).coerceAtMost(0.42f)),
-            radius = baseRadius * pulse * 1.25f * micBoost,
-            center = center,
-        )
-        drawCircle(
-            color = surface,
-            radius = baseRadius,
-            center = center,
-        )
-        drawCircle(
-            color = border,
-            radius = baseRadius,
-            center = center,
-            style = Stroke(width = 3f),
-        )
-        // Minimal Jarvis visor bars
-        val eyeOffsetX = baseRadius * 0.34f
-        val eyeY = center.y - baseRadius * 0.08f
-        drawLine(
-            color = accent,
-            start = Offset(center.x - eyeOffsetX - 10f, eyeY),
-            end = Offset(center.x - eyeOffsetX + 10f, eyeY),
-            strokeWidth = 10f,
-            cap = StrokeCap.Round,
-        )
-        drawLine(
-            color = accent,
-            start = Offset(center.x + eyeOffsetX - 10f, eyeY),
-            end = Offset(center.x + eyeOffsetX + 10f, eyeY),
-            strokeWidth = 10f,
-            cap = StrokeCap.Round,
-        )
     }
 }

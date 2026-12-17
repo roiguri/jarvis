@@ -31,6 +31,7 @@ data class LiveUiState(
     val activeToolName: String? = null,
     val errorMessage: String? = null,
     val readySeq: Int = 0,
+    val interruptSeq: Int = 0,
 ) {
     val isActive: Boolean
         get() = state != LiveState.IDLE && state != LiveState.ERROR

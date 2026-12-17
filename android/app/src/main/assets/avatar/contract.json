@@ -1,0 +1,85 @@
+{
+  "version": "2.1.0",
+  "artboardSize": { "width": 512, "height": 680 },
+  "partsDir": "avatar/assets/parts",
+  "crops": {
+    "fullBody": { "x": 16, "y": 44, "width": 480, "height": 608 },
+    "bustChat": { "x": 40, "y": 36, "width": 432, "height": 432 }
+  },
+  "rig": {
+    "parts": {
+      "legs_pelvis": [178.5, 352.0],
+      "torso": [177.0, 194.0],
+      "head": [177.5, 72.5],
+      "shoulder_left": [151.5, 226.0],
+      "arm_left_upper": [129.5, 255.0],
+      "arm_left_forearm": [117.0, 314.0],
+      "hand_left_relaxed": [108.0, 384.5],
+      "shoulder_right": [314.0, 228.5],
+      "arm_right_upper": [316.0, 254.0],
+      "arm_right_forearm": [326.0, 315.0],
+      "hand_right_relaxed": [354.0, 375.5]
+    },
+    "pivots": {
+      "feetAnchor": [256.0, 626.0],
+      "torso": [256.0, 368.0],
+      "head": [256.0, 214.0],
+      "shoulderLeft": [176.0, 266.0],
+      "armLeftUpper": [176.0, 266.0],
+      "armLeftElbow": [148.0, 330.0],
+      "armLeftWrist": [135.0, 390.0],
+      "shoulderRight": [332.0, 266.0],
+      "armRightUpper": [332.0, 266.0],
+      "armRightElbow": [346.0, 330.0],
+      "armRightWrist": [374.0, 386.0]
+    },
+    "springs": {
+      "torsoLean": { "stiffness": 75.0, "damping": 14.0 },
+      "headTilt": { "stiffness": 110.0, "damping": 16.0 },
+      "upperArm": { "stiffness": 95.0, "damping": 15.0 },
+      "forearm": { "stiffness": 115.0, "damping": 15.0 },
+      "wrist": { "stiffness": 135.0, "damping": 14.0 }
+    }
+  },
+  "state": {
+    "mode": {
+      "type": "number",
+      "enum": { "0": "idle", "1": "listening", "2": "thinking", "3": "speaking" }
+    },
+    "expression": {
+      "type": "number",
+      "enum": {
+        "0": "neutral",
+        "1": "happy",
+        "2": "curious",
+        "3": "focused",
+        "4": "empathetic",
+        "5": "surprised"
+      }
+    },
+    "gestureTrigger": {
+      "type": "event",
+      "enum": { "0": "none_cancel", "1": "wave", "2": "explain", "3": "point" },
+      "description": "One-shot preemptive gesture trigger (supports repeated identical cues and instant barge-in cancel)."
+    },
+    "energy": {
+      "type": "number",
+      "range": [0, 100],
+      "description": "Causal 40ms/85ms RMS speech loudness driving continuous LED mouth opening and stress beats."
+    },
+    "widthBias": {
+      "type": "number",
+      "range": [0.0, 1.0],
+      "description": "2-band FFT vowel balance (0=round O/U, 1=wide E/I/S)."
+    },
+    "pitchNorm": {
+      "type": "number",
+      "range": [-1.0, 1.0],
+      "description": "Normalized autocorrelation F0 prosody pitch relative to speaker baseline (drives tilts, eye lift, beats)."
+    },
+    "blink": {
+      "type": "trigger",
+      "description": "Fires a quick 180ms eye blink."
+    }
+  }
+}
