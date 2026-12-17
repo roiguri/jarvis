@@ -7,7 +7,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -344,6 +347,7 @@ fun JarvisNavHost(
                 when {
                     targetState.isAppScreen() || targetState.isSettings() -> pushExit(reducedMotion)
                     targetState.isSearch() -> ExitTransition.None
+                    targetState.isLive() -> fadeOut(tween(if (reducedMotion) 0 else 180))
                     else -> null
                 }
             },
@@ -351,6 +355,7 @@ fun JarvisNavHost(
                 when {
                     initialState.isAppScreen() || initialState.isSettings() -> popPushEnter(reducedMotion)
                     initialState.isSearch() -> EnterTransition.None
+                    initialState.isLive() -> fadeIn(tween(if (reducedMotion) 0 else 200))
                     else -> null
                 }
             },
@@ -558,7 +563,12 @@ fun JarvisNavHost(
                 unreadCount = unreadCount,
             )
         }
-        composable<Live> {
+        composable<Live>(
+            enterTransition = { fadeIn(tween(if (reducedMotion) 0 else 220)) },
+            exitTransition = { fadeOut(tween(if (reducedMotion) 0 else 180)) },
+            popEnterTransition = { fadeIn(tween(if (reducedMotion) 0 else 200)) },
+            popExitTransition = { fadeOut(tween(if (reducedMotion) 0 else 180)) },
+        ) {
             val container = (LocalContext.current.applicationContext as JarvisApplication).container
             val baseUrl by produceState<String?>(initialValue = null, container.sessionRepository) {
                 value = container.sessionRepository.currentSession()?.connection?.baseUrl

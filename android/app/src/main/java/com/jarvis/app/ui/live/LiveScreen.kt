@@ -500,8 +500,6 @@ fun LiveScreen(
             onEndCall = triggerEndCall,
         )
 
-        Spacer(Modifier.height(10.dp))
-
         val trayAnimMs = 200
         AnimatedVisibility(
             visible = openTray == LiveTray.ATTACH,

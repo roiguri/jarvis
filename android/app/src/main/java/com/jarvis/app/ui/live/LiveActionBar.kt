@@ -80,24 +80,19 @@ internal fun LiveActionBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = COMPOSER_HORIZONTAL_INSET)
-            .height(56.dp)
-            .clip(RoundedCornerShape(999.dp))
+            .padding(horizontal = COMPOSER_HORIZONTAL_INSET, vertical = 6.dp)
+            .height(48.dp)
+            .clip(RoundedCornerShape(24.dp))
             .background(MaterialTheme.colorScheme.surface)
-            .border(1.dp, colors.borderInput, RoundedCornerShape(999.dp))
-            .padding(horizontal = 8.dp),
+            .border(1.dp, colors.borderInput, RoundedCornerShape(24.dp)),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // 1. Far-left: `+` rotating 45° into `×` (exact composer position & behavior).
+        // 1. Far-left: `+` rotating 45° into `×` (exact 48dp slot matching ChatInputBar).
         Box(
             modifier = Modifier
-                .size(44.dp)
+                .size(48.dp)
                 .clip(CircleShape)
-                .background(
-                    if (openTray == LiveTray.ATTACH) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-                    else Color.Transparent,
-                )
                 .clickable(
                     role = Role.Button,
                     onClick = onToggleAttach,
@@ -107,18 +102,29 @@ internal fun LiveActionBar(
                 },
             contentAlignment = Alignment.Center,
         ) {
-            PlusGlyph(
-                color = if (openTray == LiveTray.ATTACH) MaterialTheme.colorScheme.primary else colors.iconPrimary,
+            Box(
                 modifier = Modifier
-                    .size(20.dp)
-                    .rotate(plusRotation),
-            )
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (openTray == LiveTray.ATTACH) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                        else Color.Transparent,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                PlusGlyph(
+                    color = if (openTray == LiveTray.ATTACH) MaterialTheme.colorScheme.primary else colors.iconPrimary,
+                    modifier = Modifier
+                        .size(20.dp)
+                        .rotate(plusRotation),
+                )
+            }
         }
 
         // 2. Center-left: Audio output icon + dropdown caret (opens AudioRouteSheet).
         Row(
             modifier = Modifier
-                .size(width = 56.dp, height = 44.dp)
+                .size(width = 56.dp, height = 40.dp)
                 .clip(RoundedCornerShape(999.dp))
                 .background(
                     if (openTray == LiveTray.AUDIO_ROUTE) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
@@ -148,14 +154,11 @@ internal fun LiveActionBar(
             )
         }
 
-        // 3. Center-right: Mute / Unmute mic icon (fixed 44dp circle, zero shift on toggle).
+        // 3. Center-right: Mute / Unmute mic icon (fixed 40dp highlight circle, zero shift on toggle).
         Box(
             modifier = Modifier
-                .size(44.dp)
+                .size(48.dp)
                 .clip(CircleShape)
-                .background(
-                    if (muted) colors.destructiveSurface else Color.Transparent,
-                )
                 .clickable(
                     role = Role.Button,
                     onClick = onToggleMute,
@@ -163,19 +166,28 @@ internal fun LiveActionBar(
                 .semantics { contentDescription = if (muted) "Unmute microphone" else "Mute microphone" },
             contentAlignment = Alignment.Center,
         ) {
-            MicGlyph(
-                muted = muted,
-                color = if (muted) MaterialTheme.colorScheme.error else colors.iconPrimary,
-                modifier = Modifier.size(21.dp),
-            )
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (muted) colors.destructiveSurface else Color.Transparent,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                MicGlyph(
+                    muted = muted,
+                    color = if (muted) MaterialTheme.colorScheme.error else colors.iconPrimary,
+                    modifier = Modifier.size(21.dp),
+                )
+            }
         }
 
-        // 4. Far-right: Red circular hang-up button (same anchor slot as composer's Live/Send disc).
+        // 4. Far-right: 48dp target + 40dp red hang-up disc (exact pixel match to ChatInputBar's Live/Send disc).
         Box(
             modifier = Modifier
-                .size(44.dp)
+                .size(48.dp)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.error)
                 .clickable(
                     role = Role.Button,
                     onClick = onEndCall,
@@ -183,10 +195,18 @@ internal fun LiveActionBar(
                 .semantics { contentDescription = "End Live session" },
             contentAlignment = Alignment.Center,
         ) {
-            CallEndGlyph(
-                color = MaterialTheme.colorScheme.onError,
-                modifier = Modifier.size(22.dp),
-            )
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.error),
+                contentAlignment = Alignment.Center,
+            ) {
+                CallEndGlyph(
+                    color = MaterialTheme.colorScheme.onError,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
         }
     }
 }
