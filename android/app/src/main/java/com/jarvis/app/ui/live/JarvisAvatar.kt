@@ -13,7 +13,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -32,6 +31,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
@@ -53,7 +53,7 @@ import kotlin.math.sin
 
 private const val RAD_TO_DEG = (180.0 / PI).toFloat()
 
-private data class AvatarPartBitmaps(
+internal data class AvatarPartBitmaps(
     val head: ImageBitmap,
     val torso: ImageBitmap,
     val legsPelvis: ImageBitmap,
@@ -69,28 +69,28 @@ private data class AvatarPartBitmaps(
     val handPointRight: ImageBitmap,
 )
 
-private suspend fun loadAvatarParts(context: Context): AvatarPartBitmaps? = withContext(Dispatchers.IO) {
+internal fun loadAvatarPartsSync(context: Context): AvatarPartBitmaps? {
     fun load(name: String): ImageBitmap? = runCatching {
         context.assets.open("avatar/$name.png").use { stream ->
             BitmapFactory.decodeStream(stream)?.asImageBitmap()
         }
     }.getOrNull()
 
-    val head = load("head") ?: return@withContext null
-    val torso = load("torso") ?: return@withContext null
-    val legsPelvis = load("legs_pelvis") ?: return@withContext null
-    val shoulderLeft = load("shoulder_left") ?: return@withContext null
-    val armLeftUpper = load("arm_left_upper") ?: return@withContext null
-    val armLeftForearm = load("arm_left_forearm") ?: return@withContext null
-    val handLeftRelaxed = load("hand_left_relaxed") ?: return@withContext null
-    val handWaveFront = load("hand_wave_front") ?: return@withContext null
-    val shoulderRight = load("shoulder_right") ?: return@withContext null
-    val armRightUpper = load("arm_right_upper") ?: return@withContext null
-    val armRightForearm = load("arm_right_forearm") ?: return@withContext null
-    val handRightRelaxed = load("hand_right_relaxed") ?: return@withContext null
-    val handPointRight = load("hand_point_right") ?: return@withContext null
+    val head = load("head") ?: return null
+    val torso = load("torso") ?: return null
+    val legsPelvis = load("legs_pelvis") ?: return null
+    val shoulderLeft = load("shoulder_left") ?: return null
+    val armLeftUpper = load("arm_left_upper") ?: return null
+    val armLeftForearm = load("arm_left_forearm") ?: return null
+    val handLeftRelaxed = load("hand_left_relaxed") ?: return null
+    val handWaveFront = load("hand_wave_front") ?: return null
+    val shoulderRight = load("shoulder_right") ?: return null
+    val armRightUpper = load("arm_right_upper") ?: return null
+    val armRightForearm = load("arm_right_forearm") ?: return null
+    val handRightRelaxed = load("hand_right_relaxed") ?: return null
+    val handPointRight = load("hand_point_right") ?: return null
 
-    AvatarPartBitmaps(
+    return AvatarPartBitmaps(
         head = head,
         torso = torso,
         legsPelvis = legsPelvis,
@@ -106,6 +106,9 @@ private suspend fun loadAvatarParts(context: Context): AvatarPartBitmaps? = with
         handPointRight = handPointRight,
     )
 }
+
+private suspend fun loadAvatarParts(context: Context): AvatarPartBitmaps? =
+    withContext(Dispatchers.IO) { loadAvatarPartsSync(context) }
 
 /**
  * Native 60/120 Hz Jetpack Compose Jarvis speaking avatar (`avatar/contract.json` v2.1.0).
@@ -123,13 +126,6 @@ fun JarvisAvatar(
     userMicLevel: Float = 0f,
     gestureTrigger: Pair<Int, AvatarGesture>? = null,
 ) {
-    val context = LocalContext.current
-    val colors = LocalJarvisColors.current
-
-    val parts by produceState<AvatarPartBitmaps?>(initialValue = null, context) {
-        value = loadAvatarParts(context)
-    }
-
     val engine = remember { AvatarEngine() }
     val latestMode by rememberUpdatedState(mode)
     val latestExpression by rememberUpdatedState(expression)
@@ -175,46 +171,83 @@ fun JarvisAvatar(
         }
     }
 
+    JarvisAvatarCanvas(
+        frame = frame,
+        crop = crop,
+        modifier = modifier,
+    )
+}
+
+@Composable
+internal fun JarvisAvatarCanvas(
+    frame: AvatarFrame,
+    crop: AvatarCrop = AvatarCrop.BUST_CHAT,
+    modifier: Modifier = Modifier,
+    preloadedParts: AvatarPartBitmaps? = null,
+) {
+    val context = LocalContext.current
+    val colors = LocalJarvisColors.current
+
+    val loadedParts by produceState<AvatarPartBitmaps?>(initialValue = preloadedParts, context, preloadedParts) {
+        if (preloadedParts == null) {
+            value = loadAvatarParts(context)
+        } else {
+            value = preloadedParts
+        }
+    }
+    val parts = preloadedParts ?: loadedParts
+
     // Reused layer paint for clean BlendMode.DstOut eye expression carving.
     val layerPaint = remember { Paint() }
     val bustFadeBg = MaterialTheme.colorScheme.background
 
-    Canvas(modifier = modifier.clipToBounds()) {
+    Canvas(modifier = modifier) {
         val bitmaps = parts ?: return@Canvas
-        val viewX = if (crop == AvatarCrop.BUST_CHAT) 40f else 0f
-        val viewY = if (crop == AvatarCrop.BUST_CHAT) 36f else 0f
-        val viewW = if (crop == AvatarCrop.BUST_CHAT) 432f else 512f
-        val viewH = if (crop == AvatarCrop.BUST_CHAT) 432f else 680f
-
-        val scaleFactor = min(size.width / viewW, size.height / viewH)
-        val dx = (size.width - viewW * scaleFactor) * 0.5f - viewX * scaleFactor
-        val dy = (size.height - viewH * scaleFactor) * 0.5f - viewY * scaleFactor
-
-        withTransform({
-            translate(left = dx, top = dy)
-            scale(scaleX = scaleFactor, scaleY = scaleFactor, pivot = Offset.Zero)
-        }) {
-            drawAvatarScene(
-                parts = bitmaps,
-                frame = frame,
-                crop = crop,
-                colors = colors,
-                layerPaint = layerPaint,
-            )
+        val scaleFactor = if (crop == AvatarCrop.BUST_CHAT) {
+            min(size.height / 432f, size.width / 470f)
+        } else {
+            min(size.width / 512f, size.height / 680f)
+        }
+        val dx = size.width * 0.5f - 256f * scaleFactor
+        val dy = if (crop == AvatarCrop.BUST_CHAT) {
+            (size.height - 432f * scaleFactor) * 0.5f - 36f * scaleFactor
+        } else {
+            (size.height - 680f * scaleFactor) * 0.5f
         }
 
-        // Soft bottom fade in bust framing so the waist/hips blend cleanly into the screen ground.
-        if (crop == AvatarCrop.BUST_CHAT) {
-            val fadeTop = size.height * 0.84f
-            drawRect(
-                brush = Brush.verticalGradient(
-                    colors = listOf(Color.Transparent, bustFadeBg),
-                    startY = fadeTop,
-                    endY = size.height,
-                ),
-                topLeft = Offset(0f, fadeTop),
-                size = Size(size.width, size.height - fadeTop),
-            )
+        // Clip only the bottom edge in BUST_CHAT so waving/pointing hands are never clipped horizontally.
+        clipRect(
+            left = -size.width,
+            top = -size.height,
+            right = size.width * 2f,
+            bottom = size.height,
+        ) {
+            withTransform({
+                translate(left = dx, top = dy)
+                scale(scaleX = scaleFactor, scaleY = scaleFactor, pivot = Offset.Zero)
+            }) {
+                drawAvatarScene(
+                    parts = bitmaps,
+                    frame = frame,
+                    crop = crop,
+                    colors = colors,
+                    layerPaint = layerPaint,
+                )
+            }
+
+            // Soft bottom fade in bust framing so the waist/hips blend cleanly into the screen ground.
+            if (crop == AvatarCrop.BUST_CHAT) {
+                val fadeTop = size.height * 0.84f
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(Color.Transparent, bustFadeBg),
+                        startY = fadeTop,
+                        endY = size.height,
+                    ),
+                    topLeft = Offset(-size.width, fadeTop),
+                    size = Size(size.width * 3f, size.height - fadeTop),
+                )
+            }
         }
     }
 }
@@ -298,8 +331,8 @@ private fun DrawScope.drawAvatarScene(
         drawChestAtomGlow(frame, colors)
 
         // 2c. Left arm (viewer's left) + concentric shoulder socket, metallic elbow & wrist.
-        // Tucked +15px inward so shoulder_left sits flush against the torso symmetrically with shoulder_right.
-        val leftArmDx = 15.0f
+        // Tucked +12px inward so shoulder_left sits flush against the torso symmetrically with shoulder_right.
+        val leftArmDx = 12.0f
         val shrugL = -5.5f * max(0f, sin(frame.armLU)) + frame.prosodyShrugY
         translate(left = leftArmDx, top = shrugL) {
             drawBallJoint(176f, 266f, 10.5f, highlight = false, colors = colors)

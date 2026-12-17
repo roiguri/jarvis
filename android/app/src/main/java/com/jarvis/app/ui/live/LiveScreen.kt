@@ -182,8 +182,7 @@ fun LiveScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .windowInsetsPadding(WindowInsets.statusBars)
-            .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(horizontal = 24.dp),
+            .windowInsetsPadding(WindowInsets.navigationBars),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         // Ultra-clean top bar: ONLY the quiet state pill.
@@ -218,7 +217,8 @@ fun LiveScreen(
             else -> AvatarMode.IDLE
         }
 
-        // Fixed-position center stage: Jarvis stays anchored regardless of subtitle height.
+        // Fixed-position full-width center stage: waving/pointing hands never clip horizontally,
+        // and Jarvis stays anchored regardless of subtitle height.
         Box(
             modifier = Modifier
                 .weight(1f)
@@ -231,7 +231,9 @@ fun LiveScreen(
                 crop = AvatarCrop.BUST_CHAT,
                 userMicLevel = if (ui.muted || ui.ringMuted) 0f else ui.micLevel,
                 gestureTrigger = gestureTrigger,
-                modifier = Modifier.size(310.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(340.dp),
             )
         }
 
@@ -244,7 +246,7 @@ fun LiveScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(88.dp)
-                .padding(horizontal = 4.dp),
+                .padding(horizontal = 24.dp),
             contentAlignment = Alignment.TopCenter,
         ) {
             if (ui.state == LiveState.ERROR || permissionDenied) {
@@ -320,6 +322,7 @@ fun LiveScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(horizontal = 24.dp)
                 .padding(bottom = 28.dp, top = 12.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
