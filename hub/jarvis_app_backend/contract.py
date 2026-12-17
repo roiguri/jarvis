@@ -24,6 +24,7 @@ from typing import TypeVar
 
 from jarvis_bot_contract import compute_structural_contract_version
 from pydantic import BaseModel
+from starlette.routing import WebSocketRoute
 
 _ModelT = TypeVar("_ModelT", bound=type[BaseModel])
 
@@ -36,6 +37,26 @@ def contract_model(cls: _ModelT) -> _ModelT:
     return cls
 
 
+def iter_websocket_routes(app) -> list[tuple[str, str]]:
+    """Return `(path, name)` for every mounted WebSocket route on `app`,
+    traversing FastAPI's included-router tree."""
+    found: list[tuple[str, str]] = []
+
+    def _walk(routes, prefix: str) -> None:
+        for route in routes:
+            if isinstance(route, WebSocketRoute):
+                found.append((prefix + route.path, route.name or ""))
+            else:
+                nested = getattr(route, "original_router", None)
+                if nested is not None:
+                    ctx = getattr(route, "include_context", None)
+                    sub_prefix = prefix + (getattr(ctx, "prefix", "") or "")
+                    _walk(nested.routes, sub_prefix)
+
+    _walk(app.routes, "")
+    return found
+
+
 def _discover_endpoints() -> list[tuple[str, str, str]]:
     """(method, path, summary) for every client (`/v1/*`) route on the live app,
     sorted for a stable diff. Excludes `/bot/*` routes, which belong to
@@ -45,7 +66,7 @@ def _discover_endpoints() -> list[tuple[str, str, str]]:
     except ModuleNotFoundError:
         return []
 
-    endpoints: list[tuple[str, str, str]] = []
+    http_endpoints: list[tuple[str, str, str]] = []
     for path, operations in app.openapi().get("paths", {}).items():
         if path.startswith("/bot/"):
             continue
@@ -53,15 +74,18 @@ def _discover_endpoints() -> list[tuple[str, str, str]]:
             if method.upper() in {"HEAD", "OPTIONS"}:
                 continue
             summary = operation.get("summary") or operation.get("operationId") or ""
-            endpoints.append((method.upper(), path, summary))
-    endpoints = sorted(endpoints)
-
-    if not endpoints and app.routes:
+            http_endpoints.append((method.upper(), path, summary))
+    if not http_endpoints and app.routes:
         raise RuntimeError(
             "endpoint discovery found zero client endpoints but the app has routes "
             "mounted — this is a discovery bug, not an empty app"
         )
-    return endpoints
+    ws_endpoints = [
+        ("WS", path, name)
+        for path, name in iter_websocket_routes(app)
+        if not path.startswith("/bot/")
+    ]
+    return sorted(http_endpoints + ws_endpoints)
 
 
 def _render_body() -> str:
