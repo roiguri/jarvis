@@ -4,6 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.jarvis.app.data.live.LiveAvatarFraming
+import com.jarvis.app.data.live.LivePreferences
+import com.jarvis.app.data.live.LivePreferencesStore
 import com.jarvis.app.data.session.SessionRepository
 import com.jarvis.app.data.signals.NextAlarmPreferenceStore
 import com.jarvis.app.data.signals.NextAlarmPrefs
@@ -56,6 +59,7 @@ class SettingsViewModel(
     private val cancelAllNotifications: () -> Unit,
     private val nextAlarmStore: NextAlarmPreferenceStore,
     private val nextAlarmSyncer: NextAlarmSyncer,
+    private val livePreferencesStore: LivePreferencesStore,
     private val zoneId: () -> ZoneId = ZoneId::systemDefault,
     private val onSignOutLive: () -> Unit = {},
 ) : ViewModel() {
@@ -63,6 +67,9 @@ class SettingsViewModel(
     /** `null` only until the store has answered, so no tile is drawn selected on a guess. */
     val theme: StateFlow<ThemeChoice?> =
         themeStore.choice.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    val livePrefs: StateFlow<LivePreferences> =
+        livePreferencesStore.prefs.stateIn(viewModelScope, SharingStarted.Eagerly, LivePreferences())
 
     private val _state = MutableStateFlow(SettingsUiState())
     val state: StateFlow<SettingsUiState> = _state.asStateFlow()
@@ -93,6 +100,18 @@ class SettingsViewModel(
 
     fun selectTheme(choice: ThemeChoice) {
         viewModelScope.launch { themeStore.set(choice) }
+    }
+
+    fun selectLiveVoice(voice: String) {
+        viewModelScope.launch { livePreferencesStore.setVoice(voice) }
+    }
+
+    fun selectLiveFraming(framing: LiveAvatarFraming) {
+        viewModelScope.launch { livePreferencesStore.setFraming(framing) }
+    }
+
+    fun toggleLiveCaptions(enabled: Boolean) {
+        viewModelScope.launch { livePreferencesStore.setCaptionsEnabled(enabled) }
     }
 
     fun toggleNextAlarm(enabled: Boolean) {
@@ -171,6 +190,7 @@ class SettingsViewModel(
             cancelAllNotifications: () -> Unit,
             nextAlarmStore: NextAlarmPreferenceStore,
             nextAlarmSyncer: NextAlarmSyncer,
+            livePreferencesStore: LivePreferencesStore,
             onSignOutLive: () -> Unit = {},
         ) = viewModelFactory {
             initializer {
@@ -180,6 +200,7 @@ class SettingsViewModel(
                     cancelAllNotifications = cancelAllNotifications,
                     nextAlarmStore = nextAlarmStore,
                     nextAlarmSyncer = nextAlarmSyncer,
+                    livePreferencesStore = livePreferencesStore,
                     onSignOutLive = onSignOutLive,
                 )
             }
