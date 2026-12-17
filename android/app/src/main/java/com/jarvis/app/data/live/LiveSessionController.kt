@@ -8,6 +8,7 @@ import com.jarvis.app.data.network.AttachmentUploadSource
 import com.jarvis.app.data.network.NetworkOutcome
 import com.jarvis.app.data.session.SessionRepository
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -170,8 +171,19 @@ class LiveSessionController(
 
     fun endSession() {
         manualStop = true
-        teardownInternal()
+        val engineToStop = audioEngine
+        audioEngine = null
+        prosodyAnalyzer.reset(resetBaseline = true)
+        eventStream.setLiveForeground(false)
+        sseJob?.cancel()
+        sseJob = null
         _uiState.value = LiveUiState(state = LiveState.IDLE)
+        // Offload WS close + AudioRecord/AudioTrack teardown to IO so the hang-up animation
+        // runs at 120fps on the main thread with zero hitch.
+        scope.launch(Dispatchers.IO) {
+            client.close()
+            engineToStop?.stop()
+        }
     }
 
     private fun connectInternal(baseUrl: String, token: String, voice: String) {

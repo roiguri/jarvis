@@ -11,6 +11,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -564,10 +566,22 @@ fun JarvisNavHost(
             )
         }
         composable<Live>(
-            enterTransition = { fadeIn(tween(if (reducedMotion) 0 else 220)) },
-            exitTransition = { fadeOut(tween(if (reducedMotion) 0 else 180)) },
-            popEnterTransition = { fadeIn(tween(if (reducedMotion) 0 else 200)) },
-            popExitTransition = { fadeOut(tween(if (reducedMotion) 0 else 180)) },
+            enterTransition = {
+                val ms = if (reducedMotion) 0 else 180
+                fadeIn(tween(ms)) + scaleIn(tween(ms), initialScale = 0.98f)
+            },
+            exitTransition = {
+                val ms = if (reducedMotion) 0 else 160
+                fadeOut(tween(ms)) + scaleOut(tween(ms), targetScale = 0.97f)
+            },
+            popEnterTransition = {
+                val ms = if (reducedMotion) 0 else 180
+                fadeIn(tween(ms)) + scaleIn(tween(ms), initialScale = 0.98f)
+            },
+            popExitTransition = {
+                val ms = if (reducedMotion) 0 else 160
+                fadeOut(tween(ms)) + scaleOut(tween(ms), targetScale = 0.97f)
+            },
         ) {
             val container = (LocalContext.current.applicationContext as JarvisApplication).container
             val baseUrl by produceState<String?>(initialValue = null, container.sessionRepository) {
