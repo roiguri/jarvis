@@ -40,7 +40,7 @@ class MetaBase(BaseModel):
 class MessageMeta(MetaBase):
     """Message metadata; `reply_to` is omitted when absent."""
 
-    source: Literal["user", "agent", "heartbeat", "reminder", "notifier"]
+    source: Literal["user", "agent", "heartbeat", "reminder", "notifier", "live"]
     reply_to: ReplyQuote | None = None
 
     @model_serializer(mode="wrap")

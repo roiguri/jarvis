@@ -24,6 +24,9 @@ from .commands import CommandRegistry
 from .config import load_config
 from .errors import install_error_handlers
 from .events import EventHub
+from .live import LiveRelay
+from .live import bot_router as live_bot_router
+from .live import client_router as live_client_router
 from .middleware import MAX_REQUEST_BYTES, MaxRequestSizeMiddleware
 from .push.sender import NoopSender, build_push_sender
 from .routes import (
@@ -128,6 +131,7 @@ def create_app() -> FastAPI:
     # answers it are two different requests, so they can only meet on a shared
     # object with the process's lifetime.
     app.state.query_relay = QueryRelay()
+    app.state.live_relay = LiveRelay()
     # A safe default so an `ASGITransport`-based test — which never runs the
     # lifespan above — still has a sender to read; `_lifespan` overrides it
     # with whatever `config.push_backend` names once one exists.
@@ -148,7 +152,9 @@ def create_app() -> FastAPI:
     app.include_router(apps.router, prefix="/v1", tags=["apps"])
     app.include_router(push.router, prefix="/v1", tags=["push"])
     app.include_router(signals.router, prefix="/v1", tags=["signals"])
+    app.include_router(live_client_router, prefix="/v1", tags=["live"])
     app.include_router(bot.router, prefix="/bot/v1", tags=["bot"])
+    app.include_router(live_bot_router, prefix="/bot/v1", tags=["bot"])
     return app
 
 

@@ -24,6 +24,7 @@ from .bot import (
     BotPatchRequest,
     BotSendRequest,
     DeviceSignalUpdate,
+    LiveSessionRequestedUpdate,
     MessageUpdate,
 )
 from .commands import Command
@@ -66,6 +67,7 @@ BOT_CONTRACT_MODELS: dict[str, type[BaseModel]] = {
         DeviceSignalsResponse,
         DeviceSignalUpdate,
         FormBlock,
+        LiveSessionRequestedUpdate,
         Message,
         MessageMeta,
         MessageUpdate,

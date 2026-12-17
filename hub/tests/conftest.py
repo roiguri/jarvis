@@ -32,6 +32,7 @@ def _reset_process_state():
     from jarvis_app_backend.bot.notifier import UpdateNotifier
     from jarvis_app_backend.commands import CommandRegistry
     from jarvis_app_backend.events import EventHub
+    from jarvis_app_backend.live import LiveRelay
     from jarvis_app_backend.push.sender import NoopSender
 
     app.state.rate_limiter = RateLimiter()
@@ -50,6 +51,7 @@ def _reset_process_state():
     # And clean app manifest / query relay state between tests.
     app.state.app_registry = AppRegistry()
     app.state.query_relay = QueryRelay()
+    app.state.live_relay = LiveRelay()
     # And a fresh no-op sender, so a `RecordingSender` a previous test swapped
     # in cannot leak its recorded calls into this one.
     app.state.push_sender = NoopSender()

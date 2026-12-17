@@ -26,7 +26,8 @@ async def notify_new_message(app, message: Message) -> None:
     though the only call site is already agent-only, so a `role: "user"`
     message never tickles its own sender's phone even if this helper is
     ever reused from somewhere else."""
-    if message.role == "user":
+    meta = getattr(message, "meta", None)
+    if message.role == "user" or getattr(meta, "source", None) == "live":
         return
     try:
 

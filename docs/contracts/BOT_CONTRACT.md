@@ -6,7 +6,7 @@
 Agent-facing HTTP JSON contract shared by `hub/` and `agent/` via `packages/bot-contract`.
 The structural hash excludes prose-only schema metadata (`description`, `title`, `examples`).
 
-`bot_contract_version`: `5748ef555ad3cc80`
+`bot_contract_version`: `26991377a2b235dd`
 
 ## Endpoints
 
@@ -20,6 +20,7 @@ The structural hash excludes prose-only schema metadata (`description`, `title`,
 - `POST /bot/v1/commands`
 - `POST /bot/v1/events`
 - `POST /bot/v1/messages`
+- `WS /bot/v1/live/{session_id}`
 
 ## Models
 
@@ -553,7 +554,8 @@ The structural hash excludes prose-only schema metadata (`description`, `title`,
         "agent",
         "heartbeat",
         "reminder",
-        "notifier"
+        "notifier",
+        "live"
       ],
       "title": "Source",
       "type": "string"
@@ -619,7 +621,8 @@ The structural hash excludes prose-only schema metadata (`description`, `title`,
             "agent",
             "heartbeat",
             "reminder",
-            "notifier"
+            "notifier",
+            "live"
           ],
           "title": "Source",
           "type": "string"
@@ -1158,6 +1161,15 @@ The structural hash excludes prose-only schema metadata (`description`, `title`,
     },
     "meta": {
       "$ref": "#/$defs/BotMessageMeta"
+    },
+    "role": {
+      "default": "assistant",
+      "enum": [
+        "user",
+        "assistant"
+      ],
+      "title": "Role",
+      "type": "string"
     },
     "text": {
       "anyOf": [
@@ -2015,6 +2027,48 @@ The structural hash excludes prose-only schema metadata (`description`, `title`,
 }
 ```
 
+### LiveSessionRequestedUpdate
+
+```json
+{
+  "description": "A client Live voice session waiting for the agent to attach via WS.",
+  "properties": {
+    "session_id": {
+      "title": "Session Id",
+      "type": "string"
+    },
+    "type": {
+      "const": "live_session_requested",
+      "title": "Type",
+      "type": "string"
+    },
+    "update_id": {
+      "title": "Update Id",
+      "type": "integer"
+    },
+    "voice": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Voice"
+    }
+  },
+  "required": [
+    "update_id",
+    "type",
+    "session_id"
+  ],
+  "title": "LiveSessionRequestedUpdate",
+  "type": "object"
+}
+```
+
 ### Message
 
 ```json
@@ -2536,7 +2590,8 @@ The structural hash excludes prose-only schema metadata (`description`, `title`,
             "agent",
             "heartbeat",
             "reminder",
-            "notifier"
+            "notifier",
+            "live"
           ],
           "title": "Source",
           "type": "string"
@@ -2950,7 +3005,8 @@ The structural hash excludes prose-only schema metadata (`description`, `title`,
         "agent",
         "heartbeat",
         "reminder",
-        "notifier"
+        "notifier",
+        "live"
       ],
       "title": "Source",
       "type": "string"
@@ -3615,7 +3671,8 @@ The structural hash excludes prose-only schema metadata (`description`, `title`,
             "agent",
             "heartbeat",
             "reminder",
-            "notifier"
+            "notifier",
+            "live"
           ],
           "title": "Source",
           "type": "string"

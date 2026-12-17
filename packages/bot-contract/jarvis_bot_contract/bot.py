@@ -7,7 +7,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .ids import AttachmentId, ClientMsgId
-from .messages import Block, Message, MetaBase
+from .messages import Block, Message, MetaBase, Role
 from .signals import DeviceSignal, SignalKind
 
 
@@ -51,8 +51,17 @@ class DeviceSignalUpdate(BaseModel):
     signal: DeviceSignal | None = None
 
 
+class LiveSessionRequestedUpdate(BaseModel):
+    """A client Live voice session waiting for the agent to attach via WS."""
+
+    update_id: int
+    type: Literal["live_session_requested"]
+    session_id: str
+    voice: str | None = None
+
+
 BotUpdate = Annotated[
-    MessageUpdate | ActionUpdate | AppQueryUpdate | DeviceSignalUpdate,
+    MessageUpdate | ActionUpdate | AppQueryUpdate | DeviceSignalUpdate | LiveSessionRequestedUpdate,
     Field(discriminator="type"),
 ]
 
@@ -60,13 +69,14 @@ BotUpdate = Annotated[
 class BotMessageMeta(MetaBase):
     """Metadata on an agent-authored message (`source` can never be `"user"`)."""
 
-    source: Literal["agent", "heartbeat", "reminder", "notifier"] = "agent"
+    source: Literal["agent", "heartbeat", "reminder", "notifier", "live"] = "agent"
 
 
 class BotSendRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     client_msg_id: ClientMsgId | None = None
+    role: Role = "assistant"
     text: str | None = None
     blocks: list[Block] | None = None
     attachment_ids: list[AttachmentId] = Field(default_factory=list)
@@ -82,6 +92,15 @@ class BotSendRequest(BaseModel):
     def _at_most_one_interactive_block(self) -> BotSendRequest:
         if self.blocks and len(self.blocks) > 1:
             raise ValueError("A message may carry at most one interactive block.")
+        return self
+
+    @model_validator(mode="after")
+    def _user_role_only_for_live_without_blocks(self) -> BotSendRequest:
+        if self.role == "user":
+            if self.meta.source != "live":
+                raise ValueError("Bot messages with role='user' require meta.source='live'.")
+            if self.blocks:
+                raise ValueError("Bot messages with role='user' may not carry interactive blocks.")
         return self
 
 

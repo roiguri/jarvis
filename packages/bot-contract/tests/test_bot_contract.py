@@ -227,5 +227,45 @@ def test_exported_bot_contract_doc_is_current() -> None:
     doc = REPO_ROOT / "docs" / "contracts" / "BOT_CONTRACT.md"
     assert doc.is_file(), "Run python packages/bot-contract/scripts/export_bot_contract.py"
     assert doc.read_text(encoding="utf-8") == render_bot_contract_markdown()
-    assert len(BOT_ENDPOINTS) == 10
-    assert len(BOT_CONTRACT_MODELS) >= 24
+    assert len(BOT_ENDPOINTS) == 11
+    assert len(BOT_CONTRACT_MODELS) >= 25
+
+
+def test_live_session_requested_update_and_live_bot_send() -> None:
+    from jarvis_bot_contract import (
+        BotMessageMeta,
+        BotSendRequest,
+        CardBlock,
+        CardPayload,
+        LiveSessionRequestedUpdate,
+    )
+
+    update = LiveSessionRequestedUpdate(
+        update_id=42,
+        type="live_session_requested",
+        session_id="live_01J0000000000000000000000",
+        voice="Charon",
+    )
+    assert update.voice == "Charon"
+
+    # Bot can record a live user transcript (no blocks)
+    live_user = BotSendRequest(
+        role="user",
+        text="Check Sonarr",
+        meta=BotMessageMeta(source="live"),
+    )
+    assert live_user.role == "user"
+    assert live_user.meta.source == "live"
+
+    # role="user" is refused for non-live sources
+    with pytest.raises(ValidationError):
+        BotSendRequest(role="user", text="Spoofed", meta=BotMessageMeta(source="agent"))
+
+    # role="user" is refused with interactive blocks
+    with pytest.raises(ValidationError):
+        BotSendRequest(
+            role="user",
+            text="Bad",
+            blocks=[CardBlock(summary="s", payload=CardPayload(title="t"))],
+            meta=BotMessageMeta(source="live"),
+        )
