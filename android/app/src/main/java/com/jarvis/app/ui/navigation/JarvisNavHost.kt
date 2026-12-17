@@ -10,7 +10,10 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.rememberDrawerState
@@ -222,7 +225,9 @@ fun JarvisNavHost(
         NavHost(
             navController = navController,
             startDestination = startDestination,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier
+                .weight(1f)
+                .then(if (showReturnToLive) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier),
         ) {
         composable<Welcome> {
             // Straight to URL entry: with in-app scanning deferred, a method-choice

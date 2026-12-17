@@ -47,6 +47,7 @@ import com.jarvis.app.data.cache.CachedMessage
 import com.jarvis.app.data.cache.MessageCache
 import com.jarvis.app.data.model.ConfirmationBlock
 import com.jarvis.app.data.model.FormBlock
+import com.jarvis.app.ui.chat.blocks.BlockTapState
 import com.jarvis.app.ui.chat.blocks.ConfirmationBlockCard
 import com.jarvis.app.ui.chat.blocks.FormBlockCard
 import com.jarvis.app.ui.theme.LocalJarvisColors
@@ -63,6 +64,7 @@ private data class LiveElementChipItem(
     val message: CachedMessage,
     val kind: LiveElementKind,
     val label: String,
+    val isResolved: Boolean = false,
 )
 
 /**
@@ -105,7 +107,7 @@ fun LiveElementDock(
     var seenIds by remember { mutableStateOf<Set<Int>>(emptySet()) }
     var activeItemServerId by remember { mutableStateOf<Int?>(null) }
 
-    val items = remember(recentMessages, baselineServerId, dismissedIds) {
+    val items = remember(recentMessages, baselineServerId, dismissedIds, tapStates) {
         val base = baselineServerId ?: Int.MAX_VALUE
         recentMessages.mapNotNull { msg ->
             val sid = msg.serverId ?: return@mapNotNull null
@@ -113,6 +115,7 @@ fun LiveElementDock(
 
             val confirm = msg.blocks.filterIsInstance<ConfirmationBlock>().firstOrNull()
             val form = msg.blocks.filterIsInstance<FormBlock>().firstOrNull()
+            val tap = tapStates[sid]
             val isNewThisSession = sid > base
 
             when {
@@ -121,12 +124,14 @@ fun LiveElementDock(
                     message = msg,
                     kind = LiveElementKind.CONFIRM,
                     label = confirm.payload.title?.takeIf { it.isNotBlank() } ?: "Confirm action",
+                    isResolved = confirm.state != null || tap is BlockTapState.ResolvedElsewhere,
                 )
                 form != null && (form.state == null || isNewThisSession) -> LiveElementChipItem(
                     serverId = sid,
                     message = msg,
                     kind = LiveElementKind.FORM,
                     label = form.payload.title.ifBlank { "Form" },
+                    isResolved = form.state != null || tap is BlockTapState.ResolvedElsewhere,
                 )
                 isNewThisSession && msg.role == "assistant" && msg.source in PROACTIVE_SOURCES -> LiveElementChipItem(
                     serverId = sid,
@@ -165,33 +170,49 @@ fun LiveElementDock(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             items.forEach { item ->
-                val dotColor = when (item.kind) {
-                    LiveElementKind.CONFIRM -> colors.warning
-                    LiveElementKind.FORM -> MaterialTheme.colorScheme.primary
-                    LiveElementKind.REMINDER -> colors.success
-                    LiveElementKind.MEDIA -> MaterialTheme.colorScheme.primary
+                val dotColor = when {
+                    item.isResolved -> colors.success
+                    item.kind == LiveElementKind.CONFIRM -> colors.warning
+                    item.kind == LiveElementKind.FORM -> MaterialTheme.colorScheme.primary
+                    item.kind == LiveElementKind.REMINDER -> colors.success
+                    else -> MaterialTheme.colorScheme.primary
                 }
                 Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
-                        .background(MaterialTheme.colorScheme.surface)
-                        .border(1.dp, colors.borderCard, RoundedCornerShape(999.dp))
+                        .background(
+                            if (item.isResolved) colors.successSurface else MaterialTheme.colorScheme.surface,
+                        )
+                        .border(
+                            1.dp,
+                            if (item.isResolved) colors.successBorder else colors.borderCard,
+                            RoundedCornerShape(999.dp),
+                        )
                         .clickable { activeItemServerId = item.serverId }
                         .padding(start = 12.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(dotColor),
-                    )
+                    if (item.isResolved) {
+                        Text(
+                            text = "✓",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.success,
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(dotColor),
+                        )
+                    }
                     Text(
                         text = item.label,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = if (item.isResolved) colors.onSuccessSurface else MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         style = LocalTextStyle.current.copy(textDirection = TextDirection.Content),
@@ -218,13 +239,14 @@ fun LiveElementDock(
         ModalBottomSheet(
             onDismissRequest = { activeItemServerId = null },
             sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.surface,
+            containerColor = MaterialTheme.colorScheme.background,
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
                     .padding(horizontal = 20.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 val msg = selected.message
@@ -237,7 +259,6 @@ fun LiveElementDock(
                             localId = msg.localId,
                             tapState = tapStates[selected.serverId],
                             onTap = { actionId -> actionCoordinator.tap(selected.serverId, actionId) },
-                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
                     form != null -> {
@@ -247,7 +268,6 @@ fun LiveElementDock(
                             onTap = { actionId, values ->
                                 actionCoordinator.tap(selected.serverId, actionId, values)
                             },
-                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
                     else -> {

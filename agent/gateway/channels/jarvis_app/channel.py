@@ -206,6 +206,10 @@ class JarvisAppChannel(Channel):
 
     async def send_to_owner(self, text: str, *, event: str | None = None) -> None:
         await self._client.send_message(_with_source({"text": text}, event))
+        self.notify_live(text, event=event)
+
+    def notify_live(self, text: str, *, event: str | None = None) -> None:
+        """Fire-and-forget voice injection into an active Live session (no-op if inactive)."""
         hook = self._on_proactive_send
         if hook is not None and text.strip():
 
