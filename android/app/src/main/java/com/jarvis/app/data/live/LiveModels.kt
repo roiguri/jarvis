@@ -18,6 +18,15 @@ enum class LiveAudioRoute {
     BLUETOOTH,
 }
 
+/** One selectable audio output entry in the Live audio output menu. */
+data class LiveAudioOption(
+    val deviceId: Int?,
+    val route: LiveAudioRoute,
+    val label: String,
+    val enabled: Boolean,
+    val selected: Boolean,
+)
+
 /** Immutable UI snapshot exposed by [LiveSessionController]. */
 data class LiveUiState(
     val state: LiveState = LiveState.IDLE,
@@ -26,6 +35,7 @@ data class LiveUiState(
     val micLevel: Float = 0f,
     val audioRoute: LiveAudioRoute = LiveAudioRoute.SPEAKER,
     val bluetoothAvailable: Boolean = false,
+    val audioOptions: List<LiveAudioOption> = emptyList(),
     val userCaption: String = "",
     val assistantCaption: String = "",
     val activeToolName: String? = null,

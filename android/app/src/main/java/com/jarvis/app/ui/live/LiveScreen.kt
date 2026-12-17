@@ -10,7 +10,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,7 +28,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -33,7 +37,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -50,6 +53,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -62,7 +66,6 @@ import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import com.jarvis.app.data.actions.BlockActionCoordinator
 import com.jarvis.app.data.cache.MessageCache
-import com.jarvis.app.data.live.LiveAudioRoute
 import com.jarvis.app.data.live.LiveSessionController
 import com.jarvis.app.data.live.LiveState
 import com.jarvis.app.ui.chat.attachments.AttachSheet
@@ -93,7 +96,7 @@ fun LiveScreen(
     val colors = LocalJarvisColors.current
 
     var permissionDenied by remember { mutableStateOf(false) }
-    var showAttachSheet by remember { mutableStateOf(false) }
+    var openTray by remember { mutableStateOf(LiveTray.NONE) }
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
     var gestureSeq by remember { mutableIntStateOf(0) }
     var gestureTrigger by remember { mutableStateOf<Pair<Int, AvatarGesture>?>(null) }
@@ -198,8 +201,8 @@ fun LiveScreen(
     }
 
     BackHandler {
-        if (showAttachSheet) {
-            showAttachSheet = false
+        if (openTray != LiveTray.NONE) {
+            openTray = LiveTray.NONE
         } else if (ui.isActive) {
             onMinimize()
         } else {
@@ -468,148 +471,98 @@ fun LiveScreen(
             )
         }
 
-        // Cohesive bottom control panel (mirrors ChatScreen's composer + attachment tray and
-        // extends seamlessly behind the navigation bar all the way to the physical bottom edge).
-        Column(
+        // Floating composer-style action strip + mutually exclusive full-bleed trays
+        // (AttachSheet / AudioRouteSheet), mirroring ChatScreen's exact gap + bottom bar fill.
+        LiveActionBar(
+            audioRoute = ui.audioRoute,
+            muted = ui.muted,
+            openTray = openTray,
+            onToggleAttach = {
+                openTray = if (openTray == LiveTray.ATTACH) LiveTray.NONE else LiveTray.ATTACH
+            },
+            onToggleAudioRoute = {
+                if (openTray == LiveTray.AUDIO_ROUTE) {
+                    openTray = LiveTray.NONE
+                } else {
+                    controller.refreshAudioOptions()
+                    openTray = LiveTray.AUDIO_ROUTE
+                }
+            },
+            onToggleMute = { controller.toggleMute() },
+            onEndCall = {
+                controller.endSession()
+                onClose()
+            },
+        )
+
+        Spacer(Modifier.height(10.dp))
+
+        val trayAnimMs = 200
+        AnimatedVisibility(
+            visible = openTray == LiveTray.ATTACH,
+            enter = expandVertically(
+                animationSpec = tween(trayAnimMs, easing = LinearOutSlowInEasing),
+                expandFrom = Alignment.Top,
+            ) + fadeIn(tween(trayAnimMs, easing = LinearOutSlowInEasing)),
+            exit = shrinkVertically(
+                animationSpec = tween(trayAnimMs, easing = LinearOutSlowInEasing),
+                shrinkTowards = Alignment.Top,
+            ) + fadeOut(tween(trayAnimMs, easing = LinearOutSlowInEasing)),
+        ) {
+            AttachSheet(
+                onDismissRequest = { openTray = LiveTray.NONE },
+                onPickPhotos = {
+                    photoPickerLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                    )
+                },
+                onCapturePhoto = {
+                    val hasCam = ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.CAMERA,
+                    ) == PackageManager.PERMISSION_GRANTED
+                    if (hasCam) {
+                        launchCamera()
+                    } else {
+                        cameraPermLauncher.launch(Manifest.permission.CAMERA)
+                    }
+                },
+                onPickFiles = {
+                    filePickerLauncher.launch(arrayOf("image/*"))
+                },
+            )
+        }
+
+        AnimatedVisibility(
+            visible = openTray == LiveTray.AUDIO_ROUTE,
+            enter = expandVertically(
+                animationSpec = tween(trayAnimMs, easing = LinearOutSlowInEasing),
+                expandFrom = Alignment.Top,
+            ) + fadeIn(tween(trayAnimMs, easing = LinearOutSlowInEasing)),
+            exit = shrinkVertically(
+                animationSpec = tween(trayAnimMs, easing = LinearOutSlowInEasing),
+                shrinkTowards = Alignment.Top,
+            ) + fadeOut(tween(trayAnimMs, easing = LinearOutSlowInEasing)),
+        ) {
+            AudioRouteSheet(
+                options = ui.audioOptions,
+                onSelect = { controller.selectAudioOption(it) },
+                onDismissRequest = { openTray = LiveTray.NONE },
+            )
+        }
+
+        // Paint the navigation bar strip in `surface` when a tray is open (so the tray reaches
+        // flush to the physical bottom edge) and `background` when closed — exact ChatScreen pattern.
+        val density = LocalDensity.current
+        val navBarHeightDp = with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
+        Spacer(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
-                .background(MaterialTheme.colorScheme.surface)
-                .border(
-                    width = 1.dp,
-                    color = colors.borderHairline,
-                    shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-                )
-                .navigationBarsPadding(),
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 14.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(46.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (showAttachSheet) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.background,
-                        )
-                        .border(
-                            1.dp,
-                            if (showAttachSheet) MaterialTheme.colorScheme.primary else colors.borderCard,
-                            CircleShape,
-                        )
-                        .clickable { showAttachSheet = !showAttachSheet },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = if (showAttachSheet) "×" else "+",
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (showAttachSheet) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-
-                val routeLabel = when (ui.audioRoute) {
-                    LiveAudioRoute.BLUETOOTH -> "Bluetooth"
-                    LiveAudioRoute.SPEAKER -> "Speaker"
-                    LiveAudioRoute.EARPIECE -> "Earpiece"
-                }
-                Box(
-                    modifier = Modifier
-                        .height(46.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(MaterialTheme.colorScheme.background)
-                        .border(1.dp, colors.borderCard, RoundedCornerShape(999.dp))
-                        .clickable { controller.cycleAudioRoute() }
-                        .padding(horizontal = 16.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = routeLabel,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .height(46.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(
-                            if (ui.muted) colors.destructiveSurface else MaterialTheme.colorScheme.background,
-                        )
-                        .border(
-                            1.dp,
-                            if (ui.muted) MaterialTheme.colorScheme.error else colors.borderCard,
-                            RoundedCornerShape(999.dp),
-                        )
-                        .clickable { controller.toggleMute() }
-                        .padding(horizontal = 18.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = if (ui.muted) "Unmute" else "Mute",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (ui.muted) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .size(46.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.error)
-                        .clickable {
-                            controller.endSession()
-                            onClose()
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = "✕",
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onError,
-                    )
-                }
-            }
-
-            AnimatedVisibility(
-                visible = showAttachSheet,
-                enter = expandVertically(expandFrom = Alignment.Bottom),
-                exit = shrinkVertically(shrinkTowards = Alignment.Bottom),
-            ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    HorizontalDivider(color = colors.borderDivider, thickness = 1.dp)
-                    AttachSheet(
-                        onDismissRequest = { showAttachSheet = false },
-                        onPickPhotos = {
-                            photoPickerLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                            )
-                        },
-                        onCapturePhoto = {
-                            val hasCam = ContextCompat.checkSelfPermission(
-                                context,
-                                Manifest.permission.CAMERA,
-                            ) == PackageManager.PERMISSION_GRANTED
-                            if (hasCam) {
-                                launchCamera()
-                            } else {
-                                cameraPermLauncher.launch(Manifest.permission.CAMERA)
-                            }
-                        },
-                        onPickFiles = {
-                            filePickerLauncher.launch(arrayOf("image/*"))
-                        },
-                    )
-                }
-            }
-        }
+                .height(navBarHeightDp)
+                .background(
+                    if (openTray != LiveTray.NONE) MaterialTheme.colorScheme.surface
+                    else MaterialTheme.colorScheme.background,
+                ),
+        )
     }
 }

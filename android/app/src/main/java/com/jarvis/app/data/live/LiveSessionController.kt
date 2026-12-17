@@ -86,6 +86,14 @@ class LiveSessionController(
         _uiState.update { it.copy(audioRoute = next) }
     }
 
+    fun selectAudioOption(option: LiveAudioOption) {
+        audioEngine?.selectOption(option)
+    }
+
+    fun refreshAudioOptions() {
+        audioEngine?.refreshOptions()
+    }
+
     fun refreshAudioRoute() {
         audioEngine?.refreshRoute()
     }
@@ -186,8 +194,14 @@ class LiveSessionController(
             onExternalCallAnswered = {
                 scope.launch { endSession() }
             },
-            onRouteChanged = { route, btAvail ->
-                _uiState.update { it.copy(audioRoute = route, bluetoothAvailable = btAvail) }
+            onRouteChanged = { route, btAvail, options ->
+                _uiState.update {
+                    it.copy(
+                        audioRoute = route,
+                        bluetoothAvailable = btAvail,
+                        audioOptions = options,
+                    )
+                }
             },
         ).also { audioEngine = it }
 

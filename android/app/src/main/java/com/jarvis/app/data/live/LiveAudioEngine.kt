@@ -38,7 +38,7 @@ class LiveAudioEngine(
     private val onMicLevel: (Float) -> Unit = {},
     private val onRingMuteChanged: (Boolean) -> Unit,
     private val onExternalCallAnswered: () -> Unit,
-    private val onRouteChanged: (LiveAudioRoute, Boolean) -> Unit,
+    private val onRouteChanged: (LiveAudioRoute, Boolean, List<LiveAudioOption>) -> Unit,
 ) {
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val running = AtomicBoolean(false)
@@ -108,8 +108,9 @@ class LiveAudioEngine(
                 if (!running.get()) return@OnCommunicationDeviceChangedListener
                 val actual = deviceToRoute(device)
                 runCatching { aec?.enabled = (actual != LiveAudioRoute.BLUETOOTH) }
-                val hasBt = availableDevicesSafe().any { isBluetoothDevice(it) }
-                onRouteChanged(actual, hasBt)
+                val devices = availableDevicesSafe()
+                val hasBt = devices.any { isBluetoothDevice(it) }
+                onRouteChanged(actual, hasBt, buildAudioOptions(device, actual, devices))
             }
             commDeviceListener = devListener
             audioManager.addOnCommunicationDeviceChangedListener(modeExecutor, devListener)
@@ -207,6 +208,23 @@ class LiveAudioEngine(
     fun refreshRoute() {
         if (!running.get()) return
         applyInitialRoute()
+    }
+
+    fun refreshOptions() {
+        if (!running.get()) return
+        val devices = availableDevicesSafe()
+        val active = runCatching { audioManager.communicationDevice }.getOrNull()
+        val actual = deviceToRoute(active)
+        val hasBt = devices.any { isBluetoothDevice(it) }
+        onRouteChanged(actual, hasBt, buildAudioOptions(active, actual, devices))
+    }
+
+    fun selectOption(option: LiveAudioOption) {
+        if (!option.enabled) return
+        val devices = availableDevicesSafe()
+        val byId = option.deviceId?.let { id -> devices.firstOrNull { it.id == id } }
+        preferredRoute = option.route
+        applyRoute(option.route, devices, explicitTarget = byId)
     }
 
     fun cycleRoute(): LiveAudioRoute {
@@ -336,9 +354,13 @@ class LiveAudioEngine(
         applyRoute(preferredRoute, devices)
     }
 
-    private fun applyRoute(route: LiveAudioRoute, devices: List<AudioDeviceInfo>) {
+    private fun applyRoute(
+        route: LiveAudioRoute,
+        devices: List<AudioDeviceInfo>,
+        explicitTarget: AudioDeviceInfo? = null,
+    ) {
         val hasBt = devices.any { isBluetoothDevice(it) }
-        val target = when (route) {
+        val target = explicitTarget ?: when (route) {
             LiveAudioRoute.BLUETOOTH -> devices.firstOrNull { isBluetoothDevice(it) }
                 ?: devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
             LiveAudioRoute.SPEAKER -> devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
@@ -353,7 +375,59 @@ class LiveAudioEngine(
             runCatching { aec?.enabled = (actualRoute != LiveAudioRoute.BLUETOOTH) }
             Log.i(TAG, "Route -> $actualRoute (device=${target.type}, ok=$ok, avail=${devices.map { it.type }})")
         }
-        onRouteChanged(actualRoute, hasBt)
+        onRouteChanged(actualRoute, hasBt, buildAudioOptions(target, actualRoute, devices))
+    }
+
+    private fun buildAudioOptions(
+        activeDevice: AudioDeviceInfo?,
+        activeRoute: LiveAudioRoute,
+        devices: List<AudioDeviceInfo>,
+    ): List<LiveAudioOption> {
+        val out = mutableListOf<LiveAudioOption>()
+        val btDevices = devices.filter { isBluetoothDevice(it) }
+            .distinctBy { it.productName?.toString()?.trim()?.lowercase().orEmpty().ifEmpty { "bt_${it.id}" } }
+
+        if (btDevices.isNotEmpty()) {
+            btDevices.forEach { dev ->
+                val name = dev.productName?.toString()?.trim()?.takeIf { it.isNotBlank() } ?: "Bluetooth"
+                val isSelected = activeDevice?.id == dev.id ||
+                    (activeDevice == null && activeRoute == LiveAudioRoute.BLUETOOTH && dev == btDevices.first())
+                out += LiveAudioOption(
+                    deviceId = dev.id,
+                    route = LiveAudioRoute.BLUETOOTH,
+                    label = name,
+                    enabled = true,
+                    selected = isSelected,
+                )
+            }
+        } else {
+            out += LiveAudioOption(
+                deviceId = null,
+                route = LiveAudioRoute.BLUETOOTH,
+                label = "Bluetooth",
+                enabled = false,
+                selected = false,
+            )
+        }
+
+        val speaker = devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+        out += LiveAudioOption(
+            deviceId = speaker?.id,
+            route = LiveAudioRoute.SPEAKER,
+            label = "Speaker",
+            enabled = speaker != null,
+            selected = activeRoute == LiveAudioRoute.SPEAKER,
+        )
+
+        val earpiece = devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE }
+        out += LiveAudioOption(
+            deviceId = earpiece?.id,
+            route = LiveAudioRoute.EARPIECE,
+            label = "Phone",
+            enabled = earpiece != null,
+            selected = activeRoute == LiveAudioRoute.EARPIECE,
+        )
+        return out
     }
 
     private fun deviceToRoute(device: AudioDeviceInfo?): LiveAudioRoute = when (device?.type) {
