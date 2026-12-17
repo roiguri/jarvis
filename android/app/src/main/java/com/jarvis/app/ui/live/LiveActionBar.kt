@@ -77,135 +77,144 @@ internal fun LiveActionBar(
         label = "live-attach-plus",
     )
 
-    Row(
+    // Exact 1:1 geometry with ChatInputBar:
+    // outer padding (12dp H, 6dp V) + 24dp rounded surface pill + inner padding (6dp H, 5dp V) + 48dp row
+    // => 58dp pill height, 70dp total height, + at 18dp from left, 40dp disc at 18dp+4dp from right.
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = COMPOSER_HORIZONTAL_INSET, vertical = 6.dp)
-            .height(48.dp)
-            .clip(RoundedCornerShape(24.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .border(1.dp, colors.borderInput, RoundedCornerShape(24.dp)),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = COMPOSER_HORIZONTAL_INSET, vertical = 6.dp),
     ) {
-        // 1. Far-left: `+` rotating 45° into `×` (exact 48dp slot matching ChatInputBar).
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .clip(CircleShape)
-                .clickable(
-                    role = Role.Button,
-                    onClick = onToggleAttach,
-                )
-                .semantics {
-                    contentDescription = if (openTray == LiveTray.ATTACH) "Close attachments" else "Attach"
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (openTray == LiveTray.ATTACH) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-                        else Color.Transparent,
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                PlusGlyph(
-                    color = if (openTray == LiveTray.ATTACH) MaterialTheme.colorScheme.primary else colors.iconPrimary,
-                    modifier = Modifier
-                        .size(20.dp)
-                        .rotate(plusRotation),
-                )
-            }
-        }
-
-        // 2. Center-left: Audio output icon + dropdown caret (opens AudioRouteSheet).
         Row(
             modifier = Modifier
-                .size(width = 56.dp, height = 40.dp)
-                .clip(RoundedCornerShape(999.dp))
-                .background(
-                    if (openTray == LiveTray.AUDIO_ROUTE) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-                    else Color.Transparent,
-                )
-                .clickable(
-                    role = Role.Button,
-                    onClick = onToggleAudioRoute,
-                )
-                .semantics { contentDescription = "Audio output" },
-            horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(24.dp))
+                .background(MaterialTheme.colorScheme.surface)
+                .border(1.dp, colors.borderInput, RoundedCornerShape(24.dp))
+                .padding(start = 6.dp, end = 6.dp, top = 5.dp, bottom = 5.dp)
+                .height(48.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val routeTint = if (openTray == LiveTray.AUDIO_ROUTE) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                colors.iconPrimary
-            }
-            AudioRouteGlyph(
-                route = audioRoute,
-                color = routeTint,
-                modifier = Modifier.size(21.dp),
-            )
-            CaretDownGlyph(
-                color = routeTint,
-                modifier = Modifier.size(8.dp),
-            )
-        }
-
-        // 3. Center-right: Mute / Unmute mic icon (fixed 40dp highlight circle, zero shift on toggle).
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .clip(CircleShape)
-                .clickable(
-                    role = Role.Button,
-                    onClick = onToggleMute,
-                )
-                .semantics { contentDescription = if (muted) "Unmute microphone" else "Mute microphone" },
-            contentAlignment = Alignment.Center,
-        ) {
+            // 1. Far-left: `+` rotating 45° into `×` (exact 48dp slot matching ChatInputBar).
             Box(
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(48.dp)
                     .clip(CircleShape)
-                    .background(
-                        if (muted) colors.destructiveSurface else Color.Transparent,
-                    ),
+                    .clickable(
+                        role = Role.Button,
+                        onClick = onToggleAttach,
+                    )
+                    .semantics {
+                        contentDescription = if (openTray == LiveTray.ATTACH) "Close attachments" else "Attach"
+                    },
                 contentAlignment = Alignment.Center,
             ) {
-                MicGlyph(
-                    muted = muted,
-                    color = if (muted) MaterialTheme.colorScheme.error else colors.iconPrimary,
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (openTray == LiveTray.ATTACH) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                            else Color.Transparent,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    PlusGlyph(
+                        color = if (openTray == LiveTray.ATTACH) MaterialTheme.colorScheme.primary else colors.iconPrimary,
+                        modifier = Modifier
+                            .size(20.dp)
+                            .rotate(plusRotation),
+                    )
+                }
+            }
+
+            // 2. Center-left: Audio output icon + dropdown caret (opens AudioRouteSheet).
+            Row(
+                modifier = Modifier
+                    .size(width = 56.dp, height = 40.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(
+                        if (openTray == LiveTray.AUDIO_ROUTE) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                        else Color.Transparent,
+                    )
+                    .clickable(
+                        role = Role.Button,
+                        onClick = onToggleAudioRoute,
+                    )
+                    .semantics { contentDescription = "Audio output" },
+                horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val routeTint = if (openTray == LiveTray.AUDIO_ROUTE) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    colors.iconPrimary
+                }
+                AudioRouteGlyph(
+                    route = audioRoute,
+                    color = routeTint,
                     modifier = Modifier.size(21.dp),
                 )
-            }
-        }
-
-        // 4. Far-right: 48dp target + 40dp red hang-up disc (exact pixel match to ChatInputBar's Live/Send disc).
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .clip(CircleShape)
-                .clickable(
-                    role = Role.Button,
-                    onClick = onEndCall,
+                CaretDownGlyph(
+                    color = routeTint,
+                    modifier = Modifier.size(8.dp),
                 )
-                .semantics { contentDescription = "End Live session" },
-            contentAlignment = Alignment.Center,
-        ) {
+            }
+
+            // 3. Center-right: Mute / Unmute mic icon (fixed 40dp highlight circle, zero shift on toggle).
             Box(
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(48.dp)
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.error),
+                    .clickable(
+                        role = Role.Button,
+                        onClick = onToggleMute,
+                    )
+                    .semantics { contentDescription = if (muted) "Unmute microphone" else "Mute microphone" },
                 contentAlignment = Alignment.Center,
             ) {
-                CallEndGlyph(
-                    color = MaterialTheme.colorScheme.onError,
-                    modifier = Modifier.size(20.dp),
-                )
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (muted) colors.destructiveSurface else Color.Transparent,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    MicGlyph(
+                        muted = muted,
+                        color = if (muted) MaterialTheme.colorScheme.error else colors.iconPrimary,
+                        modifier = Modifier.size(21.dp),
+                    )
+                }
+            }
+
+            // 4. Far-right: 48dp target + 40dp red hang-up disc (exact pixel match to ChatInputBar's Live/Send disc).
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .clickable(
+                        role = Role.Button,
+                        onClick = onEndCall,
+                    )
+                    .semantics { contentDescription = "End Live session" },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.error),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CallEndGlyph(
+                        color = MaterialTheme.colorScheme.onError,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
         }
     }

@@ -91,7 +91,7 @@ fun ReturnToLiveBar(
                 .clip(RoundedCornerShape(999.dp))
                 .background(MaterialTheme.colorScheme.error)
                 .clickable {
-                    view.performHapticFeedback(HapticFeedbackConstants.REJECT)
+                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                     onEndLive()
                 }
                 .padding(horizontal = 10.dp, vertical = 3.dp),

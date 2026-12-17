@@ -107,25 +107,20 @@ fun LiveScreen(
 
     val endAlpha by animateFloatAsState(
         targetValue = if (ending) 0f else 1f,
-        animationSpec = tween(durationMillis = 240, easing = LinearOutSlowInEasing),
+        animationSpec = tween(durationMillis = 150, easing = LinearOutSlowInEasing),
         label = "live-end-alpha",
-    )
-    val endScale by animateFloatAsState(
-        targetValue = if (ending) 0.94f else 1f,
-        animationSpec = tween(durationMillis = 240, easing = LinearOutSlowInEasing),
-        label = "live-end-scale",
     )
 
     LaunchedEffect(ending) {
         if (ending) {
-            delay(250L)
+            delay(150L)
             onClose()
         }
     }
 
     val triggerEndCall: () -> Unit = {
         if (!ending) {
-            view.performHapticFeedback(HapticFeedbackConstants.REJECT)
+            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
             openTray = LiveTray.NONE
             ending = true
             controller.endSession()
@@ -272,11 +267,7 @@ fun LiveScreen(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .graphicsLayer {
-                alpha = endAlpha
-                scaleX = endScale
-                scaleY = endScale
-            }
+            .graphicsLayer { alpha = endAlpha }
             .windowInsetsPadding(WindowInsets.statusBars),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
