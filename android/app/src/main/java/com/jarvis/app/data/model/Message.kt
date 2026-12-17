@@ -49,6 +49,8 @@ data class Message(
     /** The message this one answers, as the hub froze it at send time; null on a message that is
      * not a reply. */
     val replyTo: ReplyQuote? = null,
+    /** Origin source from `meta.source` (e.g. `"live"`, `"heartbeat"`, `"reminder"`). */
+    val source: String? = null,
 )
 
 enum class Role { USER, ASSISTANT }

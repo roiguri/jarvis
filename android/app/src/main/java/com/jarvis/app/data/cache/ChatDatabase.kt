@@ -34,7 +34,7 @@ import androidx.room.TypeConverters
 // decode with fields missing.
 // Pins live in this file too, so every bump drops them along with the transcript — accepted, the
 // same as the read cursor.
-@Database(entities = [CachedMessage::class, ReadState::class, Pin::class], version = 9, exportSchema = false)
+@Database(entities = [CachedMessage::class, ReadState::class, Pin::class], version = 10, exportSchema = false)
 @TypeConverters(AttachmentListConverter::class, PendingAttachmentListConverter::class, BlockListConverter::class, ReplyQuoteConverter::class)
 abstract class ChatDatabase : RoomDatabase() {
     abstract fun messages(): MessageDao

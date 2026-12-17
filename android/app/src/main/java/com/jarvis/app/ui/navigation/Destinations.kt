@@ -75,6 +75,10 @@ data object Search : Destination
 @Serializable
 data object Settings : Destination
 
+/** Full-screen Jarvis Live voice & avatar session. */
+@Serializable
+data object Live : Destination
+
 /**
  * Where the app opens, decided from persisted state alone before the first frame.
  *

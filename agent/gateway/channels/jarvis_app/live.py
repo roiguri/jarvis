@@ -127,6 +127,7 @@ class JarvisLiveBridge:
 
         pending_voice_turns: list[tuple[str, str]] = []
         pending_attachments: list[str] = []
+        turn_state: dict[str, Any] = {"user_buf": "", "assistant_buf": "", "used_tool": False}
         in_flight_tools: set[asyncio.Task[None]] = set()
         ws_closed = asyncio.Event()
 
@@ -148,6 +149,7 @@ class JarvisLiveBridge:
                         hub_ws=hub_ws,
                         gemini=gemini,
                         ws_closed=ws_closed,
+                        state=turn_state,
                         pending_voice_turns=pending_voice_turns,
                         pending_attachments=pending_attachments,
                         in_flight_tools=in_flight_tools,
@@ -165,6 +167,20 @@ class JarvisLiveBridge:
             logger.exception("live session %s failed", session_id)
         finally:
             ws_closed.set()
+            # If the user closed Live mid-sentence (before `turn_complete`),
+            # preserve any meaningful partial transcript in the timeline & brain.
+            if not turn_state["used_tool"]:
+                partial_user = str(turn_state["user_buf"]).strip()
+                partial_ai = str(turn_state["assistant_buf"]).strip()
+                if _is_meaningful(partial_user) or _is_meaningful(partial_ai):
+                    atts = list(pending_attachments)
+                    pending_attachments.clear()
+                    if _is_meaningful(partial_user):
+                        await self._post_live_timeline("user", partial_user, atts or None)
+                    if _is_meaningful(partial_ai):
+                        await self._post_live_timeline("assistant", f"{partial_ai}…")
+                    if _is_meaningful(partial_user) and _is_meaningful(partial_ai):
+                        pending_voice_turns.append((partial_user, f"{partial_ai}…"))
             if pending_voice_turns:
                 try:
                     await self._callbacks.flush_turns(list(pending_voice_turns))
@@ -182,11 +198,11 @@ class JarvisLiveBridge:
         hub_ws: Any,
         gemini: Any,
         ws_closed: asyncio.Event,
+        state: dict[str, Any],
         pending_voice_turns: list[tuple[str, str]],
         pending_attachments: list[str],
         in_flight_tools: set[asyncio.Task[None]],
     ) -> None:
-        state = {"user_buf": "", "assistant_buf": "", "used_tool": False}
 
         async def _hub_to_gemini() -> None:
             try:

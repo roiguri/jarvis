@@ -26,6 +26,7 @@ import com.jarvis.app.data.apps.DataStoreAppsManifestStore
 import com.jarvis.app.data.apps.DataStoreCollectionLayoutStore
 import com.jarvis.app.data.apps.RoomAppQueryCache
 import com.jarvis.app.data.audio.AudioPlaybackController
+import com.jarvis.app.data.live.LiveSessionController
 import com.jarvis.app.data.audio.RecordedAudioCache
 import com.jarvis.app.data.auth.AuthApi
 import com.jarvis.app.data.auth.AuthApiImpl
@@ -334,6 +335,16 @@ class AppContainer(context: Context) {
             scope = appScope,
             cacheDir = { appContext.cacheDir },
             downloader = attachmentFileDownloader,
+        )
+    }
+
+    val liveSessionController by lazy {
+        LiveSessionController(
+            context = appContext,
+            scope = appScope,
+            sessionRepository = sessionRepository,
+            eventStream = eventStream,
+            httpClient = httpClient,
         )
     }
 }

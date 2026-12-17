@@ -284,6 +284,7 @@ fun ChatScreen(
      * because by then it is already gone from [composerRequests] and cannot be observed there.
      */
     onComposerRequestApplied: () -> Unit = {},
+    onOpenLive: (() -> Unit)? = null,
 ) {
     val lazyPagingItems = viewModel.messages.collectAsLazyPagingItems()
     val listState = rememberLazyListState()
@@ -1707,6 +1708,7 @@ fun ChatScreen(
                                         fileDownloader = fileDownloader,
                                         audioPlayback = audioPlayback,
                                         time = formatMessageTime(message.createdAt, is24Hour),
+                                        source = message.source,
                                         pinned = message.serverId in activePinIds,
                                         sendState = message.uiSendState(),
                                         onRetry = { viewModel.retry(message) },
@@ -2004,6 +2006,7 @@ fun ChatScreen(
                     replyBaseUrl = baseUrl,
                     replyImageLoader = imageLoader,
                     onCancelReply = viewModel::cancelReply,
+                    onStartLive = onOpenLive,
                     modifier = if (updateRequired) Modifier.blockedWhileStale() else Modifier,
                 )
 

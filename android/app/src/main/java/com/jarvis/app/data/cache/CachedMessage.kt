@@ -79,6 +79,7 @@ data class CachedMessage(
      * own snapshot replaces it when the send is confirmed.
      */
     val replyTo: ReplyQuote? = null,
+    val source: String? = null,
 )
 
 /** Where a message is in its journey to the hub. Only [SENT] rows have a [CachedMessage.serverId]. */
@@ -127,5 +128,6 @@ internal fun CachedMessage.toMessage(): Message? {
         attachments = attachments,
         blocks = blocks,
         replyTo = replyTo,
+        source = source,
     )
 }
