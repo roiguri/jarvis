@@ -52,6 +52,7 @@ class LiveAudioEngine(
     private var captureThread: Thread? = null
     private var focusRequest: AudioFocusRequest? = null
     private var modeListener: AudioManager.OnModeChangedListener? = null
+    private var commDeviceListener: AudioManager.OnCommunicationDeviceChangedListener? = null
     private val modeExecutor = Executors.newSingleThreadExecutor()
     private var preferredRoute: LiveAudioRoute = LiveAudioRoute.SPEAKER
 
@@ -103,6 +104,21 @@ class LiveAudioEngine(
             modeListener = listener
             audioManager.addOnModeChangedListener(modeExecutor, listener)
 
+            val devListener = AudioManager.OnCommunicationDeviceChangedListener { device ->
+                if (!running.get()) return@OnCommunicationDeviceChangedListener
+                val actual = deviceToRoute(device)
+                runCatching { aec?.enabled = (actual != LiveAudioRoute.BLUETOOTH) }
+                val hasBt = availableDevicesSafe().any { isBluetoothDevice(it) }
+                onRouteChanged(actual, hasBt)
+            }
+            commDeviceListener = devListener
+            audioManager.addOnCommunicationDeviceChangedListener(modeExecutor, devListener)
+
+            // Route communication device BEFORE opening AudioRecord/AudioTrack so
+            // both mic and playback bind to the same hardware endpoint (fixes BT
+            // mic vs phone speaker split on Android 15).
+            applyInitialRoute()
+
             val minRecBuf = AudioRecord.getMinBufferSize(
                 MIC_SAMPLE_RATE,
                 AudioFormat.CHANNEL_IN_MONO,
@@ -125,7 +141,9 @@ class LiveAudioEngine(
 
             if (AcousticEchoCanceler.isAvailable()) {
                 aec = AcousticEchoCanceler.create(audioRecord.audioSessionId)?.apply {
-                    enabled = true
+                    // Bluetooth HFP headsets have built-in hardware AEC; avoid
+                    // double-filtering consonants on BT while keeping AEC on Speaker/Earpiece.
+                    enabled = (preferredRoute != LiveAudioRoute.BLUETOOTH)
                 }
             }
 
@@ -149,7 +167,6 @@ class LiveAudioEngine(
                 .build()
             track = audioTrack
             audioTrack.play()
-            applyInitialRoute()
 
             audioRecord.startRecording()
             captureThread = Thread(::captureLoop, "jarvis-live-mic").apply { start() }
@@ -255,6 +272,13 @@ class LiveAudioEngine(
         }
 
         try {
+            commDeviceListener?.let { audioManager.removeOnCommunicationDeviceChangedListener(it) }
+        } catch (_: Throwable) {
+        } finally {
+            commDeviceListener = null
+        }
+
+        try {
             audioManager.clearCommunicationDevice()
         } catch (_: Throwable) {
         }
@@ -320,20 +344,23 @@ class LiveAudioEngine(
             LiveAudioRoute.SPEAKER -> devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
             LiveAudioRoute.EARPIECE -> devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE }
         }
-        val actualRoute = when (target?.type) {
-            AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
-            AudioDeviceInfo.TYPE_BLE_HEADSET -> LiveAudioRoute.BLUETOOTH
-            AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> LiveAudioRoute.EARPIECE
-            else -> LiveAudioRoute.SPEAKER
-        }
+        val actualRoute = deviceToRoute(target)
         if (target != null) {
             val ok = runCatching { audioManager.setCommunicationDevice(target) }.getOrDefault(false)
             synchronized(playbackLock) {
                 runCatching { track?.preferredDevice = target }
             }
+            runCatching { aec?.enabled = (actualRoute != LiveAudioRoute.BLUETOOTH) }
             Log.i(TAG, "Route -> $actualRoute (device=${target.type}, ok=$ok, avail=${devices.map { it.type }})")
         }
         onRouteChanged(actualRoute, hasBt)
+    }
+
+    private fun deviceToRoute(device: AudioDeviceInfo?): LiveAudioRoute = when (device?.type) {
+        AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+        AudioDeviceInfo.TYPE_BLE_HEADSET -> LiveAudioRoute.BLUETOOTH
+        AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> LiveAudioRoute.EARPIECE
+        else -> LiveAudioRoute.SPEAKER
     }
 
     private fun availableDevicesSafe(): List<AudioDeviceInfo> {
