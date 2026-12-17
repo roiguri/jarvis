@@ -64,8 +64,8 @@ import com.jarvis.app.data.live.LiveSessionController
 import com.jarvis.app.data.live.LiveState
 import com.jarvis.app.ui.chat.attachments.AttachSheet
 import com.jarvis.app.ui.chat.attachments.attachmentFileProviderUri
+import com.jarvis.app.ui.chat.attachments.newCameraCaptureFile
 import com.jarvis.app.ui.theme.LocalJarvisColors
-import java.io.File
 
 /**
  * Full-screen Jarvis Live Mode surface featuring the native 60/120 Hz Compose [JarvisAvatar].
@@ -113,8 +113,7 @@ fun LiveScreen(
         if (captured && uri != null) controller.uploadAndSendPhoto(uri)
     }
     val launchCamera: () -> Unit = {
-        val dir = File(context.cacheDir, "attachments").apply { mkdirs() }
-        val file = File(dir, "live_cam_${System.currentTimeMillis()}.jpg")
+        val file = newCameraCaptureFile(context.cacheDir)
         val uri = attachmentFileProviderUri(context, file)
         pendingCameraUri = uri
         cameraLauncher.launch(uri)
@@ -401,18 +400,26 @@ fun LiveScreen(
             }
         }
 
-        // Unified Live Element Dock (confirmations, forms, reminders, media chips).
-        LiveElementDock(
-            messageCache = messageCache,
-            actionCoordinator = actionCoordinator,
-            imageLoader = imageLoader,
-            attachmentBaseUrl = attachmentBaseUrl,
-            onElementArrived = {
-                gestureSeq += 1
-                gestureTrigger = gestureSeq to AvatarGesture.POINT
-            },
-            onOpenInChat = onMinimize,
-        )
+        // Fixed-height slot for the unified Live Element Dock so appearing/dismissing chips
+        // never shift Jarvis's avatar position.
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(44.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            LiveElementDock(
+                messageCache = messageCache,
+                actionCoordinator = actionCoordinator,
+                imageLoader = imageLoader,
+                attachmentBaseUrl = attachmentBaseUrl,
+                onElementArrived = {
+                    gestureSeq += 1
+                    gestureTrigger = gestureSeq to AvatarGesture.POINT
+                },
+                onOpenInChat = onMinimize,
+            )
+        }
 
         // Bottom controls: [ + Attach ]  [ Audio Route ]  [ Mute ]  [ End ]
         Row(

@@ -346,10 +346,22 @@ class JarvisLiveBridge:
             if not att_id:
                 return
             try:
-                data, mime = await self._hub.download_attachment(att_id)
-                mime_type = mime or "image/jpeg"
+                raw_data = await self._hub.download_attachment(att_id)
+                data = raw_data[0] if isinstance(raw_data, tuple) else raw_data
+                if data[:8] == b"\x89PNG\r\n\x1a\n":
+                    mime_type = "image/png"
+                elif data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+                    mime_type = "image/webp"
+                else:
+                    mime_type = "image/jpeg"
                 await gemini.send_realtime_input(media=types.Blob(data=data, mime_type=mime_type))
                 pending_attachments.append(att_id)
+                logger.info(
+                    "live image_attachment %s sent to Gemini (%d bytes, %s)",
+                    att_id,
+                    len(data),
+                    mime_type,
+                )
             except Exception:
                 logger.exception("failed to load live image_attachment %s", att_id)
         elif msg_type == "text":
