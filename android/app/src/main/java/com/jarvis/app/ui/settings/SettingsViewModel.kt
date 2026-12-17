@@ -57,6 +57,7 @@ class SettingsViewModel(
     private val nextAlarmStore: NextAlarmPreferenceStore,
     private val nextAlarmSyncer: NextAlarmSyncer,
     private val zoneId: () -> ZoneId = ZoneId::systemDefault,
+    private val onSignOutLive: () -> Unit = {},
 ) : ViewModel() {
 
     /** `null` only until the store has answered, so no tile is drawn selected on a guess. */
@@ -153,6 +154,7 @@ class SettingsViewModel(
         if (_state.value.signingOut || _state.value.signedOut) return
         _state.update { it.copy(signingOut = true) }
         viewModelScope.launch {
+            onSignOutLive()
             sessionRepository.signOut()
             nextAlarmSyncer.onSignOut()
             cancelAllNotifications()
@@ -169,6 +171,7 @@ class SettingsViewModel(
             cancelAllNotifications: () -> Unit,
             nextAlarmStore: NextAlarmPreferenceStore,
             nextAlarmSyncer: NextAlarmSyncer,
+            onSignOutLive: () -> Unit = {},
         ) = viewModelFactory {
             initializer {
                 SettingsViewModel(
@@ -177,6 +180,7 @@ class SettingsViewModel(
                     cancelAllNotifications = cancelAllNotifications,
                     nextAlarmStore = nextAlarmStore,
                     nextAlarmSyncer = nextAlarmSyncer,
+                    onSignOutLive = onSignOutLive,
                 )
             }
         }

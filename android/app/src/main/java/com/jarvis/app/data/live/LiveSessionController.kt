@@ -1,0 +1,226 @@
+package com.jarvis.app.data.live
+
+import android.content.Context
+import com.jarvis.app.data.events.EventStream
+import com.jarvis.app.data.session.SessionRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
+
+/**
+ * App-scoped controller owning the single active Jarvis Live session.
+ *
+ * Lives in [com.jarvis.app.AppContainer] (never screen-scoped) so:
+ * - Slice 5's Return-to-Live bar and Post-MVP PiP/ForegroundService drop right in.
+ * - `EventStream` stays running and `Notifier` stays suppressed while Live is active.
+ * - `SettingsViewModel.signOut()` can terminate any active session cleanly.
+ */
+class LiveSessionController(
+    private val context: Context,
+    private val scope: CoroutineScope,
+    private val sessionRepository: SessionRepository,
+    private val eventStream: EventStream,
+    httpClient: OkHttpClient,
+    private val defaultVoice: String = DEFAULT_VOICE,
+) {
+    private val client = LiveSessionClient(httpClient)
+    private var audioEngine: LiveAudioEngine? = null
+    private var sseJob: Job? = null
+    private var reconnectAttempts = 0
+    private var manualStop = false
+
+    /** Optional hook for Slice 4's `PcmProsodyAnalyzer` to consume outgoing 24 kHz voice chunks. */
+    @Volatile
+    var onAudioOutListener: ((ByteArray) -> Unit)? = null
+
+    private val _uiState = MutableStateFlow(LiveUiState())
+    val uiState: StateFlow<LiveUiState> = _uiState.asStateFlow()
+
+    fun startSession(voice: String = defaultVoice) {
+        if (_uiState.value.isActive) return
+        manualStop = false
+        reconnectAttempts = 0
+        _uiState.value = LiveUiState(state = LiveState.CONNECTING)
+        scope.launch {
+            val session = sessionRepository.currentSession()
+            if (manualStop) return@launch
+            if (session == null) {
+                _uiState.update { it.copy(state = LiveState.ERROR, errorMessage = "Not signed in.") }
+                return@launch
+            }
+            eventStream.setLiveForeground(true)
+            if (sseJob == null || sseJob?.isActive != true) {
+                sseJob = scope.launch { eventStream.run() }
+            }
+            connectInternal(session.connection.baseUrl, session.token, voice)
+        }
+    }
+
+    fun toggleMute() {
+        val next = !_uiState.value.muted
+        audioEngine?.setMuted(next)
+        _uiState.update { it.copy(muted = next) }
+    }
+
+    fun cycleAudioRoute() {
+        val next = audioEngine?.cycleRoute() ?: return
+        _uiState.update { it.copy(audioRoute = next) }
+    }
+
+    fun sendImageAttachment(attachmentId: String): Boolean {
+        return client.sendJson("""{"type":"image_attachment","attachment_id":"$attachmentId"}""")
+    }
+
+    fun endSession() {
+        manualStop = true
+        teardownInternal()
+        _uiState.value = LiveUiState(state = LiveState.IDLE)
+    }
+
+    private fun connectInternal(baseUrl: String, token: String, voice: String) {
+        val engine = audioEngine ?: LiveAudioEngine(
+            context = context,
+            onMicChunk = { pcm -> client.sendMicPcm(pcm) },
+            onRingMuteChanged = { ringMuted ->
+                _uiState.update { it.copy(ringMuted = ringMuted) }
+            },
+            onExternalCallAnswered = {
+                scope.launch { endSession() }
+            },
+            onRouteChanged = { route, btAvail ->
+                _uiState.update { it.copy(audioRoute = route, bluetoothAvailable = btAvail) }
+            },
+        ).also { audioEngine = it }
+
+        if (!engine.start()) {
+            teardownInternal()
+            _uiState.update {
+                it.copy(state = LiveState.ERROR, errorMessage = "Microphone permission required.")
+            }
+            return
+        }
+
+        client.connect(
+            baseUrl = baseUrl,
+            token = token,
+            voice = voice,
+            onAudioOut = { pcm24k ->
+                audioEngine?.writePlayback(pcm24k)
+                onAudioOutListener?.invoke(pcm24k)
+                _uiState.update { cur ->
+                    if (cur.state == LiveState.LISTENING || cur.state == LiveState.THINKING) {
+                        cur.copy(state = LiveState.SPEAKING)
+                    } else {
+                        cur
+                    }
+                }
+            },
+            onControl = ::handleControlEvent,
+            onClosed = { code, _ ->
+                if (manualStop) return@connect
+                if (code == LiveSessionClient.CLOSE_AGENT_UNAVAILABLE) {
+                    teardownInternal()
+                    _uiState.update {
+                        it.copy(state = LiveState.ERROR, errorMessage = "Jarvis is offline.")
+                    }
+                } else if (code == LiveSessionClient.CLOSE_REPLACED) {
+                    teardownInternal()
+                    _uiState.value = LiveUiState(state = LiveState.IDLE)
+                } else {
+                    maybeReconnect(baseUrl, token, voice)
+                }
+            },
+            onFailure = {
+                if (!manualStop) {
+                    maybeReconnect(baseUrl, token, voice)
+                }
+            },
+        )
+    }
+
+    private fun handleControlEvent(event: LiveControlEvent) {
+        when (event) {
+            is LiveControlEvent.Ready -> {
+                reconnectAttempts = 0
+                _uiState.update {
+                    it.copy(
+                        state = LiveState.LISTENING,
+                        errorMessage = null,
+                        readySeq = it.readySeq + 1,
+                    )
+                }
+            }
+            is LiveControlEvent.Transcript -> {
+                _uiState.update { cur ->
+                    if (event.role == "user") {
+                        cur.copy(userCaption = (cur.userCaption + event.text).takeLast(220))
+                    } else {
+                        cur.copy(assistantCaption = (cur.assistantCaption + event.text).takeLast(260))
+                    }
+                }
+            }
+            LiveControlEvent.Interrupted -> {
+                audioEngine?.flushPlayback()
+                _uiState.update { it.copy(state = LiveState.LISTENING, assistantCaption = "") }
+            }
+            LiveControlEvent.TurnComplete -> {
+                _uiState.update {
+                    it.copy(
+                        state = if (it.activeToolName != null) LiveState.THINKING else LiveState.LISTENING,
+                        userCaption = "",
+                    )
+                }
+            }
+            is LiveControlEvent.ToolStatus -> {
+                if (event.state == "running") {
+                    _uiState.update { it.copy(state = LiveState.THINKING, activeToolName = event.name) }
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            activeToolName = null,
+                            state = if (it.state == LiveState.THINKING) LiveState.LISTENING else it.state,
+                        )
+                    }
+                }
+            }
+            is LiveControlEvent.Unknown -> Unit
+        }
+    }
+
+    private fun maybeReconnect(baseUrl: String, token: String, voice: String) {
+        if (reconnectAttempts >= 1) {
+            teardownInternal()
+            _uiState.update {
+                it.copy(state = LiveState.ERROR, errorMessage = "Connection lost.")
+            }
+            return
+        }
+        reconnectAttempts += 1
+        _uiState.update { it.copy(state = LiveState.RECONNECTING) }
+        scope.launch {
+            delay(1_200L)
+            if (!manualStop) {
+                connectInternal(baseUrl, token, voice)
+            }
+        }
+    }
+
+    private fun teardownInternal() {
+        client.close()
+        audioEngine?.stop()
+        audioEngine = null
+        eventStream.setLiveForeground(false)
+        sseJob?.cancel()
+        sseJob = null
+    }
+
+    companion object {
+        const val DEFAULT_VOICE = "Charon"
+    }
+}

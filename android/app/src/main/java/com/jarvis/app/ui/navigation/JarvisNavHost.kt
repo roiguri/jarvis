@@ -42,6 +42,7 @@ import com.jarvis.app.ui.chat.ChatViewModel
 import com.jarvis.app.ui.chat.LocalBubblePreviews
 import com.jarvis.app.ui.chat.attachments.LocalVideoMedia
 import com.jarvis.app.ui.components.rememberReducedMotion
+import com.jarvis.app.ui.live.LiveScreen
 import com.jarvis.app.ui.menu.AppsDrawer
 import com.jarvis.app.ui.menu.MenuViewModel
 import com.jarvis.app.ui.search.SearchScreen
@@ -447,6 +448,7 @@ fun JarvisNavHost(
                         // nothing to navigate away from — and the composer the share just went into is
                         // behind it until this closes it.
                         onComposerRequestApplied = { coroutineScope.launch { drawerState.close() } },
+                        onOpenLive = { navController.navigate(Live) },
                     )
                 }
             }
@@ -494,6 +496,7 @@ fun JarvisNavHost(
                     cancelAllNotifications = container.notifier::cancelAll,
                     nextAlarmStore = container.nextAlarmPreferenceStore,
                     nextAlarmSyncer = container.nextAlarmSyncer,
+                    onSignOutLive = container.liveSessionController::endSession,
                 ),
             )
             val settingsState by vm.state.collectAsStateWithLifecycle()
@@ -513,6 +516,13 @@ fun JarvisNavHost(
                 viewModel = vm,
                 onBack = { navController.popBackStack() },
                 unreadCount = unreadCount,
+            )
+        }
+        composable<Live> {
+            val container = (LocalContext.current.applicationContext as JarvisApplication).container
+            LiveScreen(
+                controller = container.liveSessionController,
+                onClose = { navController.popBackStack() },
             )
         }
         composable<AppScreen>(
@@ -572,4 +582,4 @@ fun JarvisNavHost(
  * signed-in surfaces rather than excluding the onboarding ones means a forgotten onboarding
  * destination fails safe, instead of routing a share into a chat with no session behind it.
  */
-internal fun NavBackStackEntry.routesWaitingShareToChat(): Boolean = isAppScreen() || isSearch() || isSettings()
+internal fun NavBackStackEntry.routesWaitingShareToChat(): Boolean = isAppScreen() || isSearch() || isSettings() || isLive()

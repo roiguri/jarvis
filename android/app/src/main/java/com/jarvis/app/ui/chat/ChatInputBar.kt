@@ -222,6 +222,7 @@ internal fun ChatInputBar(
     replyBaseUrl: String?,
     replyImageLoader: ImageLoader,
     onCancelReply: () -> Unit,
+    onStartLive: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalJarvisColors.current
@@ -607,6 +608,31 @@ internal fun ChatInputBar(
                             },
                             onTrailingSlotPositioned = { trailingSlotCoordinates = it },
                         )
+                        if (onStartLive != null && !hasContent) {
+                            // Keep width constant while Holding so MicButton never shifts mid-drag.
+                            val liveAlpha = if (captureState == VoiceCaptureState.Holding) 0f else 1f
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .graphicsLayer { alpha = liveAlpha }
+                                    .clip(CircleShape)
+                                    .clickable(enabled = liveAlpha > 0.5f, onClick = onStartLive),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primary),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    LiveWaveGlyph(
+                                        tint = MaterialTheme.colorScheme.onPrimary,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -721,6 +747,27 @@ private fun TrailingComposerControl(
  * own send button unchanged") and a second copy is exactly how this file's attachment cells once
  * drifted into three different surfaces for the same role.
  */
+@Composable
+private fun LiveWaveGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val stroke = size.width * 0.11f
+        val cy = size.height / 2f
+        val heights = floatArrayOf(0.28f, 0.58f, 0.88f, 0.58f, 0.28f)
+        val xs = floatArrayOf(0.14f, 0.32f, 0.50f, 0.68f, 0.86f)
+        for (i in heights.indices) {
+            val half = size.height * heights[i] / 2f
+            val x = size.width * xs[i]
+            drawLine(
+                color = tint,
+                start = Offset(x, cy - half),
+                end = Offset(x, cy + half),
+                strokeWidth = stroke,
+                cap = StrokeCap.Round,
+            )
+        }
+    }
+}
+
 @Composable
 private fun SendButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     Box(

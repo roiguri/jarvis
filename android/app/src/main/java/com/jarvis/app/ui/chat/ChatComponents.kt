@@ -252,6 +252,7 @@ fun MessageRow(
     audioPlayback: AudioPlaybackController,
     modifier: Modifier = Modifier,
     time: String? = null,
+    source: String? = null,
     sendState: SendState? = null,
     onRetry: (() -> Unit)? = null,
     onDiscardRequest: (() -> Unit)? = null,
@@ -568,6 +569,14 @@ fun MessageRow(
                 // trailing on Jarvis's — so the time and the delivery tick stay on the edge the
                 // eye scans down, and a pin never pushes them out of line with their neighbours.
                 if (pinned && isUser) PinnedMark(modifier = Modifier.padding(end = 8.dp))
+                if (source == "live") {
+                    Text(
+                        text = "Live · ",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
                 Text(
                     text = time,
                     fontSize = 11.sp,
