@@ -102,7 +102,13 @@ class LiveSessionController(
         val api = messagesApi ?: return
         val source = attachmentSource ?: return
         scope.launch {
-            _uiState.update { it.copy(uploadingAttachment = true, attachmentNotice = "Sharing photo…") }
+            _uiState.update {
+                it.copy(
+                    uploadingAttachment = true,
+                    attachmentNotice = "Sharing photo…",
+                    lastSharedPhotoUri = uri.toString(),
+                )
+            }
             val session = sessionRepository.currentSession()
             if (session == null) {
                 _uiState.update { it.copy(uploadingAttachment = false, attachmentNotice = "Not signed in.") }
@@ -250,7 +256,11 @@ class LiveSessionController(
                         val freshTurn = turnCompleted || lastTranscriptRole == "assistant"
                         turnCompleted = false
                         lastTranscriptRole = "user"
-                        val nextUser = if (freshTurn) event.text else (cur.userCaption + event.text)
+                        val nextUser = if (freshTurn) {
+                            event.text.trimStart()
+                        } else {
+                            appendTranscriptChunk(cur.userCaption, event.text)
+                        }
                         cur.copy(
                             userCaption = nextUser.takeLast(600),
                             assistantCaption = if (freshTurn) "" else cur.assistantCaption,
@@ -259,7 +269,11 @@ class LiveSessionController(
                         val freshAssistant = lastTranscriptRole == "user"
                         turnCompleted = false
                         lastTranscriptRole = "assistant"
-                        val nextAssistant = if (freshAssistant) event.text else (cur.assistantCaption + event.text)
+                        val nextAssistant = if (freshAssistant) {
+                            event.text.trimStart()
+                        } else {
+                            appendTranscriptChunk(cur.assistantCaption, event.text)
+                        }
                         cur.copy(assistantCaption = nextAssistant.takeLast(2000))
                     }
                 }
@@ -327,7 +341,24 @@ class LiveSessionController(
         sseJob = null
     }
 
+    fun dismissSharedPhoto() {
+        _uiState.update { it.copy(lastSharedPhotoUri = null, attachmentNotice = null) }
+    }
+
     companion object {
         const val DEFAULT_VOICE = "Charon"
+
+        /**
+         * Joins streaming ASR/TTS chunks without breaking mid-word tokens while inserting
+         * a missing space when a sentence-ending punctuation mark meets the next word directly.
+         */
+        internal fun appendTranscriptChunk(existing: String, chunk: String): String {
+            if (existing.isEmpty()) return chunk
+            if (chunk.isEmpty()) return existing
+            val last = existing.last()
+            val first = chunk.first()
+            val needsSpace = last in ".?!:," && !first.isWhitespace() && first.isLetterOrDigit()
+            return if (needsSpace) "$existing $chunk" else existing + chunk
+        }
     }
 }

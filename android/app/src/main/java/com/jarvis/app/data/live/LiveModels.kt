@@ -34,6 +34,7 @@ data class LiveUiState(
     val interruptSeq: Int = 0,
     val uploadingAttachment: Boolean = false,
     val attachmentNotice: String? = null,
+    val lastSharedPhotoUri: String? = null,
 ) {
     val isActive: Boolean
         get() = state != LiveState.IDLE && state != LiveState.ERROR
