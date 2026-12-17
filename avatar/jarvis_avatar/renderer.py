@@ -524,6 +524,7 @@ def render_video(
     beat_t = -1.0
     beat_amp = 1.0
     beat_side = 1.0
+    beat_with_arms = False
     last_beat_at = -10.0
     prev_energy = 0.0
     prev_gesture = 0
@@ -571,7 +572,8 @@ def render_video(
                     point_t = beat_t = -1.0
                 elif trig == 2:
                     beat_t = 0.0
-                    beat_amp = 1.15
+                    beat_amp = 1.0
+                    beat_with_arms = True
                     beat_side = -beat_side
                     wave_t = point_t = -1.0
                 elif trig == 3:
@@ -634,12 +636,13 @@ def render_video(
                 pause_dur = 0.0
                 was_paused = False
 
-            # Prosody-driven stress peak detector -> proportional conversational hand beat + head nod
+            # Prosody-driven stress peak detector -> composed HEAD-FIRST nod + torso lean (no arm flapping!)
             if f.mode == 3 and wave_t < 0 and point_t < 0:
                 rising_rate = (mouth_open - prev_energy) / max(1e-3, dt)
-                if rising_rate > 1.35 and mouth_open > 0.36 and (t - last_beat_at) > 1.05:
+                if rising_rate > 1.35 and mouth_open > 0.36 and (t - last_beat_at) > 0.95:
                     beat_t = 0.0
                     beat_amp = max(0.65, min(1.25, 0.62 + 0.52 * mouth_open + 0.25 * abs(pitch_smooth)))
+                    beat_with_arms = False
                     beat_side = -beat_side
                     last_beat_at = t
                     saccade_tx = beat_side * 1.1
@@ -728,26 +731,27 @@ def render_video(
                 if point_t >= 1.62:
                     point_t = -1.0
             elif beat_t >= 0.0:
-                # Open outward presenting conversational beat (clearly distinct from Thinking chin-ponder!)
+                # Composed head-first emphasis during natural speech; subtle hand gesture only on explicit [explain]
                 beat_t += dt
-                env = _smoothstep(0.0, 0.16, beat_t) * (1.0 - _smoothstep(0.32, 0.80, beat_t)) * beat_amp
-                lag_env = _smoothstep(0.06, 0.24, beat_t) * (1.0 - _smoothstep(0.38, 0.84, beat_t)) * beat_amp
-                if beat_side > 0:
-                    tgt_torso = idle_sway + 0.026 * env
-                    tgt_alu = rest_alu + 0.32 * env
-                    tgt_alf = rest_alf + 0.62 * env
-                    tgt_wl = rest_wl + 0.22 * lag_env
-                    tgt_aru = rest_aru - 0.10 * env
-                    tgt_arf = rest_arf - 0.26 * env
+                env = _smoothstep(0.0, 0.16, beat_t) * (1.0 - _smoothstep(0.32, 0.78, beat_t)) * beat_amp
+                lag_env = _smoothstep(0.06, 0.24, beat_t) * (1.0 - _smoothstep(0.38, 0.82, beat_t)) * beat_amp
+                tgt_torso = idle_sway + (0.022 if beat_side > 0 else -0.020) * env
+                if beat_with_arms:
+                    if beat_side > 0:
+                        tgt_alu = rest_alu + 0.26 * env
+                        tgt_alf = rest_alf + 0.48 * env
+                        tgt_wl = rest_wl + 0.18 * lag_env
+                    else:
+                        tgt_aru = rest_aru - 0.26 * env
+                        tgt_arf = rest_arf - 0.48 * env
+                        tgt_wr = rest_wr - 0.16 * lag_env
                 else:
-                    tgt_torso = idle_sway - 0.024 * env
-                    tgt_alu = rest_alu + 0.12 * env
-                    tgt_alf = rest_alf + 0.24 * env
-                    tgt_aru = rest_aru - 0.32 * env
-                    tgt_arf = rest_arf - 0.62 * env
-                    tgt_wr = rest_wr - 0.20 * lag_env
-                if beat_t >= 0.86:
+                    # Keep arms calm & grounded at his sides with only tiny natural weight counterbalance
+                    tgt_alu = rest_alu + 0.03 * env
+                    tgt_aru = rest_aru - 0.03 * env
+                if beat_t >= 0.84:
                     beat_t = -1.0
+                    beat_with_arms = False
 
             # 2nd-order damped spring integration (natural momentum, subtle overshoot, organic settle!)
             torso_lean = sp_torso.step(tgt_torso, dt)
@@ -781,8 +785,10 @@ def render_video(
             # 2. Upper Body transform
             m_upper = _mat_translate(0.0, torso_bob_y * SCALE) @ _mat_pivot_rot(256.0 * SCALE, 368.0 * SCALE, torso_lean)
 
+            # Subtle expressive shoulder micro-shrug on rising pitch/questions & emphasis!
+            prosody_shrug = -3.2 * max(0.0, pitch_smooth) - (1.8 * beat_amp * _smoothstep(0.0, 0.14, beat_t) * (1.0 - _smoothstep(0.28, 0.65, beat_t)) if beat_t >= 0.0 else 0.0)
             # 2a. Right arm (background) + concentric shoulder socket, metallic elbow ball-joint & clean wrist
-            shrug_r = -5.5 * max(0.0, math.sin(-arm_ru))
+            shrug_r = -5.5 * max(0.0, math.sin(-arm_ru)) + prosody_shrug
             m_sh_r = m_upper @ _mat_translate(0.0, shrug_r * SCALE)
             _draw_ball_joint(art, m_sh_r, 332.0, 266.0, 10.5, highlight=False)
             m_ru = m_sh_r @ _mat_pivot_rot(332.0 * SCALE, 266.0 * SCALE, arm_ru)
@@ -834,7 +840,7 @@ def render_video(
             _paste_transformed(art, torso_img, m_upper @ _mat_translate(177.0 * SCALE, 194.0 * SCALE))
 
             # 2c. Left arm (foreground) + concentric shoulder socket, metallic elbow ball-joint & clean wrist
-            shrug_l = -5.5 * max(0.0, math.sin(arm_lu))
+            shrug_l = -5.5 * max(0.0, math.sin(arm_lu)) + prosody_shrug
             m_sh_l = m_upper @ _mat_translate(0.0, shrug_l * SCALE)
             _draw_ball_joint(art, m_sh_l, 176.0, 266.0, 10.5, highlight=False)
             m_lu = m_sh_l @ _mat_pivot_rot(176.0 * SCALE, 266.0 * SCALE, arm_lu)

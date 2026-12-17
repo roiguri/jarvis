@@ -1,6 +1,8 @@
-# Jarvis Avatar & Speaking Video Studio
+# Jarvis Avatar & Live Voice Studio
 
-Lightweight, zero-watermark, CPU-only speaking avatar framework built on 13 2× Retina cutout parts (`avatar/assets/parts/*.png`) + dynamic vector visor eyes and 2-band vowel mouth. Both the **60fps Live Studio** and the **MP4 Video Exporter** run on the exact same animation contract ([`contract.json`](./contract.json)), ready to port 1-to-1 to Jetpack Compose `Canvas` when Jarvis Live Mode is ready.
+Lightweight, zero-watermark speaking avatar framework built on 13 modular 2× Retina PNG parts (`avatar/assets/parts/*.png`, ~746 KB total), 2nd-order damped spring physics, prosody-first (RMS + 2-band vowel width + normalized F0 pitch) animation, and a dynamic LED visor face.
+
+Supports both **real-time two-way voice with Gemini 4 Live** (`gemini-4-live`) and **offline H.264/AAC MP4 export** on the exact same animation contract ([`contract.json`](./contract.json) `v2.1.0`).
 
 ## Setup
 
@@ -12,12 +14,13 @@ python3 -m venv .venv
 
 ## Usage
 
-### 1. Live Studio (60fps Preview + One-Click MP4 Trial Export)
+### 1. Live Studio (Gemini 4 Live Two-Way Voice + 60fps Preview + MP4 Export)
 ```bash
-PYTHONPATH=avatar avatar/.venv/bin/python -m jarvis_avatar live --host 0.0.0.0 --port 8765
-# Local: http://127.0.0.1:8765/
+# HTTPS enables mobile microphone access over Tailscale:
+PYTHONPATH=avatar avatar/.venv/bin/python -m jarvis_avatar live --host 0.0.0.0 --port 8765 --https
 ```
-Type any text (plain English or with optional inline tags `[wave]`, `[point]`, `[happy]`, `[curious]`, `[focused]`), tap **Speak** to preview live at 60fps, or tap **Export MP4** to render and download an H.264/AAC video matching your selected crop (`Full`/`Bust`), aspect (`9:16`/`16:9`/`1:1`), theme (`Dark`/`Light`), and captions (`CC On`/`Off`).
+- **🎙 Live:** Connects to `gemini-4-live` (or `gemini-3.8-live` / `gemini-2.5-flash-native-audio-latest`) via `/ws/live` using `GOOGLE_API_KEY` from env or `~/.secrets/jarvis/agent.env`. Choose between 8 native voices (`Charon`, `Orus`, `Fenrir`, `Puck`, `Kore`, `Aoede`, `Leda`, `Zephyr`).
+- **Script & Export:** Type plain text or insert inline cues (`[wave]`, `[point]`, `[explain]`, `[none]`, `[happy]`, `[curious]`, `[focused]`, `[empathetic]`, `[surprised]`, `[neutral]`, `[listening]`, `[thinking]`, `[speaking]`, `[idle]`), toggle `Insert` / `⚡ Live`, and export H.264 MP4s with inline preview.
 
 ### 2. CLI Video Export
 ```bash
@@ -27,11 +30,12 @@ PYTHONPATH=avatar avatar/.venv/bin/python -m jarvis_avatar render \
   --out avatar/out/demo.mp4
 ```
 
-### 3. Pronunciation Map & Pluggable Voices
-- Edit [`avatar/pronunciation.json`](./pronunciation.json) to customize how names/words are pronounced by TTS without changing on-screen captions (e.g. `{"Roi": "Rowey"}`).
-- Default voice: `--preset jarvis` (`en-GB-RyanNeural`, measured British cadence).
-- Swap in ElevenLabs or a local voice clone anytime:
+### 3. Pronunciation Map & Tests
+- Edit [`pronunciation.json`](./pronunciation.json) to customize Edge-TTS pronunciation without changing captions (e.g. `{"Roi": "Rowey"}`).
+- Run unit tests:
   ```bash
-  ELEVENLABS_API_KEY=... PYTHONPATH=avatar avatar/.venv/bin/python -m jarvis_avatar render \
-    --provider elevenlabs --voice <voice_id> --text "At your service, Roi." --out avatar/out/11labs.mp4
+  PYTHONPATH=avatar avatar/.venv/bin/pytest -v avatar/jarvis_avatar/tests/test_pipeline.py
   ```
+
+## Native Android Integration
+See [`NATIVE_PORT.md`](./NATIVE_PORT.md) for the exact asset bundle, Jetpack Compose `Canvas` rig spec, hardware AEC voice pipeline, and Gemini Live + Jarvis Agent wiring plan.

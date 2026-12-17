@@ -168,6 +168,16 @@
       border-color: #7c9cb8;
       color: #fff;
     }
+    .btn-live {
+      background: #2b1f1c;
+      color: #f4a48c;
+      border-color: #6b3b30;
+    }
+    .btn-live.active {
+      background: #c94c32;
+      color: #fff;
+      border-color: #f07b62;
+    }
     .btn-export {
       background: #222a36;
       color: var(--amber);
@@ -292,7 +302,9 @@
     <div class="top-hud">
       <div class="pill" id="statusPill">IDLE</div>
       <div class="hud-actions">
-        <button class="hud-btn" id="voiceBtn" title="Cycle TTS voice preset">Jarvis</button>
+        <button class="hud-btn" id="liveModelBtn" title="Cycle Gemini Live model">G4 Live</button>
+        <button class="hud-btn" id="liveVoiceBtn" title="Cycle Gemini Live voice">Charon</button>
+        <button class="hud-btn" id="voiceBtn" title="Cycle Edge-TTS voice preset">Jarvis</button>
         <button class="hud-btn" id="cropBtn">Full</button>
         <button class="hud-btn" id="aspectBtn">9:16</button>
         <button class="hud-btn" id="themeBtn">Dark</button>
@@ -323,6 +335,7 @@
         autocomplete="off"
       ></textarea>
       <div class="action-row">
+        <button type="button" class="btn btn-live" id="liveBtn" title="Start real-time two-way voice with Gemini 4 Live">🎙 Live</button>
         <button type="submit" class="btn btn-primary" id="speakBtn">Speak</button>
         <button type="button" class="btn" id="stopBtn" disabled>Stop</button>
         <button type="button" class="btn" id="replayBtn" disabled>Replay</button>
@@ -370,6 +383,9 @@
     const captionBar = document.getElementById('captionBar');
     const toastBar = document.getElementById('toastBar');
     const toastText = document.getElementById('toastText');
+    const liveModelBtn = document.getElementById('liveModelBtn');
+    const liveVoiceBtn = document.getElementById('liveVoiceBtn');
+    const liveBtn = document.getElementById('liveBtn');
     const voiceBtn = document.getElementById('voiceBtn');
     const cropBtn = document.getElementById('cropBtn');
     const aspectBtn = document.getElementById('aspectBtn');
@@ -415,6 +431,14 @@
       videoModal.classList.remove('show');
     });
 
+    const LIVE_MODELS = [
+      { id: 'gemini-4-live', label: 'G4 Live' },
+      { id: 'gemini-3.8-live', label: 'G3.8 Live' },
+      { id: 'gemini-2.5-flash-native-audio-latest', label: 'G2.5 Live' },
+    ];
+    let liveModelIdx = 0;
+    const LIVE_VOICES = ['Charon', 'Orus', 'Fenrir', 'Puck', 'Kore', 'Aoede', 'Leda', 'Zephyr'];
+    let liveVoiceIdx = 0;
     const VOICES = [
       { id: 'jarvis', label: 'Jarvis' },
       { id: 'jarvis-brisk', label: 'Brisk' },
@@ -488,7 +512,7 @@
       headTurn: 0, headTurnTarget: 0,
       happyW: 0, curiousW: 0, focusedW: 0, empatheticW: 0, surprisedW: 0,
       waveT: -1, pointT: -1, listenNodT: -1, nextListenNodAt: 2.6,
-      beatT: -1, beatAmp: 1.0, beatSide: 1, lastBeatAt: -10, prevEnergy: 0, prevMode: 0,
+      beatT: -1, beatAmp: 1.0, beatSide: 1, beatWithArms: false, lastBeatAt: -10, prevEnergy: 0, prevMode: 0,
       pauseDur: 0, wasPaused: false,
       spTorso: makeSpring(0, 75, 14),
       spHead: makeSpring(0, 110, 16),
@@ -668,10 +692,238 @@
       await el.play();
     }
 
+    let liveWs = null;
+    let liveMicStream = null, liveMicSource = null, liveMicProc = null, liveMuteGain = null;
+    let liveSources = [];
+    let liveNextPlayTime = 0;
+    let liveMuteMicUntil = 0; // Half-duplex echo guard: mute mic upload while Jarvis speaks + 350ms room-echo tail
+    let liveTurnComplete = false;
+    let liveTranscriptBuf = '';
+    let liveConnected = false;
+
+    function stopLivePlaybackQueue() {
+      for (const s of liveSources) { try { s.stop(); s.disconnect(); } catch (_) {} }
+      liveSources = [];
+      liveNextPlayTime = 0;
+      liveTurnComplete = false;
+      liveAudioActive = false;
+      envelope = 0;
+      state.energy = 0;
+      state.pitchNorm = 0;
+      anim.waveT = -1; anim.pointT = -1; anim.beatT = -1;
+    }
+
+    function endLiveSession() {
+      stopLivePlaybackQueue();
+      if (liveMicProc) { try { liveMicProc.disconnect(); } catch (_) {} liveMicProc = null; }
+      if (liveMuteGain) { try { liveMuteGain.disconnect(); } catch (_) {} liveMuteGain = null; }
+      if (liveMicSource) { try { liveMicSource.disconnect(); } catch (_) {} liveMicSource = null; }
+      if (liveMicStream) { liveMicStream.getTracks().forEach(tr => tr.stop()); liveMicStream = null; }
+      if (liveWs) {
+        liveWs.onopen = null;
+        liveWs.onmessage = null;
+        liveWs.onerror = null;
+        liveWs.onclose = null;
+        try { liveWs.close(); } catch (_) {}
+        liveWs = null;
+      }
+      liveConnected = false;
+      liveTranscriptBuf = '';
+      liveBtn.textContent = '🎙 Live';
+      liveBtn.classList.remove('active');
+      state.mode = 0;
+      state.expression = 0;
+      syncActiveTagPills();
+    }
+
+    function downsampleToInt16(float32, inRate, outRate) {
+      if (inRate === outRate) {
+        const out = new Int16Array(float32.length);
+        for (let i = 0; i < float32.length; i++) {
+          const s = Math.max(-1, Math.min(1, float32[i]));
+          out[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+        }
+        return out;
+      }
+      const ratio = inRate / outRate;
+      const newLen = Math.floor(float32.length / ratio);
+      const out = new Int16Array(newLen);
+      for (let i = 0; i < newLen; i++) {
+        const idx = Math.floor(i * ratio);
+        const s = Math.max(-1, Math.min(1, float32[idx]));
+        out[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+      }
+      return out;
+    }
+
+    function scheduleLivePcm24k(arrayBuffer) {
+      if (!audioCtx || !analyser) return;
+      const evenBytes = arrayBuffer.byteLength - (arrayBuffer.byteLength % 2);
+      if (evenBytes <= 0) return;
+      const int16 = new Int16Array(arrayBuffer, 0, evenBytes / 2);
+      const float32 = new Float32Array(int16.length);
+      for (let i = 0; i < int16.length; i++) float32[i] = int16[i] / 32768;
+
+      const buf = audioCtx.createBuffer(1, float32.length, 24000);
+      buf.copyToChannel(float32, 0);
+      const src = audioCtx.createBufferSource();
+      src.buffer = buf;
+      src.connect(analyser);
+
+      const now = audioCtx.currentTime;
+      // 80ms jitter cushion on turn start / underrun so mobile Tailscale never clips syllables
+      if (liveNextPlayTime < now + 0.015) liveNextPlayTime = now + 0.08;
+      src.start(liveNextPlayTime);
+      liveNextPlayTime += buf.duration;
+      // Keep mic muted through the end of this audio chunk + 350ms room-echo tail so phone speakers NEVER falsely barge-in!
+      liveMuteMicUntil = Math.max(liveMuteMicUntil, liveNextPlayTime + 0.35);
+      liveSources.push(src);
+      liveTurnComplete = false;
+      liveAudioActive = true;
+      state.mode = 3;
+
+      src.onended = () => {
+        liveSources = liveSources.filter(x => x !== src);
+        if (liveSources.length === 0 && liveTurnComplete && liveConnected) {
+          liveAudioActive = false;
+          envelope = 0;
+          state.energy = 0;
+          state.pitchNorm = 0;
+          state.mode = 1; // return smoothly to attentive LISTENING only after full turn finishes!
+        }
+      };
+    }
+
+    async function startLiveSession() {
+      if (liveConnected) { endLiveSession(); return; }
+      stopAudio();
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') await audioCtx.resume();
+
+      analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 2048;
+      analyser.smoothingTimeConstant = 0.25;
+      timeBuf = new Float32Array(analyser.fftSize);
+      freqBuf = new Uint8Array(analyser.frequencyBinCount);
+      analyser.connect(audioCtx.destination);
+      f0Base = 135; pitchSmoothRaw = 0; envelope = 0; adaptivePeak = 0.12;
+
+      const model = LIVE_MODELS[liveModelIdx].id;
+      const liveVoice = LIVE_VOICES[liveVoiceIdx];
+      const wsProto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const wsUrl = `${wsProto}//${location.host}/ws/live?model=${encodeURIComponent(model)}&voice=${encodeURIComponent(liveVoice)}`;
+      liveBtn.textContent = 'Connecting…';
+      showToast(`Connecting to ${model}…`);
+      state.mode = 2;
+
+      const ws = new WebSocket(wsUrl);
+      ws.binaryType = 'arraybuffer';
+      liveWs = ws;
+
+      ws.onmessage = (ev) => {
+        if (liveWs !== ws) return;
+        if (ev.data instanceof ArrayBuffer) {
+          scheduleLivePcm24k(ev.data);
+          return;
+        }
+        try {
+          const msg = JSON.parse(ev.data);
+          if (msg.type === 'ready') {
+            liveConnected = true;
+            liveBtn.textContent = '⏹ End Live';
+            liveBtn.classList.add('active');
+            state.mode = 1;
+            anim.waveT = 0; // friendly greeting wave when session opens!
+            showToast(`Live with ${msg.model} (${msg.voice})`);
+          } else if (msg.type === 'interrupted') {
+            stopLivePlaybackQueue();
+            liveTranscriptBuf = '';
+            state.mode = 1;
+          } else if (msg.type === 'transcript') {
+            if (msg.role === 'model') {
+              liveTranscriptBuf += msg.text;
+              if (state.captions) captionBar.textContent = liveTranscriptBuf.slice(-140);
+            } else if (msg.role === 'user') {
+              liveTranscriptBuf = '';
+            }
+          } else if (msg.type === 'turn_complete') {
+            liveTurnComplete = true;
+            liveTranscriptBuf = '';
+            if (liveSources.length === 0 && liveConnected) {
+              liveAudioActive = false;
+              envelope = 0;
+              state.energy = 0;
+              state.pitchNorm = 0;
+              state.mode = 1;
+            }
+          } else if (msg.type === 'error') {
+            showToast(msg.message || 'Live error', { error: true });
+            endLiveSession();
+          }
+        } catch (_) {}
+      };
+
+      ws.onerror = () => { if (liveWs !== ws) return; showToast('Live WebSocket error', { error: true }); endLiveSession(); };
+      ws.onclose = () => { if (liveWs !== ws) return; if (liveConnected) endLiveSession(); };
+
+      // Attach microphone stream if browser allows (requires HTTPS or localhost)
+      if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({
+            audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+          });
+          if (liveWs !== ws) { stream.getTracks().forEach(tr => tr.stop()); return; }
+          liveMicStream = stream;
+          liveMicSource = audioCtx.createMediaStreamSource(stream);
+          liveMicProc = audioCtx.createScriptProcessor(4096, 1, 1);
+          liveMicProc.onaudioprocess = (e) => {
+            if (!liveWs || liveWs.readyState !== WebSocket.OPEN) return;
+            // Half-duplex speaker-echo protection: while Jarvis is speaking (+ 350ms room echo tail),
+            // do NOT stream speaker bleed back into Gemini's VAD (prevents false mid-sentence truncation on phone speakers!)
+            if (liveSources.length > 0 || (audioCtx && audioCtx.currentTime < liveMuteMicUntil)) {
+              return;
+            }
+            const ch = e.inputBuffer.getChannelData(0);
+            const pcm16 = downsampleToInt16(ch, audioCtx.sampleRate, 16000);
+            liveWs.send(pcm16.buffer);
+          };
+          liveMicSource.connect(liveMicProc);
+          // Connect to silent gain (held globally so GC never collects it!) so onaudioprocess fires without feedback
+          liveMuteGain = audioCtx.createGain();
+          liveMuteGain.gain.value = 0;
+          liveMicProc.connect(liveMuteGain);
+          liveMuteGain.connect(audioCtx.destination);
+        } catch (micErr) {
+          showToast('Live connected (text-only: mic needs HTTPS on mobile)', { error: false });
+        }
+      } else {
+        showToast('Live connected (text-only: open via HTTPS for phone mic)', { error: false });
+      }
+    }
+
+    liveBtn.addEventListener('click', () => startLiveSession());
+    liveModelBtn.addEventListener('click', () => {
+      liveModelIdx = (liveModelIdx + 1) % LIVE_MODELS.length;
+      liveModelBtn.textContent = LIVE_MODELS[liveModelIdx].label;
+      if (liveConnected) { endLiveSession(); startLiveSession(); }
+    });
+    liveVoiceBtn.addEventListener('click', () => {
+      liveVoiceIdx = (liveVoiceIdx + 1) % LIVE_VOICES.length;
+      liveVoiceBtn.textContent = LIVE_VOICES[liveVoiceIdx];
+      if (liveConnected) { endLiveSession(); startLiveSession(); }
+    });
+
     async function speakText(rawText) {
       const text = rawText.trim();
       if (!text) return;
       speakInput.blur(); // Drop mobile soft keyboard so Jarvis gets full stage while speaking
+      // If Gemini Live is connected, send text directly into the live session!
+      if (liveConnected && liveWs && liveWs.readyState === WebSocket.OPEN) {
+        liveTranscriptBuf = '';
+        state.mode = 2;
+        liveWs.send(JSON.stringify({ type: 'text', text }));
+        return;
+      }
       if (speakAbort) speakAbort.abort();
       speakAbort = new AbortController();
       const signal = speakAbort.signal;
@@ -792,7 +1044,7 @@
       const now = performance.now() / 1000;
       if (name === 'wave') { anim.waveT = 0; anim.pointT = -1; anim.beatT = -1; }
       else if (name === 'point') { anim.pointT = 0; anim.waveT = -1; anim.beatT = -1; }
-      else if (name === 'explain') { anim.beatT = 0; anim.beatAmp = 1.15; anim.beatSide = -anim.beatSide; anim.waveT = -1; anim.pointT = -1; }
+      else if (name === 'explain') { anim.beatT = 0; anim.beatAmp = 1.0; anim.beatWithArms = true; anim.beatSide = -anim.beatSide; anim.waveT = -1; anim.pointT = -1; }
       else if (name === 'none') { anim.waveT = -1; anim.pointT = -1; anim.beatT = -1; }
       else if (name === 'neutral') { state.expression = 0; }
       else if (name === 'happy') { state.expression = 1; }
@@ -1060,7 +1312,7 @@
             const c = pendingCues.shift();
             if (c.gesture === 0) { anim.waveT = -1; anim.pointT = -1; anim.beatT = -1; }
             else if (c.gesture === 1) { anim.waveT = 0; anim.pointT = -1; anim.beatT = -1; }
-            else if (c.gesture === 2) { anim.beatT = 0; anim.beatAmp = 1.15; anim.beatSide = -anim.beatSide; anim.waveT = -1; anim.pointT = -1; }
+            else if (c.gesture === 2) { anim.beatT = 0; anim.beatAmp = 1.0; anim.beatWithArms = true; anim.beatSide = -anim.beatSide; anim.waveT = -1; anim.pointT = -1; }
             else if (c.gesture === 3) { anim.pointT = 0; anim.waveT = -1; anim.beatT = -1; }
             if (c.expression !== null && c.expression !== undefined) state.expression = c.expression;
             if (c.mode !== null && c.mode !== undefined) state.mode = c.mode;
@@ -1149,12 +1401,13 @@
         anim.wasPaused = false;
       }
 
-      // 1b. Prosody stress-scaled conversational beat + head nod
+      // 1b. Prosody stress-scaled HEAD-FIRST nod + subtle torso lean (no arm flapping during normal speech!)
       if (state.mode === 3 && anim.waveT < 0 && anim.pointT < 0) {
         const risingRate = (anim.mouthOpen - anim.prevEnergy) / Math.max(1e-3, dt);
-        if (risingRate > 1.35 && anim.mouthOpen > 0.36 && (t - anim.lastBeatAt) > 1.05) {
+        if (risingRate > 1.35 && anim.mouthOpen > 0.36 && (t - anim.lastBeatAt) > 0.95) {
           anim.beatT = 0;
           anim.beatAmp = Math.max(0.65, Math.min(1.25, 0.62 + 0.52 * anim.mouthOpen + 0.25 * Math.abs(anim.pitchSmooth)));
+          anim.beatWithArms = false;
           anim.beatSide = -anim.beatSide;
           anim.lastBeatAt = t;
           anim.saccadeTargetX = anim.beatSide * 1.1;
@@ -1256,27 +1509,27 @@
         tgtWR = restWR * (1 - upEnv) - 0.06 * upEnv;
         if (pt >= 1.62) anim.pointT = -1;
       } else if (anim.beatT >= 0) {
-        // Open outward presenting conversational beat (clearly distinct from Thinking chin-ponder!)
+        // Composed head-first emphasis during natural speech; subtle hand gesture only on explicit [explain]
         anim.beatT += dt;
         const bt = anim.beatT;
-        const env = smoothstep(0.0, 0.16, bt) * (1 - smoothstep(0.32, 0.80, bt)) * anim.beatAmp;
-        const lagEnv = smoothstep(0.06, 0.24, bt) * (1 - smoothstep(0.38, 0.84, bt)) * anim.beatAmp;
-        if (anim.beatSide > 0) {
-          tgtTorso = idleSway + 0.026 * env;
-          tgtALU = restALU + 0.32 * env;
-          tgtALF = restALF + 0.62 * env;
-          tgtWL = restWL + 0.22 * lagEnv;
-          tgtARU = restARU - 0.10 * env;
-          tgtARF = restARF - 0.26 * env;
+        const env = smoothstep(0.0, 0.16, bt) * (1 - smoothstep(0.32, 0.78, bt)) * anim.beatAmp;
+        const lagEnv = smoothstep(0.06, 0.24, bt) * (1 - smoothstep(0.38, 0.82, bt)) * anim.beatAmp;
+        tgtTorso = idleSway + (anim.beatSide > 0 ? 0.022 : -0.020) * env;
+        if (anim.beatWithArms) {
+          if (anim.beatSide > 0) {
+            tgtALU = restALU + 0.26 * env;
+            tgtALF = restALF + 0.48 * env;
+            tgtWL = restWL + 0.18 * lagEnv;
+          } else {
+            tgtARU = restARU - 0.26 * env;
+            tgtARF = restARF - 0.48 * env;
+            tgtWR = restWR - 0.16 * lagEnv;
+          }
         } else {
-          tgtTorso = idleSway - 0.024 * env;
-          tgtALU = restALU + 0.12 * env;
-          tgtALF = restALF + 0.24 * env;
-          tgtARU = restARU - 0.32 * env;
-          tgtARF = restARF - 0.62 * env;
-          tgtWR = restWR - 0.20 * lagEnv;
+          tgtALU = restALU + 0.03 * env;
+          tgtARU = restARU - 0.03 * env;
         }
-        if (bt >= 0.86) anim.beatT = -1;
+        if (bt >= 0.84) { anim.beatT = -1; anim.beatWithArms = false; }
       }
 
       // 2nd-order damped spring integration (natural momentum, subtle overshoot, organic settle!)
@@ -1348,8 +1601,10 @@
       ctx.rotate(anim.torsoLean);
       ctx.translate(-256, -368);
 
+      // Subtle expressive shoulder micro-shrug on rising pitch/questions & emphasis
+      const prosodyShrug = -3.2 * Math.max(0, anim.pitchSmooth) - (anim.beatT >= 0 ? 1.8 * anim.beatAmp * smoothstep(0.0, 0.14, anim.beatT) * (1 - smoothstep(0.28, 0.65, anim.beatT)) : 0);
       // 2a. Right arm + concentric shoulder socket, metallic elbow ball-joint & clean wrist
-      const shrugR = -5.5 * Math.max(0, Math.sin(-anim.armRU));
+      const shrugR = -5.5 * Math.max(0, Math.sin(-anim.armRU)) + prosodyShrug;
       ctx.save();
       ctx.translate(0, shrugR);
       drawBallJoint(332, 266, 10.5, false);
@@ -1408,7 +1663,7 @@
       }
 
       // 2c. Left arm + concentric shoulder socket, metallic elbow ball-joint & clean wrist
-      const shrugL = -5.5 * Math.max(0, Math.sin(anim.armLU));
+      const shrugL = -5.5 * Math.max(0, Math.sin(anim.armLU)) + prosodyShrug;
       ctx.save();
       ctx.translate(0, shrugL);
       drawBallJoint(176, 266, 10.5, false);

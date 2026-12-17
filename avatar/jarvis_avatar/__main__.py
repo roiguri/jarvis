@@ -85,20 +85,34 @@ def _cmd_analyze(args: argparse.Namespace) -> int:
 
 
 def _cmd_live(args: argparse.Namespace) -> int:
-    server = serve_live_playground(
+    from .gemini_live import run_live_studio
+
+    ssl_cert = ssl_key = None
+    if getattr(args, "https", False):
+        import subprocess
+        tls_dir = Path("/tmp/jarvis_live_tls")
+        tls_dir.mkdir(parents=True, exist_ok=True)
+        ssl_cert = tls_dir / "cert.pem"
+        ssl_key = tls_dir / "key.pem"
+        if not ssl_cert.is_file() or not ssl_key.is_file():
+            subprocess.run(
+                [
+                    "openssl", "req", "-x509", "-newkey", "rsa:2048",
+                    "-keyout", str(ssl_key), "-out", str(ssl_cert),
+                    "-days", "365", "-nodes", "-subj", "/CN=jarvis-live",
+                ],
+                check=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+    run_live_studio(
         parts_dir=Path(args.parts_dir),
         exports_dir=AVATAR_ROOT / "out",
         host=args.host,
         port=args.port,
+        ssl_cert=ssl_cert,
+        ssl_key=ssl_key,
     )
-    url = f"http://{args.host}:{args.port}/"
-    print(f"Jarvis Live Studio running at {url} (Ctrl+C to stop)")
-    try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        pass
-    finally:
-        server.server_close()
     return 0
 
 
@@ -133,9 +147,10 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--fps", type=int, default=24)
     a.set_defaults(func=_cmd_analyze)
 
-    lv = sub.add_parser("live", help="Launch standalone 60fps Jarvis Live Studio + MP4 exporter")
+    lv = sub.add_parser("live", help="Launch standalone 60fps Jarvis Live Studio + Gemini Live WS + MP4 exporter")
     lv.add_argument("--host", default="127.0.0.1")
     lv.add_argument("--port", type=int, default=8765)
+    lv.add_argument("--https", action="store_true", help="Serve over HTTPS (self-signed cert) so mobile browsers allow microphone access")
     lv.add_argument("--parts-dir", default=str(DEFAULT_PARTS_DIR))
     lv.set_defaults(func=_cmd_live)
 

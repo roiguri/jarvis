@@ -177,5 +177,20 @@ def test_empathetic_and_surprised_expressions_parse_and_infer() -> None:
     assert surp_cues[0].expression == 5
 
 
+def test_gemini_live_app_registers_routes_and_models() -> None:
+    from jarvis_avatar.gemini_live import LIVE_MODELS, LIVE_VOICES, create_live_app
+
+    assert "gemini-4-live" in LIVE_MODELS
+    assert "Charon" in LIVE_VOICES
+    app = create_live_app(parts_dir=Path("avatar/assets/parts"))
+    paths = {r.resource.canonical for r in app.router.routes() if r.resource is not None}
+    assert "/" in paths
+    assert "/ws/live" in paths
+    assert "/api/speak" in paths
+    assert "/api/export" in paths
+    assert "/parts/{name}" in paths
+
+
+
 
 
