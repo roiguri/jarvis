@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import io
 import json
 import logging
 import os
@@ -20,6 +21,11 @@ from google import genai
 from google.genai import types
 from websockets.asyncio.client import connect as ws_connect
 from websockets.exceptions import ConnectionClosed
+
+try:
+    from PIL import Image
+except ImportError:
+    Image = None
 
 from gateway.channels.jarvis_app.client import HubClient
 
@@ -44,6 +50,27 @@ class LiveCallbacks:
     build_prompt: Callable[[], Awaitable[str]]
     run_turn: Callable[[str, list[tuple[str, str]]], Awaitable[str]]
     flush_turns: Callable[[list[tuple[str, str]]], Awaitable[int]]
+
+
+def _prepare_live_jpeg(raw: bytes, max_edge: int = 1024) -> tuple[bytes, str]:
+    """Normalize any uploaded photo (PNG/WebP/high-res camera JPEG) into a <=1024px RGB JPEG."""
+    if Image is not None:
+        try:
+            with Image.open(io.BytesIO(raw)) as im:
+                im.load()
+                if im.mode != "RGB":
+                    im = im.convert("RGB")
+                im.thumbnail((max_edge, max_edge))
+                buf = io.BytesIO()
+                im.save(buf, format="JPEG", quality=85)
+                return buf.getvalue(), "image/jpeg"
+        except Exception:
+            pass
+    if raw[:8] == b"\x89PNG\r\n\x1a\n":
+        return raw, "image/png"
+    if raw[:4] == b"RIFF" and raw[8:12] == b"WEBP":
+        return raw, "image/webp"
+    return raw, "image/jpeg"
 
 
 def _is_meaningful(text: str | None) -> bool:
@@ -110,6 +137,47 @@ class JarvisLiveBridge:
         self._api_key = api_key or os.getenv("GOOGLE_API_KEY", "")
         self._ws_connector = ws_connector
         self._genai_client_factory = genai_client_factory or self._default_genai_client
+        self._active_gemini: Any | None = None
+        self._active_ws_closed: asyncio.Event | None = None
+        self._active_state: dict[str, Any] | None = None
+
+    @property
+    def is_active(self) -> bool:
+        return (
+            self._active_gemini is not None
+            and self._active_ws_closed is not None
+            and not self._active_ws_closed.is_set()
+        )
+
+    async def inject_proactive(self, text: str, *, event: str | None = None) -> bool:
+        """Speak a proactive notification (reminder/heartbeat) on the active Live session.
+
+        Fire-and-forget safe: swallows transport errors and marks the injected turn so
+        `turn_complete` does NOT double-post to Hub or double-flush into `pending_voice_turns`
+        (the caller already persisted the message to Hub).
+        """
+        gemini = self._active_gemini
+        ws_closed = self._active_ws_closed
+        state = self._active_state
+        cleaned = (text or "").strip()
+        if not cleaned or gemini is None or ws_closed is None or ws_closed.is_set():
+            return False
+        tag = event or "update"
+        prompt = (
+            f"[Proactive {tag} already delivered to Roi's timeline: {cleaned}. "
+            "Mention it briefly and naturally in voice without calling ask_jarvis.]"
+        )
+        try:
+            if state is not None:
+                state["proactive_turn"] = True
+            await gemini.send_client_content(
+                turns=[types.Content(role="user", parts=[types.Part.from_text(text=prompt)])],
+                turn_complete=True,
+            )
+            return True
+        except Exception:
+            logger.debug("proactive voice injection skipped (live session unavailable)")
+            return False
 
     @staticmethod
     def _default_genai_client(api_key: str) -> genai.Client:
@@ -127,7 +195,12 @@ class JarvisLiveBridge:
 
         pending_voice_turns: list[tuple[str, str]] = []
         pending_attachments: list[str] = []
-        turn_state: dict[str, Any] = {"user_buf": "", "assistant_buf": "", "used_tool": False}
+        turn_state: dict[str, Any] = {
+            "user_buf": "",
+            "assistant_buf": "",
+            "used_tool": False,
+            "proactive_turn": False,
+        }
         in_flight_tools: set[asyncio.Task[None]] = set()
         ws_closed = asyncio.Event()
 
@@ -140,6 +213,9 @@ class JarvisLiveBridge:
                 async with genai_client.aio.live.connect(
                     model=self._model, config=live_cfg
                 ) as gemini:
+                    self._active_gemini = gemini
+                    self._active_ws_closed = ws_closed
+                    self._active_state = turn_state
                     await self._safe_ws_send_json(
                         hub_ws,
                         ws_closed,
@@ -167,9 +243,13 @@ class JarvisLiveBridge:
             logger.exception("live session %s failed", session_id)
         finally:
             ws_closed.set()
+            if self._active_ws_closed is ws_closed:
+                self._active_gemini = None
+                self._active_ws_closed = None
+                self._active_state = None
             # If the user closed Live mid-sentence (before `turn_complete`),
             # preserve any meaningful partial transcript in the timeline & brain.
-            if not turn_state["used_tool"]:
+            if not turn_state["used_tool"] and not turn_state["proactive_turn"]:
                 partial_user = str(turn_state["user_buf"]).strip()
                 partial_ai = str(turn_state["assistant_buf"]).strip()
                 if _is_meaningful(partial_user) or _is_meaningful(partial_ai):
@@ -293,10 +373,35 @@ class JarvisLiveBridge:
             if not att_id:
                 return
             try:
-                data, mime = await self._hub.download_attachment(att_id)
-                mime_type = mime or "image/jpeg"
-                await gemini.send_realtime_input(media=types.Blob(data=data, mime_type=mime_type))
+                raw_data = await self._hub.download_attachment(att_id)
+                raw_bytes = raw_data[0] if isinstance(raw_data, tuple) else raw_data
+                img_bytes, mime_type = await asyncio.to_thread(_prepare_live_jpeg, raw_bytes)
+                # `gemini-4-live` ignores static images on `send_realtime_input(media/video=...)`;
+                # `send_client_content` with `Part.from_bytes` reliably delivers vision context.
+                await gemini.send_client_content(
+                    turns=[
+                        types.Content(
+                            role="user",
+                            parts=[
+                                types.Part.from_bytes(data=img_bytes, mime_type=mime_type),
+                                types.Part.from_text(
+                                    text=(
+                                        "[Roi just shared this photo with you. Briefly acknowledge "
+                                        "in one short sentence what you see so he knows you got it.]"
+                                    )
+                                ),
+                            ],
+                        )
+                    ],
+                    turn_complete=True,
+                )
                 pending_attachments.append(att_id)
+                logger.info(
+                    "live image_attachment %s sent via client_content (%d bytes, %s)",
+                    att_id,
+                    len(img_bytes),
+                    mime_type,
+                )
             except Exception:
                 logger.exception("failed to load live image_attachment %s", att_id)
         elif msg_type == "text":
@@ -349,10 +454,17 @@ class JarvisLiveBridge:
             user_text = state["user_buf"].strip()
             assistant_text = state["assistant_buf"].strip()
             used_tool = state["used_tool"]
+            proactive_turn = state.get("proactive_turn", False)
             state["user_buf"] = ""
             state["assistant_buf"] = ""
             state["used_tool"] = False
-            if not used_tool and _is_meaningful(user_text) and _is_meaningful(assistant_text):
+            state["proactive_turn"] = False
+            if (
+                not used_tool
+                and not proactive_turn
+                and _is_meaningful(user_text)
+                and _is_meaningful(assistant_text)
+            ):
                 pending_voice_turns.append((user_text, assistant_text))
                 atts = list(pending_attachments)
                 pending_attachments.clear()
