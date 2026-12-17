@@ -24,8 +24,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -45,7 +47,6 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -217,72 +218,48 @@ fun LiveScreen(
             else -> AvatarMode.IDLE
         }
 
-        // Center stage: native Compose JarvisAvatar + dual RTL/LTR live subtitles.
+        // Fixed-position center stage: Jarvis stays anchored regardless of subtitle height.
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
             contentAlignment = Alignment.Center,
         ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(18.dp),
-            ) {
-                JarvisAvatar(
-                    mode = avatarMode,
-                    prosodyAnalyzer = controller.prosodyAnalyzer,
-                    crop = AvatarCrop.BUST_CHAT,
-                    userMicLevel = if (ui.muted || ui.ringMuted) 0f else ui.micLevel,
-                    gestureTrigger = gestureTrigger,
-                    modifier = Modifier.size(300.dp),
-                )
+            JarvisAvatar(
+                mode = avatarMode,
+                prosodyAnalyzer = controller.prosodyAnalyzer,
+                crop = AvatarCrop.BUST_CHAT,
+                userMicLevel = if (ui.muted || ui.ringMuted) 0f else ui.micLevel,
+                gestureTrigger = gestureTrigger,
+                modifier = Modifier.size(310.dp),
+            )
+        }
 
-                // Dual live subtitles: always show both your turn and Jarvis's reply.
+        // Fixed-height scrollable dual subtitle tray strictly below Jarvis (never shifts avatar).
+        val subtitleScroll = rememberScrollState()
+        LaunchedEffect(ui.userCaption, ui.assistantCaption) {
+            subtitleScroll.animateScrollTo(subtitleScroll.maxValue)
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(132.dp)
+                .padding(horizontal = 4.dp),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            if (ui.state == LiveState.ERROR || permissionDenied) {
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp),
+                    modifier = Modifier.fillMaxSize(),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
                 ) {
-                    if (ui.userCaption.isNotBlank()) {
-                        Text(
-                            text = ui.userCaption.trim(),
-                            fontSize = 13.sp,
-                            lineHeight = 18.sp,
-                            color = colors.textTertiary,
-                            textAlign = TextAlign.Center,
-                            style = LocalTextStyle.current.copy(textDirection = TextDirection.Content),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    if (ui.assistantCaption.isNotBlank()) {
-                        Text(
-                            text = ui.assistantCaption.trim(),
-                            fontSize = 15.sp,
-                            lineHeight = 21.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            textAlign = TextAlign.Center,
-                            style = LocalTextStyle.current.copy(textDirection = TextDirection.Content),
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    } else if (ui.state == LiveState.ERROR || permissionDenied) {
-                        Text(
-                            text = "Tap Retry below to reconnect.",
-                            fontSize = 14.sp,
-                            lineHeight = 20.sp,
-                            color = colors.textSecondary,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
-                }
-
-                if (ui.state == LiveState.ERROR || permissionDenied) {
+                    Text(
+                        text = "Tap Retry below to reconnect.",
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp,
+                        color = colors.textSecondary,
+                        textAlign = TextAlign.Center,
+                    )
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
@@ -301,6 +278,38 @@ fun LiveScreen(
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onPrimary,
+                        )
+                    }
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(subtitleScroll),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (ui.userCaption.isNotBlank()) {
+                        Text(
+                            text = ui.userCaption.trim(),
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp,
+                            color = colors.textTertiary,
+                            textAlign = TextAlign.Center,
+                            style = LocalTextStyle.current.copy(textDirection = TextDirection.Content),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    if (ui.assistantCaption.isNotBlank()) {
+                        Text(
+                            text = ui.assistantCaption.trim(),
+                            fontSize = 15.sp,
+                            lineHeight = 21.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            textAlign = TextAlign.Center,
+                            style = LocalTextStyle.current.copy(textDirection = TextDirection.Content),
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
                 }

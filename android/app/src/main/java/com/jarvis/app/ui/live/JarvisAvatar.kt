@@ -13,6 +13,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -37,6 +38,7 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.platform.LocalContext
 import com.jarvis.app.data.live.PcmProsodyAnalyzer
 import com.jarvis.app.data.live.ProsodySnapshot
@@ -175,8 +177,9 @@ fun JarvisAvatar(
 
     // Reused layer paint for clean BlendMode.DstOut eye expression carving.
     val layerPaint = remember { Paint() }
+    val bustFadeBg = MaterialTheme.colorScheme.background
 
-    Canvas(modifier = modifier) {
+    Canvas(modifier = modifier.clipToBounds()) {
         val bitmaps = parts ?: return@Canvas
         val viewX = if (crop == AvatarCrop.BUST_CHAT) 40f else 0f
         val viewY = if (crop == AvatarCrop.BUST_CHAT) 36f else 0f
@@ -197,6 +200,20 @@ fun JarvisAvatar(
                 crop = crop,
                 colors = colors,
                 layerPaint = layerPaint,
+            )
+        }
+
+        // Soft bottom fade in bust framing so the waist/hips blend cleanly into the screen ground.
+        if (crop == AvatarCrop.BUST_CHAT) {
+            val fadeTop = size.height * 0.84f
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color.Transparent, bustFadeBg),
+                    startY = fadeTop,
+                    endY = size.height,
+                ),
+                topLeft = Offset(0f, fadeTop),
+                size = Size(size.width, size.height - fadeTop),
             )
         }
     }
@@ -276,7 +293,18 @@ private fun DrawScope.drawAvatarScene(
             }
         }
 
-        // 2b. Torso + chest atom heartbeat glow.
+        // 2b. Mechanical left-shoulder socket bridge (seals the torso armpit recess on light themes)
+        // followed by Torso + chest atom heartbeat glow.
+        drawOval(
+            color = colors.avatarJointOuter,
+            topLeft = Offset(172f, 244f),
+            size = Size(44f, 48f),
+        )
+        drawOval(
+            color = colors.avatarJointInner,
+            topLeft = Offset(174.5f, 246.5f),
+            size = Size(39f, 43f),
+        )
         drawPart(parts.torso, 177.0f, 194.0f)
         drawChestAtomGlow(frame, colors)
 

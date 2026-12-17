@@ -186,7 +186,7 @@ class LiveSessionController(
                         lastTranscriptRole = "user"
                         val nextUser = if (freshTurn) event.text else (cur.userCaption + event.text)
                         cur.copy(
-                            userCaption = nextUser.takeLast(220),
+                            userCaption = nextUser.takeLast(600),
                             assistantCaption = if (freshTurn) "" else cur.assistantCaption,
                         )
                     } else {
@@ -194,7 +194,7 @@ class LiveSessionController(
                         turnCompleted = false
                         lastTranscriptRole = "assistant"
                         val nextAssistant = if (freshAssistant) event.text else (cur.assistantCaption + event.text)
-                        cur.copy(assistantCaption = nextAssistant.takeLast(260))
+                        cur.copy(assistantCaption = nextAssistant.takeLast(2000))
                     }
                 }
             }
