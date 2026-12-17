@@ -14,6 +14,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
@@ -34,6 +35,7 @@ class LiveSessionController(
     httpClient: OkHttpClient,
     private val messagesApi: MessagesApi? = null,
     private val attachmentSource: AttachmentUploadSource? = null,
+    private val preferencesStore: LivePreferencesStore? = null,
     private val defaultVoice: String = DEFAULT_VOICE,
 ) {
     private val client = LiveSessionClient(httpClient)
@@ -55,7 +57,7 @@ class LiveSessionController(
     private var lastTranscriptRole: String? = null
     private var turnCompleted = false
 
-    fun startSession(voice: String = defaultVoice) {
+    fun startSession(voice: String? = null) {
         if (_uiState.value.isActive) return
         manualStop = false
         reconnectAttempts = 0
@@ -68,11 +70,15 @@ class LiveSessionController(
                 _uiState.update { it.copy(state = LiveState.ERROR, errorMessage = "Not signed in.") }
                 return@launch
             }
+            val resolvedVoice = voice
+                ?: runCatching { preferencesStore?.prefs?.first()?.voice }.getOrNull()
+                ?: defaultVoice
+            if (manualStop) return@launch
             eventStream.setLiveForeground(true)
             if (sseJob == null || sseJob?.isActive != true) {
                 sseJob = scope.launch { eventStream.run() }
             }
-            connectInternal(session.connection.baseUrl, session.token, voice)
+            connectInternal(session.connection.baseUrl, session.token, resolvedVoice)
         }
     }
 
