@@ -1,0 +1,1704 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Jarvis Live Avatar</title>
+  <style>
+    :root {
+      --bg: #0f1318;
+      --panel: #151a22;
+      --border: #26303d;
+      --text: #efe6d5;
+      --muted: #93a0b0;
+      --accent: #5d7890;
+      --amber: #f5d37d;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      height: 100%;
+      height: 100dvh;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    body {
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .stage {
+      flex: 1 1 auto;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      padding: 42px 12px 44px;
+      transition: background 0.25s ease;
+    }
+    .stage.dark {
+      background: radial-gradient(ellipse 68% 54% at 50% 44%, #232d3b 0%, #12161c 76%);
+    }
+    .stage.light {
+      background: radial-gradient(ellipse 68% 54% at 50% 44%, #fffdf8 0%, #efe9df 82%);
+    }
+    .frame-box {
+      position: relative;
+      max-width: 100%;
+      max-height: 100%;
+      height: 100%;
+      aspect-ratio: 9 / 16;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 1px dashed rgba(255, 255, 255, 0.08);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    .stage.light .frame-box { border-color: rgba(24, 26, 31, 0.12); }
+    canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    .top-hud {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      right: 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+      pointer-events: none;
+    }
+    .pill {
+      pointer-events: auto;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(18, 22, 28, 0.78);
+      border: 1px solid var(--border);
+      font-size: 11px;
+      letter-spacing: 0.04em;
+      color: var(--amber);
+    }
+    .hud-actions {
+      display: flex;
+      gap: 5px;
+      pointer-events: auto;
+    }
+    .hud-btn {
+      padding: 4px 9px;
+      border-radius: 999px;
+      background: rgba(18, 22, 28, 0.78);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .caption-bar {
+      position: absolute;
+      bottom: 10px;
+      left: 16px;
+      right: 16px;
+      text-align: center;
+      font-size: 15px;
+      font-weight: 600;
+      line-height: 1.3;
+      min-height: 22px;
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
+      pointer-events: none;
+    }
+    .stage.light .caption-bar {
+      color: #181a1f;
+      text-shadow: none;
+    }
+    .dock {
+      flex: 0 0 auto;
+      background: var(--panel);
+      border-top: 1px solid var(--border);
+      padding: 10px 12px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .speak-row {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .speak-input {
+      width: 100%;
+      min-height: 76px;
+      max-height: 160px;
+      resize: none;
+      overflow-y: auto;
+      background: #0e1218;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 16px;
+      font-family: inherit;
+      line-height: 1.35;
+      outline: none;
+    }
+    .speak-input:focus { border-color: var(--accent); }
+    .action-row {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+    .btn {
+      border-radius: 9px;
+      padding: 7px 11px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      border: 1px solid var(--border);
+      background: #1d2430;
+      color: var(--text);
+    }
+    .btn-primary {
+      background: var(--accent);
+      border-color: #7c9cb8;
+      color: #fff;
+    }
+    .btn-live {
+      background: #2b1f1c;
+      color: #f4a48c;
+      border-color: #6b3b30;
+    }
+    .btn-live.active {
+      background: #c94c32;
+      color: #fff;
+      border-color: #f07b62;
+    }
+    .btn-export {
+      background: #222a36;
+      color: var(--amber);
+      border-color: #3a4759;
+      margin-left: auto;
+    }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .toast-bar {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 5px 10px;
+      border-radius: 8px;
+      background: #1a212c;
+      border: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .toast-bar.show { display: flex; }
+    .toast-bar.error { color: #f49c8c; border-color: #5c312b; }
+    .toast-actions { display: flex; gap: 10px; align-items: center; }
+    .preview-btn {
+      background: #222a36;
+      color: var(--text);
+      border: 1px solid #3a4759;
+      border-radius: 6px;
+      padding: 2px 8px;
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .video-modal {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      background: rgba(8, 10, 14, 0.86);
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      gap: 10px;
+      padding: 18px;
+    }
+    .video-modal.show { display: flex; }
+    .video-modal video {
+      max-width: 100%;
+      max-height: 76dvh;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: #000;
+    }
+    .quick-row {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .quick-row::-webkit-scrollbar { display: none; }
+    .chip {
+      flex: 0 0 auto;
+      background: #1d2430;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 4px 10px;
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .tag-row {
+      display: flex;
+      gap: 5px;
+      align-items: center;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .tag-row::-webkit-scrollbar { display: none; }
+    .tag-mode-btn {
+      flex: 0 0 auto;
+      background: #1d2430;
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 3px 8px;
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      cursor: pointer;
+    }
+    .tag-mode-btn.live {
+      background: rgba(232, 189, 102, 0.16);
+      color: var(--amber);
+      border-color: var(--amber);
+    }
+    .tag-chip {
+      flex: 0 0 auto;
+      background: #141922;
+      color: var(--amber);
+      border: 1px solid #303a49;
+      border-radius: 6px;
+      padding: 3px 7px;
+      font-size: 11px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      cursor: pointer;
+    }
+    .tag-chip.expr { color: #9ec5e6; border-color: #2c3e52; }
+    .tag-chip.mode { color: #b8c2cf; border-color: #2b3340; }
+    .tag-chip.active { background: rgba(232, 189, 102, 0.22); border-color: var(--amber); color: #fff; }
+    .tag-chip:active { transform: scale(0.95); }
+    .download-link {
+      font-size: 12px;
+      color: var(--amber);
+      text-decoration: none;
+      margin-left: auto;
+      white-space: nowrap;
+    }
+  </style>
+</head>
+<body>
+  <main class="stage dark" id="stage">
+    <div class="top-hud">
+      <div class="pill" id="statusPill">IDLE</div>
+      <div class="hud-actions">
+        <button class="hud-btn" id="liveModelBtn" title="Cycle Gemini Live model">G4 Live</button>
+        <button class="hud-btn" id="liveVoiceBtn" title="Cycle Gemini Live voice">Charon</button>
+        <button class="hud-btn" id="voiceBtn" title="Cycle Edge-TTS voice preset">Jarvis</button>
+        <button class="hud-btn" id="cropBtn">Full</button>
+        <button class="hud-btn" id="aspectBtn">9:16</button>
+        <button class="hud-btn" id="themeBtn">Dark</button>
+        <button class="hud-btn" id="capBtn">CC On</button>
+      </div>
+    </div>
+    <div class="frame-box" id="frameBox">
+      <canvas id="avatarCanvas" width="512" height="680"></canvas>
+    </div>
+    <div class="caption-bar" id="captionBar"></div>
+  </main>
+
+  <section class="dock">
+    <div class="toast-bar" id="toastBar">
+      <span id="toastText"></span>
+      <div class="toast-actions">
+        <button type="button" class="preview-btn" id="previewBtn" style="display:none;">▶ Preview</button>
+        <a class="download-link" id="downloadLink" style="display:none;" download></a>
+      </div>
+    </div>
+
+    <form class="speak-row" id="speakForm">
+      <textarea
+        id="speakInput"
+        class="speak-input"
+        rows="3"
+        placeholder="Type what Jarvis should say… (prosody animates automatically, or insert [tags])"
+        autocomplete="off"
+      ></textarea>
+      <div class="action-row">
+        <button type="button" class="btn btn-live" id="liveBtn" title="Start real-time two-way voice with Gemini 4 Live">🎙 Live</button>
+        <button type="submit" class="btn btn-primary" id="speakBtn">Speak</button>
+        <button type="button" class="btn" id="stopBtn" disabled>Stop</button>
+        <button type="button" class="btn" id="replayBtn" disabled>Replay</button>
+        <button type="button" class="btn btn-export" id="exportBtn">Export MP4</button>
+      </div>
+    </form>
+
+    <div class="quick-row">
+      <button class="chip" data-say="[wave][happy] Hey Roi, I'm Jarvis, [focused] Roi's personal assistant. [happy] I'm here for you too, if you need anything!">Intro</button>
+      <button class="chip" data-say="[wave][happy] Good evening, Roi! [curious] How may I assist you today?">Greet</button>
+      <button class="chip" data-say="[focused] All systems are nominal, Roi. Your schedule is clear until three.">Briefing</button>
+      <button class="chip" data-say="[point][focused] Look right here — I found the exact file you needed.">Point</button>
+    </div>
+
+    <div class="tag-row" aria-label="Speech action tags">
+      <button type="button" class="tag-mode-btn" id="tagModeBtn" title="Toggle between inserting tags into text and triggering them live">Insert</button>
+      <button type="button" class="tag-chip" data-tag="[wave]" title="One-shot greeting wave">[wave]</button>
+      <button type="button" class="tag-chip" data-tag="[point]" title="One-shot right-hand point">[point]</button>
+      <button type="button" class="tag-chip" data-tag="[explain]" title="One-shot conversational hand beat">[explain]</button>
+      <button type="button" class="tag-chip" data-tag="[none]" title="Clear active gesture">[none]</button>
+      <button type="button" class="tag-chip expr" data-tag="[happy]" title="Happy ^ ^ smiling eyes">[happy]</button>
+      <button type="button" class="tag-chip expr" data-tag="[curious]" title="Curious head tilt &amp; asymmetric eyes">[curious]</button>
+      <button type="button" class="tag-chip expr" data-tag="[focused]" title="Focused angled brow &amp; taut mouth">[focused]</button>
+      <button type="button" class="tag-chip expr" data-tag="[empathetic]" title="Warm, caring / \ eyes &amp; softer breath">[empathetic]</button>
+      <button type="button" class="tag-chip expr" data-tag="[surprised]" title="Alert tall-eye pop &amp; rounded O mouth">[surprised]</button>
+      <button type="button" class="tag-chip expr" data-tag="[neutral]" title="Reset to neutral eyes">[neutral]</button>
+      <button type="button" class="tag-chip mode" data-tag="[listening]" title="Attentive listening + ear glow">[listening]</button>
+      <button type="button" class="tag-chip mode" data-tag="[thinking]" title="Look up-right + chest badge pulse">[thinking]</button>
+      <button type="button" class="tag-chip mode" data-tag="[speaking]" title="Speaking mode">[speaking]</button>
+      <button type="button" class="tag-chip mode" data-tag="[idle]" title="Return to calm idle">[idle]</button>
+    </div>
+  </section>
+
+  <div class="video-modal" id="videoModal">
+    <video id="previewVideo" controls playsinline></video>
+    <button type="button" class="btn" id="closeVideoBtn">Close Preview</button>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('avatarCanvas');
+    const ctx = canvas.getContext('2d');
+    const stageEl = document.getElementById('stage');
+    const frameBox = document.getElementById('frameBox');
+    const statusPill = document.getElementById('statusPill');
+    const captionBar = document.getElementById('captionBar');
+    const toastBar = document.getElementById('toastBar');
+    const toastText = document.getElementById('toastText');
+    const liveModelBtn = document.getElementById('liveModelBtn');
+    const liveVoiceBtn = document.getElementById('liveVoiceBtn');
+    const liveBtn = document.getElementById('liveBtn');
+    const voiceBtn = document.getElementById('voiceBtn');
+    const cropBtn = document.getElementById('cropBtn');
+    const aspectBtn = document.getElementById('aspectBtn');
+    const themeBtn = document.getElementById('themeBtn');
+    const capBtn = document.getElementById('capBtn');
+    const speakForm = document.getElementById('speakForm');
+    const speakInput = document.getElementById('speakInput');
+    const speakBtn = document.getElementById('speakBtn');
+    const stopBtn = document.getElementById('stopBtn');
+    const replayBtn = document.getElementById('replayBtn');
+    const exportBtn = document.getElementById('exportBtn');
+    const previewBtn = document.getElementById('previewBtn');
+    const downloadLink = document.getElementById('downloadLink');
+    const videoModal = document.getElementById('videoModal');
+    const previewVideo = document.getElementById('previewVideo');
+    const closeVideoBtn = document.getElementById('closeVideoBtn');
+    let lastExportUrl = null;
+
+    function showToast(msg, { error = false, url = null, filename = null, sizeKb = null } = {}) {
+      toastText.textContent = msg;
+      toastBar.className = 'toast-bar show' + (error ? ' error' : '');
+      if (url && filename) {
+        lastExportUrl = url;
+        previewBtn.style.display = 'inline-block';
+        downloadLink.href = url;
+        downloadLink.download = filename;
+        downloadLink.textContent = `⬇ ${filename} (${sizeKb} KB)`;
+        downloadLink.style.display = 'inline';
+      } else {
+        previewBtn.style.display = 'none';
+        downloadLink.style.display = 'none';
+      }
+    }
+    previewBtn.addEventListener('click', () => {
+      if (!lastExportUrl) return;
+      previewVideo.src = lastExportUrl;
+      videoModal.classList.add('show');
+      previewVideo.play().catch(() => {});
+    });
+    closeVideoBtn.addEventListener('click', () => {
+      previewVideo.pause();
+      previewVideo.removeAttribute('src');
+      videoModal.classList.remove('show');
+    });
+
+    const LIVE_MODELS = [
+      { id: 'gemini-4-live', label: 'G4 Live' },
+      { id: 'gemini-3.8-live', label: 'G3.8 Live' },
+      { id: 'gemini-2.5-flash-native-audio-latest', label: 'G2.5 Live' },
+    ];
+    let liveModelIdx = 0;
+    const LIVE_VOICES = ['Charon', 'Orus', 'Fenrir', 'Puck', 'Kore', 'Aoede', 'Leda', 'Zephyr'];
+    let liveVoiceIdx = 0;
+    const VOICES = [
+      { id: 'jarvis', label: 'Jarvis' },
+      { id: 'jarvis-brisk', label: 'Brisk' },
+      { id: 'warm-uk', label: 'Warm' },
+      { id: 'hebrew', label: 'Hebrew' },
+    ];
+    let voiceIdx = 0;
+
+    function syncCanvasSize() {
+      const rect = frameBox.getBoundingClientRect();
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const w = Math.max(240, Math.round(rect.width * dpr));
+      const h = Math.max(240, Math.round(rect.height * dpr));
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+      }
+    }
+    function applyAspectBox() {
+      const [aw, ah] = state.aspect.split(':').map(Number);
+      frameBox.style.aspectRatio = `${aw} / ${ah}`;
+      requestAnimationFrame(syncCanvasSize);
+    }
+    window.addEventListener('resize', syncCanvasSize);
+
+    const PART_NAMES = [
+      'head', 'torso', 'legs_pelvis',
+      'shoulder_left', 'arm_left_upper', 'arm_left_forearm', 'hand_left_relaxed', 'hand_wave_front',
+      'shoulder_right', 'arm_right_upper', 'arm_right_forearm', 'hand_right_relaxed', 'hand_point_right',
+    ];
+    const parts = {};
+    let loadedCount = 0;
+    for (const name of PART_NAMES) {
+      const img = new Image();
+      img.onload = () => { loadedCount++; };
+      img.src = `/parts/${name}.png?v=5`;
+      parts[name] = img;
+    }
+
+    const ASPECTS = ['9:16', '16:9', '1:1'];
+    let aspectIdx = 0;
+    const state = {
+      mode: 0, gesture: 0, expression: 0, energy: 0, widthBias: 0.5, pitchNorm: 0,
+      crop: 'full', theme: 'dark', aspect: '9:16', preset: 'jarvis', captions: true,
+    };
+    applyAspectBox();
+
+    function makeSpring(initial = 0, stiffness = 95, damping = 15) {
+      return {
+        pos: initial, vel: 0, stiffness, damping,
+        step(target, dt) {
+          let rem = Math.min(0.06, Math.max(0, dt));
+          const maxSub = 1 / 120;
+          while (rem > 1e-6) {
+            const h = Math.min(maxSub, rem);
+            const acc = this.stiffness * (target - this.pos) - this.damping * this.vel;
+            this.vel += acc * h;
+            this.pos += this.vel * h;
+            rem -= h;
+          }
+          return this.pos;
+        },
+      };
+    }
+
+    // Direction 1 animation state: 2nd-order damped springs, prosody F0/stress/pause driving, and ONE-SHOT gesture envelopes
+    const anim = {
+      mouthOpen: 0, mouthWide: 0.5, speakingW: 0, pitchSmooth: 0, arousal: 0.35,
+      eyeScaleY: 1, blinkTimer: 0, blinkDur: 0.18, nextBlinkAt: 2.2,
+      saccadeX: 0, saccadeY: 0, saccadeTargetX: 0, saccadeTargetY: 0, nextSaccadeAt: 1.5,
+      headTurn: 0, headTurnTarget: 0,
+      happyW: 0, curiousW: 0, focusedW: 0, empatheticW: 0, surprisedW: 0,
+      waveT: -1, pointT: -1, listenNodT: -1, nextListenNodAt: 2.6,
+      beatT: -1, beatAmp: 1.0, beatSide: 1, beatWithArms: false, lastBeatAt: -10, prevEnergy: 0, prevMode: 0,
+      pauseDur: 0, wasPaused: false,
+      spTorso: makeSpring(0, 75, 14),
+      spHead: makeSpring(0, 110, 16),
+      spALU: makeSpring(-0.10, 95, 15),
+      spALF: makeSpring(-0.22, 115, 15),
+      spWL: makeSpring(0.05, 135, 14),
+      spARU: makeSpring(0.08, 95, 15),
+      spARF: makeSpring(0.18, 115, 15),
+      spWR: makeSpring(-0.05, 135, 14),
+      torsoLean: 0, headTilt: 0, armLU: -0.10, armLF: -0.22, wristL: 0.05, armRU: 0.08, armRF: 0.18, wristR: -0.05,
+    };
+
+    let audioCtx = null, analyser = null, activeAudioEl = null, activeSourceNode = null;
+    let speakAbort = null;
+    let timeBuf = null, freqBuf = null;
+    let envelope = 0, widthSmooth = 0.5, adaptivePeak = 0.12, f0Base = 135, pitchSmoothRaw = 0;
+    let liveAudioActive = false;
+    let cueTimers = [];
+    let pendingCues = []; // sorted by time_s, polled deterministically off activeAudioEl.currentTime!
+
+    function clearCueTimers() {
+      for (const id of cueTimers) clearTimeout(id);
+      cueTimers = [];
+      pendingCues = [];
+    }
+
+    function estimateF0Hz(buf, sr) {
+      // Normalized decimated autocorrelation F0 estimator (75..340 Hz), immune to 2x octave bias
+      const step = sr >= 40000 ? 2 : 1;
+      const effSr = sr / step;
+      const n = Math.floor(buf.length / step);
+      let mean = 0;
+      for (let i = 0; i < n; i++) mean += buf[i * step];
+      mean /= n;
+      const x = new Float32Array(n);
+      let totalE = 0;
+      for (let i = 0; i < n; i++) { const v = buf[i * step] - mean; x[i] = v; totalE += v * v; }
+      if (totalE < 1e-4) return null;
+      const lagMin = Math.max(1, Math.floor(effSr / 340));
+      const lagMax = Math.min(n - 32, Math.floor(effSr / 75));
+      if (lagMax <= lagMin) return null;
+      let bestLag = -1, bestNorm = 0;
+      for (let lag = lagMin; lag <= lagMax; lag++) {
+        let sum = 0, e0 = 0, eLag = 0;
+        const limit = n - lag;
+        for (let i = 0; i < limit; i++) {
+          const a = x[i], b = x[i + lag];
+          sum += a * b; e0 += a * a; eLag += b * b;
+        }
+        const norm = sum / Math.sqrt(Math.max(1e-12, e0 * eLag));
+        if (norm > bestNorm) { bestNorm = norm; bestLag = lag; }
+      }
+      if (bestLag < 0 || bestNorm < 0.42) return null;
+      return effSr / bestLag;
+    }
+
+    function updateAudioFeatures(dt) {
+      if (!analyser || !timeBuf || !freqBuf) return null;
+      analyser.getFloatTimeDomainData(timeBuf);
+      analyser.getByteFrequencyData(freqBuf);
+
+      let sumSq = 0;
+      for (let i = 0; i < timeBuf.length; i++) sumSq += timeBuf[i] * timeBuf[i];
+      const rms = Math.sqrt(sumSq / timeBuf.length);
+      if (rms > adaptivePeak) adaptivePeak = rms;
+      else adaptivePeak = Math.max(0.025, adaptivePeak * Math.pow(0.996, dt * 60));
+
+      const floor = adaptivePeak * 0.10;
+      const norm = adaptivePeak > floor ? Math.max(0, (rms - floor) / (adaptivePeak - floor)) : 0;
+      const target = Math.min(1, Math.pow(norm, 0.80));
+      // dt-independent snappy envelope (40ms attack / 85ms release, matching analyze.py!)
+      const alpha = target > envelope ? (1 - Math.exp(-dt / 0.040)) : (1 - Math.exp(-dt / 0.085));
+      envelope += alpha * (target - envelope);
+      if (envelope < 0.004) envelope = 0;
+
+      const sr = audioCtx ? audioCtx.sampleRate : 48000;
+      const binHz = sr / analyser.fftSize;
+      const loStart = Math.max(1, Math.floor(200 / binHz));
+      const loEnd = Math.min(freqBuf.length - 1, Math.ceil(900 / binHz));
+      const hiStart = Math.max(1, Math.floor(1200 / binHz));
+      const hiEnd = Math.min(freqBuf.length - 1, Math.ceil(3500 / binHz));
+      let loSum = 0, hiSum = 0;
+      for (let i = loStart; i <= loEnd; i++) loSum += freqBuf[i];
+      for (let i = hiStart; i <= hiEnd; i++) hiSum += freqBuf[i];
+      const loAvg = loSum / Math.max(1, loEnd - loStart + 1);
+      const hiAvg = hiSum / Math.max(1, hiEnd - hiStart + 1);
+      const wAlpha = 1 - Math.exp(-dt / 0.070);
+      widthSmooth += wAlpha * (((hiAvg + 8) / (loAvg + hiAvg + 16)) - widthSmooth);
+
+      // Real-time pitch (F0) prosody relative to speaker's running baseline
+      let pTgt = 0;
+      if (rms > floor * 1.4) {
+        const f0 = estimateF0Hz(timeBuf, sr);
+        if (f0 !== null) {
+          f0Base += (1 - Math.exp(-dt / 1.8)) * (f0 - f0Base);
+          pTgt = Math.max(-1, Math.min(1, (f0 - f0Base) / Math.max(20, 0.28 * f0Base)));
+        }
+      }
+      pitchSmoothRaw += (1 - Math.exp(-dt / 0.110)) * (pTgt - pitchSmoothRaw);
+
+      return { energy: envelope * 100, widthBias: widthSmooth, pitchNorm: pitchSmoothRaw };
+    }
+
+    let lastPlayback = null; // { blobUrl, cues, cleanText }
+
+    function stopAudio() {
+      clearCueTimers();
+      if (activeAudioEl) {
+        activeAudioEl.onended = null;
+        activeAudioEl.pause();
+        activeAudioEl.currentTime = 0;
+        activeAudioEl = null;
+      }
+      if (activeSourceNode) {
+        try { activeSourceNode.disconnect(); } catch (_) {}
+        activeSourceNode = null;
+      }
+      if (analyser) {
+        try { analyser.disconnect(); } catch (_) {}
+        analyser = null;
+      }
+      liveAudioActive = false;
+      synthSpeakUntil = 0;
+      envelope = 0;
+      f0Base = 135;
+      pitchSmoothRaw = 0;
+      state.energy = 0;
+      state.pitchNorm = 0;
+      state.gesture = 0;
+      state.expression = 0;
+      state.mode = 0;
+      anim.waveT = -1; anim.pointT = -1; anim.beatT = -1;
+      stopBtn.disabled = true;
+      syncActiveTagPills();
+    }
+
+    async function playAudio(url, cues = [], captionText = '') {
+      stopAudio();
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') await audioCtx.resume();
+
+      const el = new Audio(url);
+      const src = audioCtx.createMediaElementSource(el);
+      activeSourceNode = src;
+      analyser = audioCtx.createAnalyser();
+      // 2048 samples (~42.7ms at 48kHz) captures 4+ full cycles of Jarvis's ~100Hz voice for clean F0 pitch!
+      analyser.fftSize = 2048;
+      analyser.smoothingTimeConstant = 0.25;
+      timeBuf = new Float32Array(analyser.fftSize);
+      freqBuf = new Uint8Array(analyser.frequencyBinCount);
+      src.connect(analyser);
+      analyser.connect(audioCtx.destination);
+      activeAudioEl = el;
+      liveAudioActive = true;
+      stopBtn.disabled = false;
+      envelope = 0;
+      adaptivePeak = 0.12;
+      f0Base = 135;
+      pitchSmoothRaw = 0;
+      captionBar.textContent = state.captions ? captionText : '';
+      state.mode = 3;
+      pendingCues = [...cues].sort((a, b) => (a.time_s || 0) - (b.time_s || 0));
+
+      el.onended = () => {
+        clearCueTimers();
+        liveAudioActive = false;
+        stopBtn.disabled = true;
+        envelope = 0;
+        state.energy = 0;
+        state.pitchNorm = 0;
+        state.gesture = 0;
+        state.expression = 0;
+        state.mode = 0;
+        syncActiveTagPills();
+        cueTimers.push(setTimeout(() => { captionBar.textContent = ''; }, 1200));
+      };
+      await el.play();
+    }
+
+    let liveWs = null;
+    let liveMicStream = null, liveMicSource = null, liveMicProc = null, liveMuteGain = null;
+    let liveSources = [];
+    let liveNextPlayTime = 0;
+    let liveMuteMicUntil = 0; // Half-duplex echo guard: mute mic upload while Jarvis speaks + 350ms room-echo tail
+    let liveTurnComplete = false;
+    let liveTranscriptBuf = '';
+    let liveConnected = false;
+
+    function stopLivePlaybackQueue() {
+      for (const s of liveSources) { try { s.stop(); s.disconnect(); } catch (_) {} }
+      liveSources = [];
+      liveNextPlayTime = 0;
+      liveTurnComplete = false;
+      liveAudioActive = false;
+      envelope = 0;
+      state.energy = 0;
+      state.pitchNorm = 0;
+      anim.waveT = -1; anim.pointT = -1; anim.beatT = -1;
+    }
+
+    function endLiveSession() {
+      stopLivePlaybackQueue();
+      if (liveMicProc) { try { liveMicProc.disconnect(); } catch (_) {} liveMicProc = null; }
+      if (liveMuteGain) { try { liveMuteGain.disconnect(); } catch (_) {} liveMuteGain = null; }
+      if (liveMicSource) { try { liveMicSource.disconnect(); } catch (_) {} liveMicSource = null; }
+      if (liveMicStream) { liveMicStream.getTracks().forEach(tr => tr.stop()); liveMicStream = null; }
+      if (liveWs) {
+        liveWs.onopen = null;
+        liveWs.onmessage = null;
+        liveWs.onerror = null;
+        liveWs.onclose = null;
+        try { liveWs.close(); } catch (_) {}
+        liveWs = null;
+      }
+      liveConnected = false;
+      liveTranscriptBuf = '';
+      liveBtn.textContent = '🎙 Live';
+      liveBtn.classList.remove('active');
+      state.mode = 0;
+      state.expression = 0;
+      syncActiveTagPills();
+    }
+
+    function downsampleToInt16(float32, inRate, outRate) {
+      if (inRate === outRate) {
+        const out = new Int16Array(float32.length);
+        for (let i = 0; i < float32.length; i++) {
+          const s = Math.max(-1, Math.min(1, float32[i]));
+          out[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+        }
+        return out;
+      }
+      const ratio = inRate / outRate;
+      const newLen = Math.floor(float32.length / ratio);
+      const out = new Int16Array(newLen);
+      for (let i = 0; i < newLen; i++) {
+        const idx = Math.floor(i * ratio);
+        const s = Math.max(-1, Math.min(1, float32[idx]));
+        out[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+      }
+      return out;
+    }
+
+    function scheduleLivePcm24k(arrayBuffer) {
+      if (!audioCtx || !analyser) return;
+      const evenBytes = arrayBuffer.byteLength - (arrayBuffer.byteLength % 2);
+      if (evenBytes <= 0) return;
+      const int16 = new Int16Array(arrayBuffer, 0, evenBytes / 2);
+      const float32 = new Float32Array(int16.length);
+      for (let i = 0; i < int16.length; i++) float32[i] = int16[i] / 32768;
+
+      const buf = audioCtx.createBuffer(1, float32.length, 24000);
+      buf.copyToChannel(float32, 0);
+      const src = audioCtx.createBufferSource();
+      src.buffer = buf;
+      src.connect(analyser);
+
+      const now = audioCtx.currentTime;
+      // 80ms jitter cushion on turn start / underrun so mobile Tailscale never clips syllables
+      if (liveNextPlayTime < now + 0.015) liveNextPlayTime = now + 0.08;
+      src.start(liveNextPlayTime);
+      liveNextPlayTime += buf.duration;
+      // Keep mic muted through the end of this audio chunk + 350ms room-echo tail so phone speakers NEVER falsely barge-in!
+      liveMuteMicUntil = Math.max(liveMuteMicUntil, liveNextPlayTime + 0.35);
+      liveSources.push(src);
+      liveTurnComplete = false;
+      liveAudioActive = true;
+      state.mode = 3;
+
+      src.onended = () => {
+        liveSources = liveSources.filter(x => x !== src);
+        if (liveSources.length === 0 && liveTurnComplete && liveConnected) {
+          liveAudioActive = false;
+          envelope = 0;
+          state.energy = 0;
+          state.pitchNorm = 0;
+          state.mode = 1; // return smoothly to attentive LISTENING only after full turn finishes!
+        }
+      };
+    }
+
+    async function startLiveSession() {
+      if (liveConnected) { endLiveSession(); return; }
+      stopAudio();
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') await audioCtx.resume();
+
+      analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 2048;
+      analyser.smoothingTimeConstant = 0.25;
+      timeBuf = new Float32Array(analyser.fftSize);
+      freqBuf = new Uint8Array(analyser.frequencyBinCount);
+      analyser.connect(audioCtx.destination);
+      f0Base = 135; pitchSmoothRaw = 0; envelope = 0; adaptivePeak = 0.12;
+
+      const model = LIVE_MODELS[liveModelIdx].id;
+      const liveVoice = LIVE_VOICES[liveVoiceIdx];
+      const wsProto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const wsUrl = `${wsProto}//${location.host}/ws/live?model=${encodeURIComponent(model)}&voice=${encodeURIComponent(liveVoice)}`;
+      liveBtn.textContent = 'Connecting…';
+      showToast(`Connecting to ${model}…`);
+      state.mode = 2;
+
+      const ws = new WebSocket(wsUrl);
+      ws.binaryType = 'arraybuffer';
+      liveWs = ws;
+
+      ws.onmessage = (ev) => {
+        if (liveWs !== ws) return;
+        if (ev.data instanceof ArrayBuffer) {
+          scheduleLivePcm24k(ev.data);
+          return;
+        }
+        try {
+          const msg = JSON.parse(ev.data);
+          if (msg.type === 'ready') {
+            liveConnected = true;
+            liveBtn.textContent = '⏹ End Live';
+            liveBtn.classList.add('active');
+            state.mode = 1;
+            anim.waveT = 0; // friendly greeting wave when session opens!
+            showToast(`Live with ${msg.model} (${msg.voice})`);
+          } else if (msg.type === 'interrupted') {
+            stopLivePlaybackQueue();
+            liveTranscriptBuf = '';
+            state.mode = 1;
+          } else if (msg.type === 'transcript') {
+            if (msg.role === 'model') {
+              liveTranscriptBuf += msg.text;
+              if (state.captions) captionBar.textContent = liveTranscriptBuf.slice(-140);
+            } else if (msg.role === 'user') {
+              liveTranscriptBuf = '';
+            }
+          } else if (msg.type === 'turn_complete') {
+            liveTurnComplete = true;
+            liveTranscriptBuf = '';
+            if (liveSources.length === 0 && liveConnected) {
+              liveAudioActive = false;
+              envelope = 0;
+              state.energy = 0;
+              state.pitchNorm = 0;
+              state.mode = 1;
+            }
+          } else if (msg.type === 'error') {
+            showToast(msg.message || 'Live error', { error: true });
+            endLiveSession();
+          }
+        } catch (_) {}
+      };
+
+      ws.onerror = () => { if (liveWs !== ws) return; showToast('Live WebSocket error', { error: true }); endLiveSession(); };
+      ws.onclose = () => { if (liveWs !== ws) return; if (liveConnected) endLiveSession(); };
+
+      // Attach microphone stream if browser allows (requires HTTPS or localhost)
+      if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({
+            audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+          });
+          if (liveWs !== ws) { stream.getTracks().forEach(tr => tr.stop()); return; }
+          liveMicStream = stream;
+          liveMicSource = audioCtx.createMediaStreamSource(stream);
+          liveMicProc = audioCtx.createScriptProcessor(4096, 1, 1);
+          liveMicProc.onaudioprocess = (e) => {
+            if (!liveWs || liveWs.readyState !== WebSocket.OPEN) return;
+            // Half-duplex speaker-echo protection: while Jarvis is speaking (+ 350ms room echo tail),
+            // do NOT stream speaker bleed back into Gemini's VAD (prevents false mid-sentence truncation on phone speakers!)
+            if (liveSources.length > 0 || (audioCtx && audioCtx.currentTime < liveMuteMicUntil)) {
+              return;
+            }
+            const ch = e.inputBuffer.getChannelData(0);
+            const pcm16 = downsampleToInt16(ch, audioCtx.sampleRate, 16000);
+            liveWs.send(pcm16.buffer);
+          };
+          liveMicSource.connect(liveMicProc);
+          // Connect to silent gain (held globally so GC never collects it!) so onaudioprocess fires without feedback
+          liveMuteGain = audioCtx.createGain();
+          liveMuteGain.gain.value = 0;
+          liveMicProc.connect(liveMuteGain);
+          liveMuteGain.connect(audioCtx.destination);
+        } catch (micErr) {
+          showToast('Live connected (text-only: mic needs HTTPS on mobile)', { error: false });
+        }
+      } else {
+        showToast('Live connected (text-only: open via HTTPS for phone mic)', { error: false });
+      }
+    }
+
+    liveBtn.addEventListener('click', () => startLiveSession());
+    liveModelBtn.addEventListener('click', () => {
+      liveModelIdx = (liveModelIdx + 1) % LIVE_MODELS.length;
+      liveModelBtn.textContent = LIVE_MODELS[liveModelIdx].label;
+      if (liveConnected) { endLiveSession(); startLiveSession(); }
+    });
+    liveVoiceBtn.addEventListener('click', () => {
+      liveVoiceIdx = (liveVoiceIdx + 1) % LIVE_VOICES.length;
+      liveVoiceBtn.textContent = LIVE_VOICES[liveVoiceIdx];
+      if (liveConnected) { endLiveSession(); startLiveSession(); }
+    });
+
+    async function speakText(rawText) {
+      const text = rawText.trim();
+      if (!text) return;
+      speakInput.blur(); // Drop mobile soft keyboard so Jarvis gets full stage while speaking
+      // If Gemini Live is connected, send text directly into the live session!
+      if (liveConnected && liveWs && liveWs.readyState === WebSocket.OPEN) {
+        liveTranscriptBuf = '';
+        state.mode = 2;
+        liveWs.send(JSON.stringify({ type: 'text', text }));
+        return;
+      }
+      if (speakAbort) speakAbort.abort();
+      speakAbort = new AbortController();
+      const signal = speakAbort.signal;
+      stopAudio();
+      speakBtn.disabled = true;
+      speakBtn.textContent = '…';
+      captionBar.textContent = state.captions ? 'Thinking…' : '';
+      state.mode = 2;
+      try {
+        const res = await fetch('/api/speak', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text, preset: state.preset }),
+          signal,
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'TTS failed');
+        const bin = atob(data.audio_b64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        if (lastPlayback && lastPlayback.blobUrl) URL.revokeObjectURL(lastPlayback.blobUrl);
+        const blobUrl = URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' }));
+        lastPlayback = { blobUrl, cues: data.cues || [], cleanText: data.clean_text || text };
+        replayBtn.disabled = false;
+        await playAudio(blobUrl, lastPlayback.cues, lastPlayback.cleanText);
+      } catch (err) {
+        if (err.name === 'AbortError') return;
+        showToast('Speech error: ' + err.message, { error: true });
+        captionBar.textContent = '';
+        state.mode = 0;
+      } finally {
+        speakBtn.disabled = false;
+        speakBtn.textContent = 'Speak';
+      }
+    }
+
+    async function exportTrial(rawText) {
+      const text = rawText.trim();
+      if (!text) {
+        showToast('Enter text first to export a video.', { error: true });
+        return;
+      }
+      stopAudio();
+      exportBtn.disabled = true;
+      speakBtn.disabled = true;
+      exportBtn.textContent = 'Rendering…';
+      statusPill.textContent = 'EXPORTING MP4…';
+      showToast('Rendering H.264 MP4…');
+      state.mode = 2;
+      try {
+        const res = await fetch('/api/export', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            text,
+            crop: state.crop,
+            theme: state.theme,
+            aspect: state.aspect,
+            preset: state.preset,
+            captions: state.captions,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Export failed');
+        showToast('Export ready:', { url: data.download_url, filename: data.filename, sizeKb: data.size_kb });
+        const a = document.createElement('a');
+        a.href = data.download_url;
+        a.download = data.filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      } catch (err) {
+        showToast('Export error: ' + err.message, { error: true });
+      } finally {
+        exportBtn.disabled = false;
+        speakBtn.disabled = false;
+        exportBtn.textContent = 'Export MP4';
+        state.mode = 0;
+      }
+    }
+
+    function autoGrowInput() {
+      speakInput.style.height = 'auto';
+      speakInput.style.height = Math.min(160, Math.max(76, speakInput.scrollHeight)) + 'px';
+    }
+    speakInput.addEventListener('input', autoGrowInput);
+    speakInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        speakText(speakInput.value);
+      }
+    });
+    speakForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      speakText(speakInput.value);
+    });
+    stopBtn.addEventListener('click', () => {
+      stopAudio();
+      captionBar.textContent = '';
+    });
+    replayBtn.addEventListener('click', () => {
+      if (lastPlayback) playAudio(lastPlayback.blobUrl, lastPlayback.cues, lastPlayback.cleanText);
+    });
+    exportBtn.addEventListener('click', () => exportTrial(speakInput.value));
+    document.querySelectorAll('[data-say]').forEach(btn =>
+      btn.addEventListener('click', () => {
+        speakInput.value = btn.dataset.say;
+        autoGrowInput();
+        speakText(btn.dataset.say);
+      })
+    );
+    const tagModeBtn = document.getElementById('tagModeBtn');
+    let tagTriggerLive = false;
+    let synthSpeakUntil = 0;
+
+    function triggerTagLive(rawTag) {
+      const name = rawTag.replace(/[\[\]]/g, '').toLowerCase();
+      const now = performance.now() / 1000;
+      if (name === 'wave') { anim.waveT = 0; anim.pointT = -1; anim.beatT = -1; }
+      else if (name === 'point') { anim.pointT = 0; anim.waveT = -1; anim.beatT = -1; }
+      else if (name === 'explain') { anim.beatT = 0; anim.beatAmp = 1.0; anim.beatWithArms = true; anim.beatSide = -anim.beatSide; anim.waveT = -1; anim.pointT = -1; }
+      else if (name === 'none') { anim.waveT = -1; anim.pointT = -1; anim.beatT = -1; }
+      else if (name === 'neutral') { state.expression = 0; }
+      else if (name === 'happy') { state.expression = 1; }
+      else if (name === 'curious') { state.expression = 2; }
+      else if (name === 'focused') { state.expression = 3; }
+      else if (name === 'empathetic' || name === 'warm' || name === 'sorry') { state.expression = 4; }
+      else if (name === 'surprised' || name === 'alert') { state.expression = 5; }
+      else if (name === 'idle') { synthSpeakUntil = 0; state.energy = 0; state.mode = 0; state.expression = 0; anim.waveT = -1; anim.pointT = -1; anim.beatT = -1; }
+      else if (name === 'listening') { synthSpeakUntil = 0; state.energy = 0; state.mode = 1; }
+      else if (name === 'thinking') { synthSpeakUntil = 0; state.energy = 0; state.mode = 2; anim.nextSaccadeAt = 0; }
+      else if (name === 'speaking') { state.mode = 3; if (!liveAudioActive) synthSpeakUntil = now + 1.8; }
+    }
+
+    const tagButtons = Array.from(document.querySelectorAll('[data-tag]'));
+    function syncActiveTagPills() {
+      const exprNames = ['[neutral]', '[happy]', '[curious]', '[focused]', '[empathetic]', '[surprised]'];
+      const modeNames = ['[idle]', '[listening]', '[thinking]', '[speaking]'];
+      for (const btn of tagButtons) {
+        const t = btn.dataset.tag;
+        const isActive = tagTriggerLive && (t === exprNames[state.expression] || t === modeNames[state.mode]);
+        btn.classList.toggle('active', isActive);
+      }
+    }
+
+    tagModeBtn.addEventListener('click', () => {
+      tagTriggerLive = !tagTriggerLive;
+      tagModeBtn.textContent = tagTriggerLive ? '⚡ Live' : 'Insert';
+      tagModeBtn.classList.toggle('live', tagTriggerLive);
+      syncActiveTagPills();
+    });
+
+    tagButtons.forEach(btn =>
+      btn.addEventListener('click', () => {
+        if (tagTriggerLive) {
+          triggerTagLive(btn.dataset.tag);
+          syncActiveTagPills();
+          return;
+        }
+        const tag = btn.dataset.tag + ' ';
+        const start = speakInput.selectionStart ?? speakInput.value.length;
+        const end = speakInput.selectionEnd ?? speakInput.value.length;
+        const val = speakInput.value;
+        const prefix = start > 0 && val[start - 1] !== ' ' ? ' ' : '';
+        speakInput.value = val.slice(0, start) + prefix + tag + val.slice(end);
+        autoGrowInput();
+        const caret = start + prefix.length + tag.length;
+        const isTouch = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+        if (!isTouch || document.activeElement === speakInput) {
+          speakInput.focus();
+          speakInput.setSelectionRange(caret, caret);
+        }
+      })
+    );
+    voiceBtn.addEventListener('click', () => {
+      voiceIdx = (voiceIdx + 1) % VOICES.length;
+      state.preset = VOICES[voiceIdx].id;
+      voiceBtn.textContent = VOICES[voiceIdx].label;
+    });
+    cropBtn.addEventListener('click', () => {
+      state.crop = state.crop === 'full' ? 'bust' : 'full';
+      cropBtn.textContent = state.crop === 'full' ? 'Full' : 'Bust';
+      syncCanvasSize();
+    });
+    aspectBtn.addEventListener('click', () => {
+      aspectIdx = (aspectIdx + 1) % ASPECTS.length;
+      state.aspect = ASPECTS[aspectIdx];
+      aspectBtn.textContent = state.aspect;
+      applyAspectBox();
+    });
+    themeBtn.addEventListener('click', () => {
+      state.theme = state.theme === 'dark' ? 'light' : 'dark';
+      themeBtn.textContent = state.theme === 'dark' ? 'Dark' : 'Light';
+      stageEl.className = 'stage ' + state.theme;
+    });
+    capBtn.addEventListener('click', () => {
+      state.captions = !state.captions;
+      capBtn.textContent = state.captions ? 'CC On' : 'CC Off';
+      if (!state.captions) captionBar.textContent = '';
+    });
+
+    function drawBallJoint(x, y, radius = 9.0, highlight = true) {
+      ctx.fillStyle = '#161512';
+      ctx.beginPath(); ctx.arc(x, y, radius, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#2e3642';
+      ctx.beginPath(); ctx.arc(x, y, Math.max(1, radius - 1.8), 0, Math.PI * 2); ctx.fill();
+      if (highlight) {
+        ctx.fillStyle = 'rgba(245, 236, 220, 0.22)';
+        ctx.beginPath(); ctx.arc(x - radius * 0.24, y - radius * 0.24, radius * 0.34, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    function drawPart(name, x, y) {
+      const img = parts[name];
+      if (!img || !img.complete) return;
+      ctx.drawImage(img, x, y, img.width * 0.5, img.height * 0.5);
+    }
+    function drawAnchoredHand(name, wx, wy, ox, oy, rotRad, scaleMul = 1.0) {
+      const img = parts[name];
+      if (!img || !img.complete) return;
+      const w = img.width * 0.5 * scaleMul, h = img.height * 0.5 * scaleMul;
+      ctx.save();
+      ctx.translate(wx, wy);
+      ctx.rotate(rotRad);
+      ctx.drawImage(img, -w * ox, -h * oy, w, h);
+      ctx.restore();
+    }
+    // Offscreen 2x Retina canvas for clean destination-out eye masks (no dark circles over the LED glow!)
+    const FACE_OX = 200, FACE_OY = 110, FACE_W = 160, FACE_H = 100, FACE_DPR = 2;
+    const faceCanvas = document.createElement('canvas');
+    faceCanvas.width = FACE_W * FACE_DPR;
+    faceCanvas.height = FACE_H * FACE_DPR;
+    const fctx = faceCanvas.getContext('2d');
+
+    function drawFace(eyeOx, eyeOy, eyeSx, eyeSy, open, wide, happyW, curiousW, focusedW, empatheticW = 0, surprisedW = 0, earGlow = 0, speakingW = null) {
+      const o = Math.max(0, Math.min(1, open));
+      const wFactor = Math.max(0, Math.min(1, wide));
+      const mouthVis = smoothstep(0.015, 0.14, o);
+      const liftW = speakingW === null ? mouthVis : Math.max(mouthVis, Math.min(1, Math.max(0, speakingW)));
+      const eyeLift = -5.2 * liftW;
+      const glowBoost = Math.max(0.78, Math.min(1.30, 1.0 + 0.14 * happyW + 0.26 * surprisedW - 0.16 * empatheticW));
+      const eyeColor = `rgb(${Math.min(255, Math.round(230 * (0.94 + 0.06 * glowBoost)))}, ${Math.min(255, Math.round(185 * (0.92 + 0.08 * glowBoost)))}, ${Math.min(255, Math.round(96 * (0.90 + 0.10 * glowBoost)))})`;
+
+      // 1. Subtle diagonal matte-glass visor sheen clipped cleanly inside the rounded visor
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(229.5, 134.5, 90.0, 51.0, 18.5);
+      ctx.clip();
+      const sg = ctx.createLinearGradient(229, 134, 266, 186);
+      sg.addColorStop(0.0, 'rgba(255, 250, 240, 0.0)');
+      sg.addColorStop(0.45, 'rgba(255, 250, 240, 0.048)');
+      sg.addColorStop(1.0, 'rgba(255, 250, 240, 0.0)');
+      ctx.fillStyle = sg;
+      ctx.beginPath();
+      ctx.moveTo(238, 134);
+      ctx.lineTo(264, 134);
+      ctx.lineTo(242, 186);
+      ctx.lineTo(229, 186);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+
+      // 2. Subtle terracotta ear-disk pulse (synced to speech energy / listening breath)
+      if (earGlow > 0.02) {
+        ctx.save();
+        ctx.shadowColor = `rgba(235, 102, 68, ${(Math.min(1, earGlow) * 0.72).toFixed(3)})`;
+        ctx.shadowBlur = 10;
+        ctx.fillStyle = `rgba(235, 102, 68, ${(Math.min(1, earGlow) * 0.45).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.ellipse(189.9, 159.6, 4.4, 10.6, -0.10, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      fctx.setTransform(FACE_DPR, 0, 0, FACE_DPR, 0, 0);
+      fctx.clearRect(0, 0, FACE_W, FACE_H);
+      fctx.globalCompositeOperation = 'source-over';
+      fctx.globalAlpha = 1;
+
+      const eyes = [
+        { cx: 255.2 + eyeOx - FACE_OX, cy: 160.4 + eyeLift + eyeOy - 1.5 * curiousW - FACE_OY, bw: 14.6 * (1 + 0.08 * curiousW), bh: 25.8 * (1 + 0.06 * curiousW) },
+        { cx: 301.2 + eyeOx - FACE_OX, cy: 159.4 + eyeLift + eyeOy + 1.0 * curiousW - FACE_OY, bw: 12.7 * (1 - 0.04 * curiousW), bh: 24.6 * (1 - 0.12 * curiousW) },
+      ];
+      for (const eye of eyes) {
+        const w = eye.bw * eyeSx * (1 + 0.11 * surprisedW);
+        const h = Math.max(2.4, eye.bh * eyeSy * (1 - 0.14 * focusedW - 0.06 * empatheticW + 0.20 * surprisedW));
+        fctx.globalCompositeOperation = 'source-over';
+        fctx.fillStyle = eyeColor;
+        fctx.beginPath();
+        fctx.roundRect(eye.cx - w * 0.5, eye.cy - h * 0.5, w, h, Math.min(w, h) * 0.5);
+        fctx.fill();
+
+        // Carve smooth rounded Happy ^ ^, Focused \ /, and Empathetic / \ masks transparently
+        fctx.globalCompositeOperation = 'destination-out';
+        if (happyW > 0.05 && eyeSy > 0.35) {
+          fctx.beginPath();
+          fctx.ellipse(eye.cx, eye.cy + h * 0.62 - 4.2 * happyW, w * 0.72, 7.4 * happyW, 0, 0, Math.PI * 2);
+          fctx.fill();
+        }
+        if (focusedW > 0.05 && eyeSy > 0.35) {
+          const isLeft = (eye.cx + FACE_OX) < 278.0;
+          const topY = eye.cy - h * 0.55 - 3.0;
+          const outerDrop = 2.8 * focusedW;
+          const innerDrop = 6.8 * focusedW;
+          const lx = eye.cx - w * 0.65, rx = eye.cx + w * 0.65;
+          const yL = eye.cy - h * 0.55 + (isLeft ? outerDrop : innerDrop);
+          const yR = eye.cy - h * 0.55 + (isLeft ? innerDrop : outerDrop);
+          fctx.beginPath();
+          fctx.moveTo(lx, topY); fctx.lineTo(rx, topY); fctx.lineTo(rx, yR); fctx.lineTo(lx, yL);
+          fctx.closePath();
+          fctx.fill();
+        }
+        if (empatheticW > 0.05 && eyeSy > 0.35) {
+          const isLeft = (eye.cx + FACE_OX) < 278.0;
+          const topY = eye.cy - h * 0.55 - 3.0;
+          const outerDrop = 7.2 * empatheticW;
+          const innerDrop = 1.8 * empatheticW;
+          const lx = eye.cx - w * 0.65, rx = eye.cx + w * 0.65;
+          const yL = eye.cy - h * 0.55 + (isLeft ? outerDrop : innerDrop);
+          const yR = eye.cy - h * 0.55 + (isLeft ? innerDrop : outerDrop);
+          fctx.beginPath();
+          fctx.moveTo(lx, topY); fctx.lineTo(rx, topY); fctx.lineTo(rx, yR); fctx.lineTo(lx, yL);
+          fctx.closePath();
+          fctx.fill();
+        }
+      }
+
+      // Composite eyes onto main canvas with mood-scaled warm amber LED glow
+      ctx.save();
+      ctx.shadowColor = `rgba(235, 184, 84, ${(Math.min(0.85, 0.60 * glowBoost)).toFixed(3)})`;
+      ctx.shadowBlur = 11 * glowBoost;
+      ctx.drawImage(faceCanvas, FACE_OX, FACE_OY, FACE_W, FACE_H);
+      ctx.restore();
+
+      // Expression-aware zero-ghost LED mouth (also allows rounded 'O' on strong Surprised!)
+      const effO = Math.max(o, 0.42 * surprisedW);
+      const effVis = Math.max(mouthVis, smoothstep(0.15, 0.55, surprisedW));
+      if (effVis > 0.01) {
+        const mx = 278.5 + eyeOx * 0.85, my = 175.5 + eyeOy * 0.55;
+        const mAlpha = Math.max(smoothstep(0.01, 0.055, o), smoothstep(0.15, 0.45, surprisedW));
+        const baseHw = 10.6 + 1.4 * happyW - 0.8 * focusedW - 1.0 * empatheticW + ((8.8 + 5.8 * wFactor) - 10.6) * Math.min(1, effO * 1.4);
+        const hw = baseHw * (1 - 0.16 * curiousW - 0.30 * surprisedW) * (0.25 + 0.75 * effVis);
+        const maxDrop = 9.6 - 3.0 * wFactor - 1.4 * focusedW - 1.0 * empatheticW + 1.0 * curiousW + 2.8 * surprisedW;
+        const curveBias = 2.4 + 2.2 * happyW - 2.6 * focusedW - 0.8 * curiousW - 0.9 * empatheticW - 1.2 * surprisedW;
+        const topY = my - (0.6 + 1.5 * effO + 0.9 * happyW - 0.9 * focusedW + 0.6 * surprisedW);
+        const topCtrlY = my + curveBias * (1 - effO) - 0.5 * effO;
+        const botCtrlY = my + Math.max(0, curveBias) + maxDrop * effO * effVis;
+
+        ctx.save();
+        ctx.globalAlpha = mAlpha;
+        ctx.shadowColor = `rgba(235, 184, 84, ${(Math.min(0.80, 0.55 * glowBoost)).toFixed(3)})`;
+        ctx.shadowBlur = 9 * glowBoost;
+        ctx.strokeStyle = eyeColor;
+        ctx.fillStyle = eyeColor;
+        ctx.lineWidth = 1.6 + 1.8 * effVis;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(mx - hw, topY);
+        ctx.quadraticCurveTo(mx, topCtrlY, mx + hw, topY);
+        ctx.quadraticCurveTo(mx, botCtrlY, mx - hw, topY);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    function smoothstep(a, b, x) {
+      const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+      return t * t * (3 - 2 * t);
+    }
+
+    const MODE_LABELS = ['IDLE', 'LISTENING', 'THINKING', 'SPEAKING'];
+    let lastTs = performance.now();
+
+    function renderFrame(ts) {
+      const dt = Math.min(0.05, (ts - lastTs) / 1000);
+      lastTs = ts;
+      const t = ts / 1000;
+
+      if (liveAudioActive) {
+        // Deterministic cue polling off activeAudioEl.currentTime (zero setTimeout drift!)
+        if (activeAudioEl && pendingCues.length > 0) {
+          const curT = activeAudioEl.currentTime || 0;
+          while (pendingCues.length > 0 && (pendingCues[0].time_s || 0) <= curT) {
+            const c = pendingCues.shift();
+            if (c.gesture === 0) { anim.waveT = -1; anim.pointT = -1; anim.beatT = -1; }
+            else if (c.gesture === 1) { anim.waveT = 0; anim.pointT = -1; anim.beatT = -1; }
+            else if (c.gesture === 2) { anim.beatT = 0; anim.beatAmp = 1.0; anim.beatWithArms = true; anim.beatSide = -anim.beatSide; anim.waveT = -1; anim.pointT = -1; }
+            else if (c.gesture === 3) { anim.pointT = 0; anim.waveT = -1; anim.beatT = -1; }
+            if (c.expression !== null && c.expression !== undefined) state.expression = c.expression;
+            if (c.mode !== null && c.mode !== undefined) state.mode = c.mode;
+          }
+        }
+        const feat = updateAudioFeatures(dt);
+        if (feat !== null) {
+          state.energy = feat.energy;
+          state.widthBias = feat.widthBias;
+          state.pitchNorm = feat.pitchNorm;
+        }
+      } else if (synthSpeakUntil > t) {
+        state.energy = 28 + 52 * Math.abs(Math.sin(t * 7.5)) * (0.65 + 0.35 * Math.sin(t * 13.0));
+        state.widthBias = 0.5 + 0.35 * Math.sin(t * 4.2);
+        state.pitchNorm = 0.45 * Math.sin(t * 3.1);
+      } else if (synthSpeakUntil > 0) {
+        synthSpeakUntil = 0;
+        state.energy = 0;
+        state.pitchNorm = 0;
+        if (state.mode === 3) state.mode = 0;
+        syncActiveTagPills();
+      } else {
+        state.pitchNorm = 0;
+      }
+      if (!exportBtn.disabled) statusPill.textContent = MODE_LABELS[state.mode];
+
+      // Framerate-independent exponential damping (identical at 24fps, 60Hz, and 120Hz!)
+      const lerp = (cur, tgt, rate) => cur + (tgt - cur) * (1 - Math.exp(-dt * rate));
+      anim.mouthOpen = lerp(anim.mouthOpen, state.energy / 100, 26);
+      anim.mouthWide = lerp(anim.mouthWide, state.widthBias, 14);
+      const spkTgt = (state.mode === 3 || anim.mouthOpen > 0.08) ? 1 : 0;
+      anim.speakingW = lerp(anim.speakingW, spkTgt, spkTgt > anim.speakingW ? 16 : 2.4);
+      anim.pitchSmooth = lerp(anim.pitchSmooth, state.pitchNorm, 9);
+      const arousalTgt = Math.min(1, 0.20 + 0.55 * anim.mouthOpen + 0.25 * Math.abs(anim.pitchSmooth) + 0.18 * anim.happyW + 0.25 * anim.surprisedW - 0.18 * anim.empatheticW);
+      anim.arousal = lerp(anim.arousal, arousalTgt, 3.2);
+
+      // Automatic prosody-to-emotion when no explicit expression tag is active!
+      const autoCurious = (state.expression === 0 && state.mode === 3) ? 0.42 * smoothstep(0.28, 0.75, anim.pitchSmooth) : 0;
+      const autoWarm = (state.expression === 0 && state.mode === 3) ? 0.24 * smoothstep(0.62, 0.90, anim.arousal) : 0;
+      anim.happyW = lerp(anim.happyW, state.expression === 1 ? 1 : autoWarm, 8);
+      anim.curiousW = lerp(anim.curiousW, state.expression === 2 ? 1 : autoCurious, 8);
+      anim.focusedW = lerp(anim.focusedW, state.expression === 3 ? 1 : 0, 8);
+      anim.empatheticW = lerp(anim.empatheticW, state.expression === 4 ? 1 : 0, 6.5);
+      anim.surprisedW = lerp(anim.surprisedW, state.expression === 5 ? 1 : 0, 14);
+
+      // Reactive Listening backchannel acknowledgment micro-nod every ~3s
+      if (state.mode === 1 && t >= anim.nextListenNodAt) {
+        anim.listenNodT = 0;
+        anim.nextListenNodAt = t + 2.8 + Math.random() * 1.4;
+      }
+      if (anim.listenNodT >= 0) {
+        anim.listenNodT += dt;
+        if (anim.listenNodT >= 0.52) anim.listenNodT = -1;
+      }
+
+      // Immediate up-right gaze on entering Thinking mode (no 1.6s wait!)
+      if (state.mode === 2 && anim.prevMode !== 2) {
+        anim.saccadeTargetX = 6.2;
+        anim.saccadeTargetY = -4.8;
+        anim.headTurnTarget = 0.65;
+        anim.nextSaccadeAt = t + 1.8;
+      }
+      anim.prevMode = state.mode;
+
+      // 1a. Prosody pause-driven gaze aversion & eye-contact lock on speech resume
+      if (state.mode === 3) {
+        if (anim.mouthOpen < 0.08) {
+          anim.pauseDur += dt;
+          if (anim.pauseDur >= 0.18 && anim.pauseDur <= 0.30 && !anim.wasPaused) {
+            anim.wasPaused = true;
+            anim.saccadeTargetX = Math.random() > 0.5 ? 3.4 : -3.4;
+            anim.saccadeTargetY = -1.2;
+            anim.headTurnTarget = anim.saccadeTargetX > 0 ? 0.25 : -0.25;
+          }
+        } else {
+          anim.pauseDur = 0;
+          if (anim.wasPaused && anim.mouthOpen > 0.20) {
+            anim.saccadeTargetX = 0;
+            anim.saccadeTargetY = -0.4;
+            anim.headTurnTarget = 0;
+            anim.wasPaused = false;
+          }
+        }
+      } else {
+        anim.pauseDur = 0;
+        anim.wasPaused = false;
+      }
+
+      // 1b. Prosody stress-scaled HEAD-FIRST nod + subtle torso lean (no arm flapping during normal speech!)
+      if (state.mode === 3 && anim.waveT < 0 && anim.pointT < 0) {
+        const risingRate = (anim.mouthOpen - anim.prevEnergy) / Math.max(1e-3, dt);
+        if (risingRate > 1.35 && anim.mouthOpen > 0.36 && (t - anim.lastBeatAt) > 0.95) {
+          anim.beatT = 0;
+          anim.beatAmp = Math.max(0.65, Math.min(1.25, 0.62 + 0.52 * anim.mouthOpen + 0.25 * Math.abs(anim.pitchSmooth)));
+          anim.beatWithArms = false;
+          anim.beatSide = -anim.beatSide;
+          anim.lastBeatAt = t;
+          anim.saccadeTargetX = anim.beatSide * 1.1;
+          anim.saccadeTargetY = -0.8 - 0.8 * Math.max(0, anim.pitchSmooth);
+          anim.headTurnTarget = anim.beatSide * 0.42;
+        }
+      }
+      anim.prevEnergy = anim.mouthOpen;
+
+      // 2. Natural quick eye saccades (fixate, then snap cleanly every 1.4..3.0s)
+      if (t >= anim.nextSaccadeAt) {
+        if (state.mode === 2) {
+          anim.saccadeTargetX = 6.2;
+          anim.saccadeTargetY = -4.8;
+          anim.headTurnTarget = 0.65;
+        } else if (state.mode === 3) {
+          anim.saccadeTargetX = (Math.random() - 0.5) * 4.0;
+          anim.saccadeTargetY = (Math.random() - 0.5) * 1.8;
+          anim.headTurnTarget = (Math.random() - 0.5) * 0.65;
+        } else {
+          anim.saccadeTargetX = (Math.random() - 0.5) * 3.0;
+          anim.saccadeTargetY = (Math.random() - 0.5) * 1.4;
+          anim.headTurnTarget = (Math.random() - 0.5) * 0.35;
+        }
+        anim.nextSaccadeAt = t + 1.4 + Math.random() * 1.6;
+      }
+      anim.saccadeX = lerp(anim.saccadeX, anim.saccadeTargetX, 24);
+      anim.saccadeY = lerp(anim.saccadeY, anim.saccadeTargetY, 24);
+      anim.headTurn = lerp(anim.headTurn, anim.headTurnTarget + 0.55 * anim.curiousW + 0.35 * Math.max(0, anim.pitchSmooth), 4.8);
+
+      // 3. Natural eye blink with mood personality (slower soft blinks when empathetic, crisp when alert)
+      if (t >= anim.nextBlinkAt) {
+        anim.blinkDur = anim.empatheticW > 0.4 ? 0.25 : (anim.surprisedW > 0.3 ? 0.14 : 0.18);
+        anim.blinkTimer = anim.blinkDur;
+        anim.nextBlinkAt = t + (anim.empatheticW > 0.4 ? 3.8 : 3.0) + Math.random() * 1.8;
+      }
+      if (anim.blinkTimer > 0) {
+        anim.blinkTimer = Math.max(0, anim.blinkTimer - dt);
+        anim.eyeScaleY = 1 - 0.92 * Math.sin((1 - anim.blinkTimer / Math.max(0.08, anim.blinkDur)) * Math.PI);
+      } else {
+        anim.eyeScaleY = 1;
+      }
+
+      // 4. Whole-body mood posture & arousal-scaled sway
+      const swayScale = Math.max(0.45, 1.0 - 0.52 * anim.focusedW - 0.25 * anim.empatheticW + 0.25 * anim.arousal);
+      const idleSway = 0.015 * swayScale * Math.sin(t * (0.85 - 0.15 * anim.empatheticW)) + 0.018 * anim.empatheticW;
+      const restALU = -0.10 + 0.024 * Math.sin(t * 1.15);
+      const restALF = -0.22 + 0.022 * Math.sin(t * 1.15 - 0.5);
+      const restWL = 0.05;
+      const restARU = 0.08 + 0.020 * Math.sin(t * 1.15 - 0.9);
+      const restARF = 0.18 + 0.018 * Math.sin(t * 1.15 - 1.3);
+      const restWR = -0.05;
+
+      let tgtTorso = idleSway;
+      let tgtALU = restALU, tgtALF = restALF, tgtWL = restWL;
+      let tgtARU = restARU, tgtARF = restARF, tgtWR = restWR;
+      if (state.mode === 2) {
+        tgtTorso = idleSway - 0.028;
+        tgtALU = 0.42;
+        tgtALF = -1.62;
+        tgtWL = -0.18;
+      }
+      let showWaveHand = false, showPointHand = false;
+
+      if (anim.waveT >= 0) {
+        anim.waveT += dt;
+        const wt = anim.waveT;
+        // Bent-elbow entry (forearm leads up) and tucked exit (upper arm drops first, zero 55-deg plank!)
+        const ant = wt < 0.12 ? Math.sin(Math.min(1, wt / 0.12) * Math.PI) * -0.06 : 0;
+        const upEnv = smoothstep(0.06, 0.30, wt) * (1 - smoothstep(1.00, 1.34, wt));
+        const foreEnv = smoothstep(0.0, 0.22, wt) * (1 - smoothstep(0.96, 1.24, wt));
+        const tuck = smoothstep(1.02, 1.26, wt) * (1 - smoothstep(1.30, 1.56, wt));
+        showWaveHand = foreEnv > 0.44;
+        const wavePhase = Math.max(0, wt - 0.22) * Math.PI * 3.4;
+        const waveEnv = smoothstep(0.18, 0.32, wt) * (1 - smoothstep(0.92, 1.10, wt));
+        tgtTorso = idleSway + 0.036 * upEnv + ant * 0.25;
+        tgtALU = restALU * (1 - upEnv) + (1.18 + 0.04 * Math.sin(wavePhase)) * upEnv + ant;
+        tgtALF = restALF * (1 - foreEnv) + (1.42 + 0.20 * Math.sin(wavePhase) * waveEnv) * foreEnv - 0.36 * tuck;
+        tgtWL = restWL * (1 - foreEnv) + (0.18 + 0.22 * Math.sin(wavePhase - 0.55) * waveEnv) * foreEnv;
+        tgtARU = restARU - 0.07 * upEnv;
+        if (wt >= 1.58) anim.waveT = -1;
+      } else if (anim.pointT >= 0) {
+        anim.pointT += dt;
+        const pt = anim.pointT;
+        const ant = pt < 0.12 ? Math.sin(Math.min(1, pt / 0.12) * Math.PI) * 0.06 : 0;
+        const upEnv = smoothstep(0.04, 0.24, pt) * (1 - smoothstep(1.12, 1.52, pt));
+        const tuck = smoothstep(1.06, 1.32, pt) * (1 - smoothstep(1.34, 1.60, pt));
+        showPointHand = upEnv > 0.44;
+        if (pt >= 0.08 && pt <= 1.05) {
+          anim.saccadeTargetX = 5.0; anim.saccadeTargetY = -0.4; anim.headTurnTarget = 0.55;
+        } else if (pt > 1.05) {
+          anim.saccadeTargetX = 0; anim.saccadeTargetY = -0.3; anim.headTurnTarget = 0;
+        }
+        tgtTorso = idleSway + 0.034 * upEnv;
+        tgtALU = restALU + 0.10 * upEnv;
+        tgtALF = restALF - 0.24 * upEnv;
+        tgtARU = restARU * (1 - upEnv) - 0.92 * upEnv + ant;
+        tgtARF = restARF * (1 - upEnv) - 0.10 * upEnv + 0.34 * tuck;
+        tgtWR = restWR * (1 - upEnv) - 0.06 * upEnv;
+        if (pt >= 1.62) anim.pointT = -1;
+      } else if (anim.beatT >= 0) {
+        // Composed head-first emphasis during natural speech; subtle hand gesture only on explicit [explain]
+        anim.beatT += dt;
+        const bt = anim.beatT;
+        const env = smoothstep(0.0, 0.16, bt) * (1 - smoothstep(0.32, 0.78, bt)) * anim.beatAmp;
+        const lagEnv = smoothstep(0.06, 0.24, bt) * (1 - smoothstep(0.38, 0.82, bt)) * anim.beatAmp;
+        tgtTorso = idleSway + (anim.beatSide > 0 ? 0.022 : -0.020) * env;
+        if (anim.beatWithArms) {
+          if (anim.beatSide > 0) {
+            tgtALU = restALU + 0.26 * env;
+            tgtALF = restALF + 0.48 * env;
+            tgtWL = restWL + 0.18 * lagEnv;
+          } else {
+            tgtARU = restARU - 0.26 * env;
+            tgtARF = restARF - 0.48 * env;
+            tgtWR = restWR - 0.16 * lagEnv;
+          }
+        } else {
+          tgtALU = restALU + 0.03 * env;
+          tgtARU = restARU - 0.03 * env;
+        }
+        if (bt >= 0.84) { anim.beatT = -1; anim.beatWithArms = false; }
+      }
+
+      // 2nd-order damped spring integration (natural momentum, subtle overshoot, organic settle!)
+      anim.torsoLean = anim.spTorso.step(tgtTorso, dt);
+      anim.armLU = anim.spALU.step(tgtALU, dt);
+      anim.armLF = anim.spALF.step(tgtALF, dt);
+      anim.wristL = anim.spWL.step(tgtWL, dt);
+      anim.armRU = anim.spARU.step(tgtARU, dt);
+      anim.armRF = anim.spARF.step(tgtARF, dt);
+      anim.wristR = anim.spWR.step(tgtWR, dt);
+
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      if (loadedCount < PART_NAMES.length) {
+        requestAnimationFrame(renderFrame);
+        return;
+      }
+
+      const viewX = state.crop === 'bust' ? 40 : 0;
+      const viewY = state.crop === 'bust' ? 36 : 0;
+      const viewW = state.crop === 'bust' ? 432 : 512;
+      const viewH = state.crop === 'bust' ? 432 : 680;
+      const scale = Math.min(canvas.width / viewW, canvas.height / viewH);
+      const dx = (canvas.width - viewW * scale) * 0.5 - viewX * scale;
+      const dy = (canvas.height - viewH * scale) * 0.5 - viewY * scale;
+
+      const torsoBobY = -2.4 * (0.5 - 0.5 * Math.sin(t * (1.9 - 0.35 * anim.empatheticW))) - 1.8 * anim.happyW - 2.6 * anim.surprisedW;
+      const headBobY = -1.9 * (0.5 - 0.5 * Math.sin(t * 1.9 - 0.35)) - 1.6 * anim.mouthOpen - 1.6 * anim.happyW - 3.2 * anim.surprisedW;
+      const beatNod = anim.beatT >= 0 ? -0.065 * anim.beatAmp * smoothstep(0.0, 0.13, anim.beatT) * (1 - smoothstep(0.26, 0.62, anim.beatT)) : 0;
+      const listenNod = anim.listenNodT >= 0 ? 0.055 * Math.sin((anim.listenNodT / 0.52) * Math.PI) : 0;
+      const thinkTilt = state.mode === 2 ? 0.12 : 0;
+      const moodTilt = 0.075 * anim.empatheticW - 0.03 * anim.focusedW - 0.04 * anim.surprisedW;
+      const tgtHeadTilt = 0.08 * anim.headTurn + 0.09 * anim.curiousW + 0.075 * anim.pitchSmooth + thinkTilt + moodTilt - 0.045 * anim.mouthOpen + beatNod + listenNod;
+      const headTiltRad = anim.spHead.step(tgtHeadTilt, dt);
+
+      // 2.5D head-turn parallax + pitch eye lift
+      const eyeOx = anim.saccadeX + anim.headTurn * 3.8;
+      const eyeOy = anim.saccadeY - 1.0 * anim.mouthOpen - 1.8 * Math.max(0, anim.pitchSmooth);
+      const eyeSx = state.mode === 1 ? 1.08 : 1.0 + 0.03 * anim.mouthOpen + 0.03 * Math.max(0, anim.pitchSmooth);
+
+      ctx.save();
+      ctx.translate(dx, dy);
+      ctx.scale(scale, scale);
+
+      if (state.crop === 'full') {
+        // GPU-friendly radial gradient ground shadow (fast on iOS Safari, no per-frame ctx.filter blur!)
+        ctx.save();
+        ctx.translate(262, 626);
+        ctx.scale(1, 0.14);
+        const sg = ctx.createRadialGradient(0, 0, 8, 0, 0, 108);
+        sg.addColorStop(0, state.theme === 'dark' ? 'rgba(4,6,9,0.62)' : 'rgba(30,26,22,0.22)');
+        sg.addColorStop(1, 'rgba(4,6,9,0)');
+        ctx.fillStyle = sg;
+        ctx.beginPath();
+        ctx.arc(0, 0, 108, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // 1. Legs & Pelvis with subtle grounded breathing micro-squash anchored at feet (y=626)
+      ctx.save();
+      ctx.translate(256, 626);
+      ctx.scale(1, 1 + 0.008 * Math.sin(t * 1.9));
+      ctx.translate(-256, -626);
+      drawPart('legs_pelvis', 178.5, 352.0);
+      ctx.restore();
+
+      ctx.save();
+      ctx.translate(256, 368 + torsoBobY);
+      ctx.rotate(anim.torsoLean);
+      ctx.translate(-256, -368);
+
+      // Subtle expressive shoulder micro-shrug on rising pitch/questions & emphasis
+      const prosodyShrug = -3.2 * Math.max(0, anim.pitchSmooth) - (anim.beatT >= 0 ? 1.8 * anim.beatAmp * smoothstep(0.0, 0.14, anim.beatT) * (1 - smoothstep(0.28, 0.65, anim.beatT)) : 0);
+      // 2a. Right arm + concentric shoulder socket, metallic elbow ball-joint & clean wrist
+      const shrugR = -5.5 * Math.max(0, Math.sin(-anim.armRU)) + prosodyShrug;
+      ctx.save();
+      ctx.translate(0, shrugR);
+      drawBallJoint(332, 266, 10.5, false);
+      ctx.translate(332, 266); ctx.rotate(anim.armRU); ctx.translate(-332, -266);
+      drawPart('arm_right_upper', 316.0, 254.0);
+      drawBallJoint(346, 330, 10.6, true);
+      ctx.translate(346, 330); ctx.rotate(anim.armRF); ctx.translate(-346, -330);
+      drawPart('arm_right_forearm', 326.0, 315.0);
+      if (!showPointHand) drawBallJoint(374, 386, 6.2, true);
+      ctx.translate(374, 386); ctx.rotate(anim.wristR); ctx.translate(-374, -386);
+      if (showPointHand) drawAnchoredHand('hand_point_right', 374, 386, 0.14, 0.50, Math.PI / 2, 1.08);
+      else drawPart('hand_right_relaxed', 354.0, 375.5);
+      ctx.restore();
+      ctx.save();
+      ctx.translate(0, shrugR);
+      const shRRot = Math.max(-0.42, Math.min(0.42, 0.32 * anim.armRU));
+      ctx.translate(332, 266); ctx.rotate(shRRot); ctx.translate(-332, -266);
+      drawPart('shoulder_right', 314.0, 228.5);
+      ctx.restore();
+
+      drawPart('torso', 177.0, 194.0);
+      if (state.mode === 2) {
+        const pulse = 0.5 + 0.5 * Math.sin(t * 5.2);
+        ctx.save();
+        ctx.shadowColor = `rgba(246, 138, 72, ${(0.60 + 0.40 * pulse).toFixed(3)})`;
+        ctx.shadowBlur = 13;
+        ctx.fillStyle = `rgba(246, 138, 72, ${(0.50 + 0.45 * pulse).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(304.4, 262.2, 8.2 + 3.0 * pulse, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = `rgba(255, 224, 150, ${(0.55 + 0.45 * pulse).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(304.4, 262.2, 4.0 + 1.2 * pulse, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      } else if (state.mode === 1) {
+        const pulse = 0.5 + 0.5 * Math.sin(t * 2.6);
+        ctx.save();
+        ctx.shadowColor = `rgba(235, 118, 72, ${(0.35 + 0.35 * pulse).toFixed(3)})`;
+        ctx.shadowBlur = 9;
+        ctx.fillStyle = `rgba(235, 118, 72, ${(0.28 + 0.32 * pulse).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(304.4, 262.2, 6.8 + 1.8 * pulse, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      } else if (anim.happyW > 0.35) {
+        ctx.save();
+        ctx.shadowColor = `rgba(245, 200, 108, ${(0.45 * anim.happyW).toFixed(3)})`;
+        ctx.shadowBlur = 9;
+        ctx.fillStyle = `rgba(245, 200, 108, ${(0.30 * anim.happyW).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(304.4, 262.2, 7.2 * anim.happyW, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // 2c. Left arm + concentric shoulder socket, metallic elbow ball-joint & clean wrist
+      const shrugL = -5.5 * Math.max(0, Math.sin(anim.armLU)) + prosodyShrug;
+      ctx.save();
+      ctx.translate(0, shrugL);
+      drawBallJoint(176, 266, 10.5, false);
+      ctx.translate(176, 266); ctx.rotate(anim.armLU); ctx.translate(-176, -266);
+      drawPart('arm_left_upper', 129.5, 255.0);
+      drawBallJoint(148, 330, 10.6, true);
+      ctx.translate(148, 330); ctx.rotate(anim.armLF); ctx.translate(-148, -330);
+      drawPart('arm_left_forearm', 117.0, 314.0);
+      if (!showWaveHand) drawBallJoint(135, 390, 6.2, true);
+      ctx.translate(135, 390); ctx.rotate(anim.wristL); ctx.translate(-135, -390);
+      if (showWaveHand) drawAnchoredHand('hand_wave_front', 135, 390, 0.46, 0.86, Math.PI);
+      else drawPart('hand_left_relaxed', 108.0, 384.5);
+      ctx.restore();
+      ctx.save();
+      ctx.translate(0, shrugL);
+      const shLRot = Math.max(-0.42, Math.min(0.42, 0.32 * anim.armLU));
+      ctx.translate(176, 266); ctx.rotate(shLRot); ctx.translate(-176, -266);
+      drawPart('shoulder_left', 151.5, 226.0);
+      ctx.restore();
+
+      ctx.save();
+      ctx.translate(256, 214 + headBobY);
+      ctx.rotate(headTiltRad);
+      ctx.translate(-256, -214);
+      drawPart('head', 177.5, 72.5);
+      const earGlow = state.mode === 1 ? (0.35 + 0.35 * Math.sin(t * 3.0)) : (anim.mouthOpen > 0.02 ? (0.18 + 0.68 * anim.mouthOpen) : 0);
+      drawFace(eyeOx, eyeOy, eyeSx, anim.eyeScaleY, anim.mouthOpen, anim.mouthWide, anim.happyW, anim.curiousW, anim.focusedW, anim.empatheticW, anim.surprisedW, earGlow, anim.speakingW);
+      ctx.restore();
+
+      ctx.restore();
+      ctx.restore();
+      requestAnimationFrame(renderFrame);
+    }
+
+    requestAnimationFrame(renderFrame);
+  </script>
+</body>
+</html>
