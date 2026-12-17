@@ -1,5 +1,6 @@
 package com.jarvis.app.ui.live
 
+import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -20,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -40,6 +42,7 @@ fun ReturnToLiveBar(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalJarvisColors.current
+    val view = LocalView.current
     val dotColor = when {
         ui.muted || ui.ringMuted -> colors.warning
         ui.state == LiveState.SPEAKING -> colors.warning
@@ -87,7 +90,10 @@ fun ReturnToLiveBar(
             modifier = Modifier
                 .clip(RoundedCornerShape(999.dp))
                 .background(MaterialTheme.colorScheme.error)
-                .clickable(onClick = onEndLive)
+                .clickable {
+                    view.performHapticFeedback(HapticFeedbackConstants.REJECT)
+                    onEndLive()
+                }
                 .padding(horizontal = 10.dp, vertical = 3.dp),
         ) {
             Text(

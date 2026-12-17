@@ -11,6 +11,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -51,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -72,6 +74,7 @@ import com.jarvis.app.ui.chat.attachments.AttachSheet
 import com.jarvis.app.ui.chat.attachments.attachmentFileProviderUri
 import com.jarvis.app.ui.chat.attachments.newCameraCaptureFile
 import com.jarvis.app.ui.theme.LocalJarvisColors
+import kotlinx.coroutines.delay
 
 /**
  * Full-screen Jarvis Live Mode surface featuring the native 60/120 Hz Compose [JarvisAvatar].
@@ -97,9 +100,37 @@ fun LiveScreen(
 
     var permissionDenied by remember { mutableStateOf(false) }
     var openTray by remember { mutableStateOf(LiveTray.NONE) }
+    var ending by remember { mutableStateOf(false) }
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
     var gestureSeq by remember { mutableIntStateOf(0) }
     var gestureTrigger by remember { mutableStateOf<Pair<Int, AvatarGesture>?>(null) }
+
+    val endAlpha by animateFloatAsState(
+        targetValue = if (ending) 0f else 1f,
+        animationSpec = tween(durationMillis = 240, easing = LinearOutSlowInEasing),
+        label = "live-end-alpha",
+    )
+    val endScale by animateFloatAsState(
+        targetValue = if (ending) 0.94f else 1f,
+        animationSpec = tween(durationMillis = 240, easing = LinearOutSlowInEasing),
+        label = "live-end-scale",
+    )
+
+    LaunchedEffect(ending) {
+        if (ending) {
+            delay(250L)
+            onClose()
+        }
+    }
+
+    val triggerEndCall: () -> Unit = {
+        if (!ending) {
+            view.performHapticFeedback(HapticFeedbackConstants.REJECT)
+            openTray = LiveTray.NONE
+            ending = true
+            controller.endSession()
+        }
+    }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia(),
@@ -222,6 +253,7 @@ fun LiveScreen(
 
     val userSpeaking = !ui.muted && !ui.ringMuted && ui.micLevel > 0.08f
     val stateLabel = when {
+        ending -> "Ended"
         permissionDenied -> "Microphone denied"
         ui.ringMuted -> "Paused for incoming call"
         ui.muted -> "Muted"
@@ -240,6 +272,11 @@ fun LiveScreen(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            .graphicsLayer {
+                alpha = endAlpha
+                scaleX = endScale
+                scaleY = endScale
+            }
             .windowInsetsPadding(WindowInsets.statusBars),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -460,10 +497,7 @@ fun LiveScreen(
                 }
             },
             onToggleMute = { controller.toggleMute() },
-            onEndCall = {
-                controller.endSession()
-                onClose()
-            },
+            onEndCall = triggerEndCall,
         )
 
         Spacer(Modifier.height(10.dp))
