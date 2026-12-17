@@ -1,9 +1,14 @@
 package com.jarvis.app.data.live
 
 import android.content.Context
+import android.net.Uri
+import com.jarvis.app.data.chat.MessagesApi
 import com.jarvis.app.data.events.EventStream
+import com.jarvis.app.data.network.AttachmentUploadSource
+import com.jarvis.app.data.network.NetworkOutcome
 import com.jarvis.app.data.session.SessionRepository
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,6 +32,8 @@ class LiveSessionController(
     private val sessionRepository: SessionRepository,
     private val eventStream: EventStream,
     httpClient: OkHttpClient,
+    private val messagesApi: MessagesApi? = null,
+    private val attachmentSource: AttachmentUploadSource? = null,
     private val defaultVoice: String = DEFAULT_VOICE,
 ) {
     private val client = LiveSessionClient(httpClient)
@@ -80,6 +87,14 @@ class LiveSessionController(
         _uiState.update { it.copy(audioRoute = next) }
     }
 
+    fun selectAudioOption(option: LiveAudioOption) {
+        audioEngine?.selectOption(option)
+    }
+
+    fun refreshAudioOptions() {
+        audioEngine?.refreshOptions()
+    }
+
     fun refreshAudioRoute() {
         audioEngine?.refreshRoute()
     }
@@ -88,10 +103,87 @@ class LiveSessionController(
         return client.sendJson("""{"type":"image_attachment","attachment_id":"$attachmentId"}""")
     }
 
+    /**
+     * Uploads a picked/captured image via `POST /v1/attachments` and immediately notifies
+     * Gemini 4 Live via `{"type":"image_attachment","attachment_id":...}` so Jarvis sees it natively.
+     */
+    fun uploadAndSendPhoto(uri: Uri) {
+        val api = messagesApi ?: return
+        val source = attachmentSource ?: return
+        scope.launch {
+            _uiState.update {
+                it.copy(
+                    uploadingAttachment = true,
+                    attachmentNotice = "Sharing photo…",
+                    lastSharedPhotoUri = uri.toString(),
+                )
+            }
+            val session = sessionRepository.currentSession()
+            if (session == null) {
+                _uiState.update { it.copy(uploadingAttachment = false, attachmentNotice = "Not signed in.") }
+                return@launch
+            }
+            val uriStr = uri.toString()
+            val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
+            val ext = mime.substringAfter('/', "jpg").substringBefore(';')
+            val filename = "live_photo_${System.currentTimeMillis()}.$ext"
+            val sizeBytes = runCatching {
+                context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length }
+            }.getOrNull()?.takeIf { it > 0L }
+
+            val outcome = runCatching {
+                api.uploadAttachment(
+                    baseUrl = session.connection.baseUrl,
+                    token = session.token,
+                    mimeType = mime,
+                    filename = filename,
+                    sizeBytes = sizeBytes,
+                    width = null,
+                    height = null,
+                    blurPreview = null,
+                    durationMs = null,
+                    openBytes = { source.open(uriStr) },
+                )
+            }.getOrNull()
+
+            when (outcome) {
+                is NetworkOutcome.Success -> {
+                    val sent = sendImageAttachment(outcome.body.id)
+                    _uiState.update {
+                        it.copy(
+                            uploadingAttachment = false,
+                            attachmentNotice = if (sent) "Photo shared with Jarvis" else "Live session not ready",
+                        )
+                    }
+                    delay(2_600L)
+                    _uiState.update { it.copy(attachmentNotice = null) }
+                }
+                else -> {
+                    _uiState.update {
+                        it.copy(uploadingAttachment = false, attachmentNotice = "Couldn't upload photo")
+                    }
+                    delay(2_600L)
+                    _uiState.update { it.copy(attachmentNotice = null) }
+                }
+            }
+        }
+    }
+
     fun endSession() {
         manualStop = true
-        teardownInternal()
+        val engineToStop = audioEngine
+        audioEngine = null
+        prosodyAnalyzer.reset(resetBaseline = true)
+        eventStream.setLiveForeground(false)
+        sseJob?.cancel()
+        sseJob = null
         _uiState.value = LiveUiState(state = LiveState.IDLE)
+        // Offload WS close + AudioRecord/AudioTrack teardown to IO so the hang-up animation
+        // runs at 120fps on the main thread with zero hitch.
+        scope.launch(Dispatchers.IO) {
+            client.close()
+            engineToStop?.stop()
+        }
     }
 
     private fun connectInternal(baseUrl: String, token: String, voice: String) {
@@ -114,8 +206,14 @@ class LiveSessionController(
             onExternalCallAnswered = {
                 scope.launch { endSession() }
             },
-            onRouteChanged = { route, btAvail ->
-                _uiState.update { it.copy(audioRoute = route, bluetoothAvailable = btAvail) }
+            onRouteChanged = { route, btAvail, options ->
+                _uiState.update {
+                    it.copy(
+                        audioRoute = route,
+                        bluetoothAvailable = btAvail,
+                        audioOptions = options,
+                    )
+                }
             },
         ).also { audioEngine = it }
 
@@ -184,7 +282,11 @@ class LiveSessionController(
                         val freshTurn = turnCompleted || lastTranscriptRole == "assistant"
                         turnCompleted = false
                         lastTranscriptRole = "user"
-                        val nextUser = if (freshTurn) event.text else (cur.userCaption + event.text)
+                        val nextUser = if (freshTurn) {
+                            event.text.trimStart()
+                        } else {
+                            appendTranscriptChunk(cur.userCaption, event.text)
+                        }
                         cur.copy(
                             userCaption = nextUser.takeLast(600),
                             assistantCaption = if (freshTurn) "" else cur.assistantCaption,
@@ -193,7 +295,11 @@ class LiveSessionController(
                         val freshAssistant = lastTranscriptRole == "user"
                         turnCompleted = false
                         lastTranscriptRole = "assistant"
-                        val nextAssistant = if (freshAssistant) event.text else (cur.assistantCaption + event.text)
+                        val nextAssistant = if (freshAssistant) {
+                            event.text.trimStart()
+                        } else {
+                            appendTranscriptChunk(cur.assistantCaption, event.text)
+                        }
                         cur.copy(assistantCaption = nextAssistant.takeLast(2000))
                     }
                 }
@@ -261,7 +367,24 @@ class LiveSessionController(
         sseJob = null
     }
 
+    fun dismissSharedPhoto() {
+        _uiState.update { it.copy(lastSharedPhotoUri = null, attachmentNotice = null) }
+    }
+
     companion object {
         const val DEFAULT_VOICE = "Charon"
+
+        /**
+         * Joins streaming ASR/TTS chunks without breaking mid-word tokens while inserting
+         * a missing space when a sentence-ending punctuation mark meets the next word directly.
+         */
+        internal fun appendTranscriptChunk(existing: String, chunk: String): String {
+            if (existing.isEmpty()) return chunk
+            if (chunk.isEmpty()) return existing
+            val last = existing.last()
+            val first = chunk.first()
+            val needsSpace = last in ".?!:," && !first.isWhitespace() && first.isLetterOrDigit()
+            return if (needsSpace) "$existing $chunk" else existing + chunk
+        }
     }
 }

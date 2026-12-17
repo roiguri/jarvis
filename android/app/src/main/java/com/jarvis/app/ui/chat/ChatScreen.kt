@@ -285,6 +285,7 @@ fun ChatScreen(
      */
     onComposerRequestApplied: () -> Unit = {},
     onOpenLive: (() -> Unit)? = null,
+    liveActive: Boolean = false,
 ) {
     val lazyPagingItems = viewModel.messages.collectAsLazyPagingItems()
     val listState = rememberLazyListState()
@@ -2007,6 +2008,7 @@ fun ChatScreen(
                     replyImageLoader = imageLoader,
                     onCancelReply = viewModel::cancelReply,
                     onStartLive = onOpenLive,
+                    liveActive = liveActive,
                     modifier = if (updateRequired) Modifier.blockedWhileStale() else Modifier,
                 )
 

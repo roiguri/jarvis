@@ -9,6 +9,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerFactory
 import com.jarvis.app.data.actions.ActionsApi
 import com.jarvis.app.data.actions.ActionsApiImpl
+import com.jarvis.app.data.actions.BlockActionCoordinator
 import com.jarvis.app.data.attachments.AttachmentSaver
 import com.jarvis.app.data.attachments.mediaStoreWriter
 import com.jarvis.app.data.apps.AppOrderStore
@@ -338,6 +339,14 @@ class AppContainer(context: Context) {
         )
     }
 
+    val blockActionCoordinator by lazy {
+        BlockActionCoordinator(
+            actionsApi = actionsApi,
+            sessionRepository = sessionRepository,
+            scope = appScope,
+        )
+    }
+
     val liveSessionController by lazy {
         LiveSessionController(
             context = appContext,
@@ -345,6 +354,8 @@ class AppContainer(context: Context) {
             sessionRepository = sessionRepository,
             eventStream = eventStream,
             httpClient = httpClient,
+            messagesApi = messagesApi,
+            attachmentSource = attachmentUploadSource,
         )
     }
 }

@@ -227,8 +227,13 @@ async def test_bridge_ask_jarvis_tool_ordering_no_double_flush_and_image_vision(
     )
     await bridge.run_session("live_02")
 
-    # Photo bytes sent to Gemini native vision
-    assert any("media" in inp for inp in gemini_session.realtime_inputs)
+    # Photo bytes sent to Gemini native vision via send_client_content
+    assert any(
+        getattr(part, "inline_data", None) is not None
+        for call in gemini_session.client_contents
+        for turn in (call.get("turns") or [])
+        for part in (getattr(turn, "parts", None) or [])
+    )
     # User utterance posted BEFORE run_turn; assistant result posted AFTER
     assert events.index("post:user") < events.index("run_turn:Check if Severance downloaded")
     assert events[-1] == "post:assistant"
@@ -318,3 +323,46 @@ def test_build_live_system_prompt_excludes_skills_and_flush_writes_pairs(monkeyp
     assert isinstance(msgs[1], AIMessage)
     assert "Hey Jarvis" in msgs[0].content
     assert msgs[1].content == "Hey Roi"
+
+
+@pytest.mark.asyncio
+async def test_proactive_voice_hook_injects_without_double_posting_and_is_error_safe() -> None:
+    from gateway.channels.jarvis_app.channel import JarvisAppChannel
+
+    hub_client = SimpleNamespace(
+        live_ws_url=lambda sid: f"ws://hub/bot/v1/live/{sid}",
+        ws_auth_headers=lambda: {"Authorization": "Bearer tok"},
+        send_message=AsyncMock(),
+    )
+    bridge = JarvisLiveBridge(
+        hub_client,
+        LiveCallbacks(
+            build_prompt=AsyncMock(return_value="p"),
+            run_turn=AsyncMock(return_value="ok"),
+            flush_turns=AsyncMock(return_value=0),
+        ),
+        api_key="test-key",
+    )
+    # Inactive bridge returns False cleanly
+    assert await bridge.inject_proactive("Meeting in 10 min", event="reminder") is False
+
+    # Active bridge injects client content and sets proactive_turn=True
+    fake_gemini = SimpleNamespace(send_client_content=AsyncMock())
+    state = {"user_buf": "", "assistant_buf": "", "used_tool": False, "proactive_turn": False}
+    bridge._active_gemini = fake_gemini
+    bridge._active_ws_closed = asyncio.Event()
+    bridge._active_state = state
+
+    assert await bridge.inject_proactive("Meeting in 10 min", event="reminder") is True
+    assert state["proactive_turn"] is True
+    fake_gemini.send_client_content.assert_awaited_once()
+
+    # Channel.send_to_owner posts to Hub and swallows any hook exception
+    async def _boom(text: str, event: str | None) -> None:
+        raise RuntimeError("ws dropped")
+
+    channel = JarvisAppChannel(hub_client, "owner", on_proactive_send=_boom)
+    await channel.send_to_owner("Take out trash", event="reminder")
+    await channel.send("owner", "Logged Test Form")
+    await asyncio.sleep(0)  # let fire-and-forget tasks run
+    assert hub_client.send_message.await_count == 2

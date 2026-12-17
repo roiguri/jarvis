@@ -45,4 +45,26 @@ class LiveProtocolTest {
         )
         assertNull(LiveSessionClient.parseControlEvent("not-json"))
     }
+
+    @Test
+    fun appendTranscriptChunkInsertsSpaceAfterSentencePunctuationOnly() {
+        assertEquals(
+            "Done. Here it is.",
+            LiveSessionController.appendTranscriptChunk("Done.", "Here it is."),
+        )
+        assertEquals(
+            "שלום! מה נשמע?",
+            LiveSessionController.appendTranscriptChunk("שלום!", "מה נשמע?"),
+        )
+        // Mid-word subword chunks are never split
+        assertEquals(
+            "working",
+            LiveSessionController.appendTranscriptChunk("work", "ing"),
+        )
+        // Existing space is not doubled
+        assertEquals(
+            "Done. Next",
+            LiveSessionController.appendTranscriptChunk("Done.", " Next"),
+        )
+    }
 }

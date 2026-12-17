@@ -30,6 +30,9 @@ interface MessageCache {
     /** The thread as a Paging source, for the scrolling list. Room invalidates it on every write. */
     fun pagingSource(): PagingSource<Int, CachedMessage>
 
+    /** Most recent synced messages (newest first) — observed by Live Mode's element dock. */
+    fun recentSyncedFlow(limit: Int = 20): Flow<List<CachedMessage>> = kotlinx.coroutines.flow.emptyFlow()
+
     /** The `since_id=` anchor: the newest message the hub knows we have. */
     suspend fun syncAnchor(): Int?
 
@@ -216,6 +219,8 @@ class RoomMessageCache(
     override suspend fun isEmpty(): Boolean = dao.count() == 0
 
     override fun pagingSource(): PagingSource<Int, CachedMessage> = dao.pagingSource()
+
+    override fun recentSyncedFlow(limit: Int): Flow<List<CachedMessage>> = dao.recentSyncedFlow(limit)
 
     // ------------------------------------------------------------------ cursors
 
