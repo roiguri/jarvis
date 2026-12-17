@@ -66,6 +66,8 @@ import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import com.jarvis.app.data.actions.BlockActionCoordinator
 import com.jarvis.app.data.cache.MessageCache
+import com.jarvis.app.data.live.LiveAvatarFraming
+import com.jarvis.app.data.live.LivePreferences
 import com.jarvis.app.data.live.LiveSessionController
 import com.jarvis.app.data.live.LiveState
 import com.jarvis.app.ui.chat.attachments.AttachSheet
@@ -89,6 +91,7 @@ fun LiveScreen(
     onMinimize: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    livePrefs: LivePreferences = LivePreferences(),
 ) {
     val ui by controller.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -290,10 +293,14 @@ fun LiveScreen(
                 .fillMaxWidth(),
             contentAlignment = Alignment.Center,
         ) {
+            val avatarCrop = when (livePrefs.framing) {
+                LiveAvatarFraming.BUST -> AvatarCrop.BUST_CHAT
+                LiveAvatarFraming.FULL -> AvatarCrop.FULL_BODY
+            }
             JarvisAvatar(
                 mode = avatarMode,
                 prosodyAnalyzer = controller.prosodyAnalyzer,
-                crop = AvatarCrop.BUST_CHAT,
+                crop = avatarCrop,
                 userMicLevel = if (ui.muted || ui.ringMuted) 0f else ui.micLevel,
                 gestureTrigger = gestureTrigger,
                 modifier = Modifier
@@ -348,7 +355,7 @@ fun LiveScreen(
                         )
                     }
                 }
-            } else {
+            } else if (livePrefs.captionsEnabled) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()

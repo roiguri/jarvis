@@ -27,6 +27,8 @@ import com.jarvis.app.data.apps.DataStoreAppsManifestStore
 import com.jarvis.app.data.apps.DataStoreCollectionLayoutStore
 import com.jarvis.app.data.apps.RoomAppQueryCache
 import com.jarvis.app.data.audio.AudioPlaybackController
+import com.jarvis.app.data.live.DataStoreLivePreferencesStore
+import com.jarvis.app.data.live.LivePreferencesStore
 import com.jarvis.app.data.live.LiveSessionController
 import com.jarvis.app.data.audio.RecordedAudioCache
 import com.jarvis.app.data.auth.AuthApi
@@ -347,6 +349,10 @@ class AppContainer(context: Context) {
         )
     }
 
+    val livePreferencesStore: LivePreferencesStore by lazy {
+        DataStoreLivePreferencesStore(appContext)
+    }
+
     val liveSessionController by lazy {
         LiveSessionController(
             context = appContext,
@@ -356,6 +362,7 @@ class AppContainer(context: Context) {
             httpClient = httpClient,
             messagesApi = messagesApi,
             attachmentSource = attachmentUploadSource,
+            preferencesStore = livePreferencesStore,
         )
     }
 }

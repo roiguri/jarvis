@@ -46,6 +46,7 @@ import com.jarvis.app.BuildConfig
 import com.jarvis.app.JarvisApplication
 import com.jarvis.app.data.composer.ComposerRequests
 import com.jarvis.app.data.connect.HealthApi
+import com.jarvis.app.data.live.LivePreferences
 import com.jarvis.app.data.navigation.NavigationIntent
 import com.jarvis.app.data.navigation.NavigationIntents
 import com.jarvis.app.ui.apps.AppCatalog
@@ -543,6 +544,7 @@ fun JarvisNavHost(
                     cancelAllNotifications = container.notifier::cancelAll,
                     nextAlarmStore = container.nextAlarmPreferenceStore,
                     nextAlarmSyncer = container.nextAlarmSyncer,
+                    livePreferencesStore = container.livePreferencesStore,
                     onSignOutLive = container.liveSessionController::endSession,
                 ),
             )
@@ -587,6 +589,9 @@ fun JarvisNavHost(
             val baseUrl by produceState<String?>(initialValue = null, container.sessionRepository) {
                 value = container.sessionRepository.currentSession()?.connection?.baseUrl
             }
+            val livePrefs by container.livePreferencesStore.prefs.collectAsStateWithLifecycle(
+                initialValue = LivePreferences(),
+            )
             LiveScreen(
                 controller = container.liveSessionController,
                 messageCache = container.messageCache,
@@ -595,6 +600,7 @@ fun JarvisNavHost(
                 attachmentBaseUrl = baseUrl,
                 onMinimize = { navController.popBackStack() },
                 onClose = { navController.popBackStack() },
+                livePrefs = livePrefs,
             )
         }
         composable<AppScreen>(
