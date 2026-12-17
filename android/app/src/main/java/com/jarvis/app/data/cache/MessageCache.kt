@@ -494,6 +494,7 @@ class RoomMessageCache(
         attachments = attachments,
         blocks = blocks,
         replyTo = replyTo,
+        source = source,
     )
 
     // A message the hub already stamped delivered arrives at ✓✓, not ✓ — true for a live

@@ -9,6 +9,8 @@
          CAMERA permission would imply the device must have one. -->
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <!-- Declaring this is what makes POST_NOTIFICATIONS grantable at all — by the system's
          runtime prompt or by `adb shell pm grant` — so a tickle's notification can actually
          post once it is. -->
