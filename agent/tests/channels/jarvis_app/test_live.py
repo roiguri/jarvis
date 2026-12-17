@@ -227,8 +227,13 @@ async def test_bridge_ask_jarvis_tool_ordering_no_double_flush_and_image_vision(
     )
     await bridge.run_session("live_02")
 
-    # Photo bytes sent to Gemini native vision
-    assert any("media" in inp for inp in gemini_session.realtime_inputs)
+    # Photo bytes sent to Gemini native vision via send_client_content
+    assert any(
+        getattr(part, "inline_data", None) is not None
+        for call in gemini_session.client_contents
+        for turn in (call.get("turns") or [])
+        for part in (getattr(turn, "parts", None) or [])
+    )
     # User utterance posted BEFORE run_turn; assistant result posted AFTER
     assert events.index("post:user") < events.index("run_turn:Check if Severance downloaded")
     assert events[-1] == "post:assistant"

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import io
 import json
 import logging
 import os
@@ -20,6 +21,11 @@ from google import genai
 from google.genai import types
 from websockets.asyncio.client import connect as ws_connect
 from websockets.exceptions import ConnectionClosed
+
+try:
+    from PIL import Image
+except ImportError:
+    Image = None
 
 from gateway.channels.jarvis_app.client import HubClient
 
@@ -44,6 +50,27 @@ class LiveCallbacks:
     build_prompt: Callable[[], Awaitable[str]]
     run_turn: Callable[[str, list[tuple[str, str]]], Awaitable[str]]
     flush_turns: Callable[[list[tuple[str, str]]], Awaitable[int]]
+
+
+def _prepare_live_jpeg(raw: bytes, max_edge: int = 1024) -> tuple[bytes, str]:
+    """Normalize any uploaded photo (PNG/WebP/high-res camera JPEG) into a <=1024px RGB JPEG."""
+    if Image is not None:
+        try:
+            with Image.open(io.BytesIO(raw)) as im:
+                im.load()
+                if im.mode != "RGB":
+                    im = im.convert("RGB")
+                im.thumbnail((max_edge, max_edge))
+                buf = io.BytesIO()
+                im.save(buf, format="JPEG", quality=85)
+                return buf.getvalue(), "image/jpeg"
+        except Exception:
+            pass
+    if raw[:8] == b"\x89PNG\r\n\x1a\n":
+        return raw, "image/png"
+    if raw[:4] == b"RIFF" and raw[8:12] == b"WEBP":
+        return raw, "image/webp"
+    return raw, "image/jpeg"
 
 
 def _is_meaningful(text: str | None) -> bool:
@@ -347,19 +374,32 @@ class JarvisLiveBridge:
                 return
             try:
                 raw_data = await self._hub.download_attachment(att_id)
-                data = raw_data[0] if isinstance(raw_data, tuple) else raw_data
-                if data[:8] == b"\x89PNG\r\n\x1a\n":
-                    mime_type = "image/png"
-                elif data[:4] == b"RIFF" and data[8:12] == b"WEBP":
-                    mime_type = "image/webp"
-                else:
-                    mime_type = "image/jpeg"
-                await gemini.send_realtime_input(media=types.Blob(data=data, mime_type=mime_type))
+                raw_bytes = raw_data[0] if isinstance(raw_data, tuple) else raw_data
+                img_bytes, mime_type = await asyncio.to_thread(_prepare_live_jpeg, raw_bytes)
+                # `gemini-4-live` ignores static images on `send_realtime_input(media/video=...)`;
+                # `send_client_content` with `Part.from_bytes` reliably delivers vision context.
+                await gemini.send_client_content(
+                    turns=[
+                        types.Content(
+                            role="user",
+                            parts=[
+                                types.Part.from_bytes(data=img_bytes, mime_type=mime_type),
+                                types.Part.from_text(
+                                    text=(
+                                        "[Roi just shared this photo with you. Briefly acknowledge "
+                                        "in one short sentence what you see so he knows you got it.]"
+                                    )
+                                ),
+                            ],
+                        )
+                    ],
+                    turn_complete=True,
+                )
                 pending_attachments.append(att_id)
                 logger.info(
-                    "live image_attachment %s sent to Gemini (%d bytes, %s)",
+                    "live image_attachment %s sent via client_content (%d bytes, %s)",
                     att_id,
-                    len(data),
+                    len(img_bytes),
                     mime_type,
                 )
             except Exception:
