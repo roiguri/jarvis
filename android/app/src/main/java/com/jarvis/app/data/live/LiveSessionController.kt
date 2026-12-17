@@ -35,7 +35,10 @@ class LiveSessionController(
     private var reconnectAttempts = 0
     private var manualStop = false
 
-    /** Optional hook for Slice 4's `PcmProsodyAnalyzer` to consume outgoing 24 kHz voice chunks. */
+    /** Causal 24 kHz prosody analyzer driving the native Compose `JarvisAvatar`. */
+    val prosodyAnalyzer: PcmProsodyAnalyzer = PcmProsodyAnalyzer()
+
+    /** Optional hook for additional outgoing 24 kHz voice consumers. */
     @Volatile
     var onAudioOutListener: ((ByteArray) -> Unit)? = null
 
@@ -49,6 +52,7 @@ class LiveSessionController(
         if (_uiState.value.isActive) return
         manualStop = false
         reconnectAttempts = 0
+        prosodyAnalyzer.reset(resetBaseline = true)
         _uiState.value = LiveUiState(state = LiveState.CONNECTING)
         scope.launch {
             val session = sessionRepository.currentSession()
@@ -129,6 +133,7 @@ class LiveSessionController(
             voice = voice,
             onAudioOut = { pcm24k ->
                 audioEngine?.writePlayback(pcm24k)
+                prosodyAnalyzer.feedPcm16(pcm24k)
                 onAudioOutListener?.invoke(pcm24k)
                 _uiState.update { cur ->
                     if (cur.state == LiveState.LISTENING || cur.state == LiveState.THINKING) {
@@ -181,7 +186,7 @@ class LiveSessionController(
                         lastTranscriptRole = "user"
                         val nextUser = if (freshTurn) event.text else (cur.userCaption + event.text)
                         cur.copy(
-                            userCaption = nextUser.takeLast(220),
+                            userCaption = nextUser.takeLast(600),
                             assistantCaption = if (freshTurn) "" else cur.assistantCaption,
                         )
                     } else {
@@ -189,14 +194,20 @@ class LiveSessionController(
                         turnCompleted = false
                         lastTranscriptRole = "assistant"
                         val nextAssistant = if (freshAssistant) event.text else (cur.assistantCaption + event.text)
-                        cur.copy(assistantCaption = nextAssistant.takeLast(260))
+                        cur.copy(assistantCaption = nextAssistant.takeLast(2000))
                     }
                 }
             }
             LiveControlEvent.Interrupted -> {
                 audioEngine?.flushPlayback()
+                prosodyAnalyzer.reset()
                 turnCompleted = false
-                _uiState.update { it.copy(state = LiveState.LISTENING) }
+                _uiState.update {
+                    it.copy(
+                        state = LiveState.LISTENING,
+                        interruptSeq = it.interruptSeq + 1,
+                    )
+                }
             }
             LiveControlEvent.TurnComplete -> {
                 turnCompleted = true
@@ -244,6 +255,7 @@ class LiveSessionController(
         client.close()
         audioEngine?.stop()
         audioEngine = null
+        prosodyAnalyzer.reset(resetBaseline = true)
         eventStream.setLiveForeground(false)
         sseJob?.cancel()
         sseJob = null

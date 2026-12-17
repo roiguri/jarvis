@@ -24,6 +24,16 @@ class DarkPaletteTest {
     private val shared = mapOf(
         "imageViewerPhotoChromeFill" to
             "chrome over a photo: the ground is the picture, so it is the same black wash in both themes",
+        "avatarAmber" to "physical avatar LED material drawn on Jarvis's dark visor in both themes",
+        "avatarAmberBright" to "physical avatar LED highlight drawn on Jarvis's dark visor in both themes",
+        "avatarAmberGlow" to "physical avatar LED bloom drawn on Jarvis's dark visor in both themes",
+        "avatarEarGlow" to "physical avatar terracotta ear-disk LED drawn over Jarvis's chassis in both themes",
+        "avatarChestPulse" to "physical avatar chest atom pulse drawn over Jarvis's torso in both themes",
+        "avatarChestCore" to "physical avatar chest atom core drawn over Jarvis's torso in both themes",
+        "avatarVisorSheen" to "physical avatar matte-glass visor reflection in both themes",
+        "avatarJointOuter" to "physical avatar metallic joint outer socket in both themes",
+        "avatarJointInner" to "physical avatar metallic joint inner ball in both themes",
+        "avatarJointHighlight" to "physical avatar metallic joint specular highlight in both themes",
     )
 
     /** Sub-AA by design in both themes; asserted nowhere as AA. */
