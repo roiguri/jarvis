@@ -21,6 +21,7 @@ from jarvis_bot_contract import (
     BOT_ATTACHMENTS_PATH,
     BOT_COMMANDS_PATH,
     BOT_EVENTS_PATH,
+    BOT_LIVE_SESSION_PATH,
     BOT_MESSAGE_PATCH_PATH,
     BOT_MESSAGES_PATH,
     BOT_SIGNALS_PATH,
@@ -69,14 +70,29 @@ class MessageAlreadyResolved(Exception):
 
 class HubClient:
     def __init__(self, base_url: str, token: str, *, poll_timeout: float = POLL_TIMEOUT_S) -> None:
+        self._base_url = base_url.rstrip("/")
+        self._token = token
         self._poll_timeout = poll_timeout
         self._client = httpx.AsyncClient(
-            base_url=base_url.rstrip("/"),
+            base_url=self._base_url,
             headers={"Authorization": f"Bearer {token}"},
             # Connect fails fast; the read window covers the long-poll plus slack.
             timeout=httpx.Timeout(10.0, read=poll_timeout + 5.0),
             limits=httpx.Limits(keepalive_expiry=KEEPALIVE_EXPIRY_S),
         )
+
+    def live_ws_url(self, session_id: str) -> str:
+        """Build the `ws://` or `wss://` URL for `/bot/v1/live/{session_id}`."""
+        if self._base_url.startswith("https://"):
+            ws_base = "wss://" + self._base_url[len("https://") :]
+        elif self._base_url.startswith("http://"):
+            ws_base = "ws://" + self._base_url[len("http://") :]
+        else:
+            ws_base = self._base_url
+        return ws_base + BOT_LIVE_SESSION_PATH.format(session_id=session_id)
+
+    def ws_auth_headers(self) -> dict[str, str]:
+        return {"Authorization": f"Bearer {self._token}"}
 
     async def aclose(self) -> None:
         await self._client.aclose()
