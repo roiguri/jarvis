@@ -293,24 +293,15 @@ private fun DrawScope.drawAvatarScene(
             }
         }
 
-        // 2b. Mechanical left-shoulder socket bridge (seals the torso armpit recess on light themes)
-        // followed by Torso + chest atom heartbeat glow.
-        drawOval(
-            color = colors.avatarJointOuter,
-            topLeft = Offset(172f, 244f),
-            size = Size(44f, 48f),
-        )
-        drawOval(
-            color = colors.avatarJointInner,
-            topLeft = Offset(174.5f, 246.5f),
-            size = Size(39f, 43f),
-        )
+        // 2b. Torso + chest atom heartbeat glow.
         drawPart(parts.torso, 177.0f, 194.0f)
         drawChestAtomGlow(frame, colors)
 
         // 2c. Left arm (viewer's left) + concentric shoulder socket, metallic elbow & wrist.
+        // Tucked +15px inward so shoulder_left sits flush against the torso symmetrically with shoulder_right.
+        val leftArmDx = 15.0f
         val shrugL = -5.5f * max(0f, sin(frame.armLU)) + frame.prosodyShrugY
-        translate(left = 0f, top = shrugL) {
+        translate(left = leftArmDx, top = shrugL) {
             drawBallJoint(176f, 266f, 10.5f, highlight = false, colors = colors)
             rotate(degrees = frame.armLU * RAD_TO_DEG, pivot = Offset(176f, 266f)) {
                 drawPart(parts.armLeftUpper, 129.5f, 255.0f)
@@ -338,7 +329,7 @@ private fun DrawScope.drawAvatarScene(
                 }
             }
         }
-        translate(left = 0f, top = shrugL) {
+        translate(left = leftArmDx, top = shrugL) {
             val shLRot = (0.32f * frame.armLU).coerceIn(-0.42f, 0.42f)
             rotate(degrees = shLRot * RAD_TO_DEG, pivot = Offset(176f, 266f)) {
                 drawPart(parts.shoulderLeft, 151.5f, 226.0f)

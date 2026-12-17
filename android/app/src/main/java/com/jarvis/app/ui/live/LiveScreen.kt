@@ -243,7 +243,7 @@ fun LiveScreen(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(132.dp)
+                .height(88.dp)
                 .padding(horizontal = 4.dp),
             contentAlignment = Alignment.TopCenter,
         ) {
