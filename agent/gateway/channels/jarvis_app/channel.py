@@ -190,6 +190,7 @@ class JarvisAppChannel(Channel):
     async def send(self, chat_id: str, text: str, *, reply_to: str | None = None) -> None:
         # One owner, one conversation — chat_id is not a routing key here.
         await self._client.send_message({"text": text})
+        self.notify_live(text, event="reply")
 
     async def send_media(
         self,

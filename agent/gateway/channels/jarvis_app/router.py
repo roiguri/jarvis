@@ -427,8 +427,7 @@ class JarvisAppInboundRouter:
         (submission text logged before the turn) guarding against a re-run
         double-logging.
         """
-        submission = render_submission(action.callback_id, action.values)
-        reply = await self._run_turn(submission, [])
+        await self._run_turn(render_submission(action.callback_id, action.values), [])
         try:
             await self._client.patch_message_state(action.message_id, "logged")
         except Exception:
@@ -436,9 +435,6 @@ class JarvisAppInboundRouter:
             # on pending, which a re-tap or a later sweep can settle — never
             # worth failing the consumed update over.
             logger.exception("jarvis-app PATCH logged failed for form %s", action.callback_id)
-        if hasattr(self._channel, "notify_live"):
-            summary = f"{submission}. {reply}" if reply else submission
-            self._channel.notify_live(summary, event="form_submission")
 
     async def _run_turn(
         self,
@@ -446,7 +442,7 @@ class JarvisAppInboundRouter:
         attachments: list[dict],
         *,
         reply_to: ReplyContext | None = None,
-    ) -> str | None:
+    ) -> None:
         # The hub carries no per-message user id (the bot token scopes the single
         # owner), so user_id/chat_id are placeholders — nothing downstream reads
         # them; the thread id is what namespaces the conversation.
@@ -464,7 +460,6 @@ class JarvisAppInboundRouter:
             reply = await self._on_message(inbound)
             if reply:
                 await self._channel.send(self._channel.owner_thread_id, reply)
-            return reply
         finally:
             # The beat exists only for the life of the turn — including the one
             # that raised, where a surviving task would report a dead agent as

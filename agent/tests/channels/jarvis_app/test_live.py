@@ -358,5 +358,6 @@ async def test_proactive_voice_hook_injects_without_double_posting_and_is_error_
 
     channel = JarvisAppChannel(hub_client, "owner", on_proactive_send=_boom)
     await channel.send_to_owner("Take out trash", event="reminder")
-    await asyncio.sleep(0)  # let fire-and-forget task run
-    hub_client.send_message.assert_awaited_once()
+    await channel.send("owner", "Logged Test Form")
+    await asyncio.sleep(0)  # let fire-and-forget tasks run
+    assert hub_client.send_message.await_count == 2
