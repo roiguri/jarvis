@@ -76,6 +76,10 @@ class LiveSessionController(
         _uiState.update { it.copy(audioRoute = next) }
     }
 
+    fun refreshAudioRoute() {
+        audioEngine?.refreshRoute()
+    }
+
     fun sendImageAttachment(attachmentId: String): Boolean {
         return client.sendJson("""{"type":"image_attachment","attachment_id":"$attachmentId"}""")
     }

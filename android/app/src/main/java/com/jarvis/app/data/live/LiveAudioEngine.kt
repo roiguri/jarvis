@@ -103,8 +103,6 @@ class LiveAudioEngine(
             modeListener = listener
             audioManager.addOnModeChangedListener(modeExecutor, listener)
 
-            applyInitialRoute()
-
             val minRecBuf = AudioRecord.getMinBufferSize(
                 MIC_SAMPLE_RATE,
                 AudioFormat.CHANNEL_IN_MONO,
@@ -151,6 +149,7 @@ class LiveAudioEngine(
                 .build()
             track = audioTrack
             audioTrack.play()
+            applyInitialRoute()
 
             audioRecord.startRecording()
             captureThread = Thread(::captureLoop, "jarvis-live-mic").apply { start() }
@@ -186,6 +185,11 @@ class LiveAudioEngine(
                 if (running.get()) t.play()
             }
         }
+    }
+
+    fun refreshRoute() {
+        if (!running.get()) return
+        applyInitialRoute()
     }
 
     fun cycleRoute(): LiveAudioRoute {
@@ -323,7 +327,11 @@ class LiveAudioEngine(
             else -> LiveAudioRoute.SPEAKER
         }
         if (target != null) {
-            runCatching { audioManager.setCommunicationDevice(target) }
+            val ok = runCatching { audioManager.setCommunicationDevice(target) }.getOrDefault(false)
+            synchronized(playbackLock) {
+                runCatching { track?.preferredDevice = target }
+            }
+            Log.i(TAG, "Route -> $actualRoute (device=${target.type}, ok=$ok, avail=${devices.map { it.type }})")
         }
         onRouteChanged(actualRoute, hasBt)
     }

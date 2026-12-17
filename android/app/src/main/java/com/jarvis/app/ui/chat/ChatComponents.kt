@@ -570,11 +570,9 @@ fun MessageRow(
                 // eye scans down, and a pin never pushes them out of line with their neighbours.
                 if (pinned && isUser) PinnedMark(modifier = Modifier.padding(end = 8.dp))
                 if (source == "live") {
-                    Text(
-                        text = "Live · ",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.primary,
+                    LiveWaveMark(
+                        tint = colors.textQuaternary,
+                        modifier = Modifier.padding(end = 5.dp),
                     )
                 }
                 Text(
@@ -650,6 +648,27 @@ private fun Modifier.selectedTint(
 /** The pin glyph alone, in the accent — the quiet marker a pinned row carries beside its time.
  * No word on screen, so the word goes to TalkBack instead: the glyph is the only thing saying
  * this row is pinned. */
+@Composable
+private fun LiveWaveMark(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier.size(12.dp)) {
+        val stroke = size.width * 0.12f
+        val cy = size.height / 2f
+        val heights = floatArrayOf(0.30f, 0.62f, 0.90f, 0.62f, 0.30f)
+        val xs = floatArrayOf(0.14f, 0.32f, 0.50f, 0.68f, 0.86f)
+        for (i in heights.indices) {
+            val half = size.height * heights[i] / 2f
+            val x = size.width * xs[i]
+            drawLine(
+                color = tint,
+                start = Offset(x, cy - half),
+                end = Offset(x, cy + half),
+                strokeWidth = stroke,
+                cap = StrokeCap.Round,
+            )
+        }
+    }
+}
+
 @Composable
 private fun PinnedMark(modifier: Modifier = Modifier) {
     Icon(

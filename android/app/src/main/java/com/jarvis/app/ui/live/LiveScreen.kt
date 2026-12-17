@@ -85,10 +85,18 @@ fun LiveScreen(
     val micPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { grants ->
-        val micGranted = grants[Manifest.permission.RECORD_AUDIO] == true
-        if (micGranted) {
+        val hasMic = grants[Manifest.permission.RECORD_AUDIO] == true ||
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.RECORD_AUDIO,
+            ) == PackageManager.PERMISSION_GRANTED
+        if (hasMic) {
             permissionDenied = false
-            controller.startSession()
+            if (!controller.uiState.value.isActive) {
+                controller.startSession()
+            } else {
+                controller.refreshAudioRoute()
+            }
         } else {
             permissionDenied = true
         }
@@ -99,8 +107,15 @@ fun LiveScreen(
             context,
             Manifest.permission.RECORD_AUDIO,
         ) == PackageManager.PERMISSION_GRANTED
+        val hasBt = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.BLUETOOTH_CONNECT,
+        ) == PackageManager.PERMISSION_GRANTED
         if (hasMic) {
             controller.startSession()
+            if (!hasBt) {
+                micPermLauncher.launch(arrayOf(Manifest.permission.BLUETOOTH_CONNECT))
+            }
         } else {
             micPermLauncher.launch(
                 arrayOf(
