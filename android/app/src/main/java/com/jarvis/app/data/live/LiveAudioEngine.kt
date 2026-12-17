@@ -35,6 +35,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 class LiveAudioEngine(
     private val context: Context,
     private val onMicChunk: (ByteArray) -> Unit,
+    private val onMicLevel: (Float) -> Unit = {},
     private val onRingMuteChanged: (Boolean) -> Unit,
     private val onExternalCallAnswered: () -> Unit,
     private val onRouteChanged: (LiveAudioRoute, Boolean) -> Unit,
@@ -273,9 +274,31 @@ class LiveAudioEngine(
             val rec = record ?: break
             val read = rec.read(buf, 0, buf.size)
             if (read <= 0) continue
-            if (userMuted.get() || ringMuted.get()) continue
+            if (userMuted.get() || ringMuted.get()) {
+                onMicLevel(0f)
+                continue
+            }
+            onMicLevel(computePcm16Rms(buf, read))
             onMicChunk(buf.copyOf(read))
         }
+        onMicLevel(0f)
+    }
+
+    private fun computePcm16Rms(bytes: ByteArray, length: Int): Float {
+        val samples = length / 2
+        if (samples <= 0) return 0f
+        var sumSq = 0.0
+        var i = 0
+        while (i + 1 < length) {
+            val lo = bytes[i].toInt() and 0xFF
+            val hi = bytes[i + 1].toInt()
+            val sample = (hi shl 8) or lo
+            val norm = sample / 32768.0
+            sumSq += norm * norm
+            i += 2
+        }
+        val rms = kotlin.math.sqrt(sumSq / samples).toFloat()
+        return (rms * 5.5f).coerceIn(0f, 1f)
     }
 
     private fun applyInitialRoute() {

@@ -141,14 +141,17 @@ fun LiveScreen(
         else -> colors.textTertiary
     }
 
+    val userSpeaking = !ui.muted && !ui.ringMuted && ui.micLevel > 0.08f
     val stateLabel = when {
         permissionDenied -> "Microphone denied"
         ui.ringMuted -> "Paused for incoming call"
         ui.muted -> "Muted"
         ui.state == LiveState.CONNECTING -> "Connecting…"
         ui.state == LiveState.RECONNECTING -> "Reconnecting…"
+        ui.state == LiveState.THINKING && userSpeaking -> "Working · Hearing you"
         ui.state == LiveState.THINKING -> "Thinking…"
         ui.state == LiveState.SPEAKING -> "Speaking"
+        ui.state == LiveState.LISTENING && userSpeaking -> "Hearing you"
         ui.state == LiveState.LISTENING -> "Listening"
         ui.state == LiveState.ERROR -> ui.errorMessage ?: "Connection error"
         else -> "Live"
@@ -201,30 +204,54 @@ fun LiveScreen(
             ) {
                 LiveStateOrb(
                     state = ui.state,
+                    micLevel = if (ui.muted || ui.ringMuted) 0f else ui.micLevel,
                     accent = stateDotColor,
                     surface = MaterialTheme.colorScheme.surface,
                     border = colors.borderCard,
                 )
 
-                val caption = ui.assistantCaption.ifBlank { ui.userCaption }
-                Text(
-                    text = caption.ifBlank {
-                        if (ui.state == LiveState.ERROR || permissionDenied) {
-                            "Tap Retry below to reconnect."
-                        } else {
-                            ""
-                        }
-                    },
-                    fontSize = 14.sp,
-                    lineHeight = 20.sp,
-                    color = colors.textSecondary,
-                    textAlign = TextAlign.Center,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
+                // Dual live subtitles: always show both your turn and Jarvis's reply.
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp),
-                )
+                        .padding(horizontal = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (ui.userCaption.isNotBlank()) {
+                        Text(
+                            text = ui.userCaption.trim(),
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp,
+                            color = colors.textTertiary,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    if (ui.assistantCaption.isNotBlank()) {
+                        Text(
+                            text = ui.assistantCaption.trim(),
+                            fontSize = 15.sp,
+                            lineHeight = 21.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            textAlign = TextAlign.Center,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    } else if (ui.state == LiveState.ERROR || permissionDenied) {
+                        Text(
+                            text = "Tap Retry below to reconnect.",
+                            fontSize = 14.sp,
+                            lineHeight = 20.sp,
+                            color = colors.textSecondary,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
 
                 if (ui.state == LiveState.ERROR || permissionDenied) {
                     Box(
@@ -329,6 +356,7 @@ fun LiveScreen(
 @Composable
 private fun LiveStateOrb(
     state: LiveState,
+    micLevel: Float,
     accent: androidx.compose.ui.graphics.Color,
     surface: androidx.compose.ui.graphics.Color,
     border: androidx.compose.ui.graphics.Color,
@@ -350,9 +378,10 @@ private fun LiveStateOrb(
     Canvas(modifier = Modifier.size(168.dp)) {
         val center = Offset(size.width / 2f, size.height / 2f)
         val baseRadius = size.minDimension * 0.34f
+        val micBoost = 1f + micLevel * 0.28f
         drawCircle(
-            color = accent.copy(alpha = 0.16f),
-            radius = baseRadius * pulse * 1.25f,
+            color = accent.copy(alpha = (0.16f + micLevel * 0.22f).coerceAtMost(0.42f)),
+            radius = baseRadius * pulse * 1.25f * micBoost,
             center = center,
         )
         drawCircle(

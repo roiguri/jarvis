@@ -23,6 +23,7 @@ data class LiveUiState(
     val state: LiveState = LiveState.IDLE,
     val muted: Boolean = false,
     val ringMuted: Boolean = false,
+    val micLevel: Float = 0f,
     val audioRoute: LiveAudioRoute = LiveAudioRoute.SPEAKER,
     val bluetoothAvailable: Boolean = false,
     val userCaption: String = "",

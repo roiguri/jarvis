@@ -42,6 +42,9 @@ class LiveSessionController(
     private val _uiState = MutableStateFlow(LiveUiState())
     val uiState: StateFlow<LiveUiState> = _uiState.asStateFlow()
 
+    private var lastTranscriptRole: String? = null
+    private var turnCompleted = false
+
     fun startSession(voice: String = defaultVoice) {
         if (_uiState.value.isActive) return
         manualStop = false
@@ -87,6 +90,16 @@ class LiveSessionController(
         val engine = audioEngine ?: LiveAudioEngine(
             context = context,
             onMicChunk = { pcm -> client.sendMicPcm(pcm) },
+            onMicLevel = { level ->
+                _uiState.update { cur ->
+                    val smoothed = cur.micLevel * 0.55f + level * 0.45f
+                    if (kotlin.math.abs(smoothed - cur.micLevel) > 0.015f || (level == 0f && cur.micLevel != 0f)) {
+                        cur.copy(micLevel = if (level == 0f && smoothed < 0.02f) 0f else smoothed)
+                    } else {
+                        cur
+                    }
+                }
+            },
             onRingMuteChanged = { ringMuted ->
                 _uiState.update { it.copy(ringMuted = ringMuted) }
             },
@@ -159,21 +172,33 @@ class LiveSessionController(
             is LiveControlEvent.Transcript -> {
                 _uiState.update { cur ->
                     if (event.role == "user") {
-                        cur.copy(userCaption = (cur.userCaption + event.text).takeLast(220))
+                        val freshTurn = turnCompleted || lastTranscriptRole == "assistant"
+                        turnCompleted = false
+                        lastTranscriptRole = "user"
+                        val nextUser = if (freshTurn) event.text else (cur.userCaption + event.text)
+                        cur.copy(
+                            userCaption = nextUser.takeLast(220),
+                            assistantCaption = if (freshTurn) "" else cur.assistantCaption,
+                        )
                     } else {
-                        cur.copy(assistantCaption = (cur.assistantCaption + event.text).takeLast(260))
+                        val freshAssistant = lastTranscriptRole == "user"
+                        turnCompleted = false
+                        lastTranscriptRole = "assistant"
+                        val nextAssistant = if (freshAssistant) event.text else (cur.assistantCaption + event.text)
+                        cur.copy(assistantCaption = nextAssistant.takeLast(260))
                     }
                 }
             }
             LiveControlEvent.Interrupted -> {
                 audioEngine?.flushPlayback()
-                _uiState.update { it.copy(state = LiveState.LISTENING, assistantCaption = "") }
+                turnCompleted = false
+                _uiState.update { it.copy(state = LiveState.LISTENING) }
             }
             LiveControlEvent.TurnComplete -> {
+                turnCompleted = true
                 _uiState.update {
                     it.copy(
                         state = if (it.activeToolName != null) LiveState.THINKING else LiveState.LISTENING,
-                        userCaption = "",
                     )
                 }
             }
