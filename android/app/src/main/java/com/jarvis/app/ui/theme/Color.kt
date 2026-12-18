@@ -335,10 +335,23 @@ val FitnessStreak = Color(0xFFD2703A)
 
 /**
  * Native Jarvis Live avatar palette — the character's fixed physical material and LED colors
- * (amber visor LEDs, terracotta ear/chest glow, metallic joint sockets, matte-glass sheen).
+ * (warm cream cel-shaded armor, slate-blue headband/collar/knees, terracotta accents, dark visor,
+ * warm ink outlines, amber visor LEDs, metallic joint sockets, matte-glass sheen).
  * Fixed across light and dark themes except [AvatarGroundShadowLight]/[AvatarGroundShadowDark],
  * which adapt to the screen ground beneath Jarvis's feet.
  */
+val AvatarArmorHighlight = Color(0xFFF6ECDC)
+val AvatarArmorBase = Color(0xFFEEE1CE)
+val AvatarArmorShadow = Color(0xFFD8C1A2)
+val AvatarArmorDeepShadow = Color(0xFFC3AA8A)
+val AvatarSlateHighlight = Color(0xFF7B96B0)
+val AvatarSlateBase = Color(0xFF5A738C)
+val AvatarSlateShadow = Color(0xFF3C5166)
+val AvatarTerracotta = Color(0xFFB3533E)
+val AvatarTerracottaHighlight = Color(0xFFD67259)
+val AvatarVisorBase = Color(0xFF171611)
+val AvatarVisorTop = Color(0xFF27251E)
+val AvatarInk = Color(0xFF221F16)
 val AvatarAmber = Color(0xFFE6B960)
 val AvatarAmberBright = Color(0xFFFFF3C8)
 val AvatarAmberGlow = Color(0xFFEBB854)

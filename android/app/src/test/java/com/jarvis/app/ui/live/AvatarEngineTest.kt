@@ -86,4 +86,62 @@ class AvatarEngineTest {
         val loud = engineLoud.step(0.016f, AvatarMode.LISTENING, userMicLevel = 0.8f)
         assertTrue("Expected earGlow to boost on user mic speech", loud.earGlow > quiet.earGlow + 0.2f)
     }
+
+    @Test
+    fun thinkingAndPointingDrive25dYawPitchAndTorsoCoupling() {
+        val thinkEngine = AvatarEngine(Random(11))
+        var thinkFrame = thinkEngine.step(0.016f, AvatarMode.IDLE)
+        val restYaw = thinkFrame.headYaw
+        repeat(45) {
+            thinkFrame = thinkEngine.step(0.016f, AvatarMode.THINKING)
+        }
+        assertTrue("Expected thinking headYaw > restYaw, got ${thinkFrame.headYaw} vs $restYaw", thinkFrame.headYaw > restYaw + 0.25f)
+        assertTrue("Expected thinking headPitch upward (< -0.2), got ${thinkFrame.headPitch}", thinkFrame.headPitch < -0.2f)
+        assertTrue("Expected coupled torsoYaw > 0.2, got ${thinkFrame.torsoYaw}", thinkFrame.torsoYaw > 0.2f)
+
+        val pointEngine = AvatarEngine(Random(12))
+        pointEngine.triggerGesture(AvatarGesture.POINT)
+        var peakPointMorph = 0f
+        var sawIntermediateMorph = false
+        var pointFrame = pointEngine.step(0.016f, AvatarMode.SPEAKING)
+        repeat(70) {
+            pointFrame = pointEngine.step(0.016f, AvatarMode.SPEAKING)
+            if (pointFrame.pointHandMorph in 0.1f..0.85f) sawIntermediateMorph = true
+            if (pointFrame.pointHandMorph > peakPointMorph) peakPointMorph = pointFrame.pointHandMorph
+        }
+        assertTrue("Expected smooth intermediate pointHandMorph", sawIntermediateMorph)
+        assertTrue("Expected peak pointHandMorph > 0.85, got $peakPointMorph", peakPointMorph > 0.85f)
+        assertTrue("Expected pointing headYaw > 0.45, got ${pointFrame.headYaw}", pointFrame.headYaw > 0.45f)
+    }
+
+    @Test
+    fun waveHandMorphsSmoothlyAndBargeInSettlesWithSprings() {
+        val engine = AvatarEngine(Random(9))
+        engine.triggerGesture(AvatarGesture.WAVE)
+        var sawIntermediate = false
+        var peakMorph = 0f
+        var frame = engine.step(0.016f, AvatarMode.SPEAKING)
+        repeat(35) {
+            frame = engine.step(0.016f, AvatarMode.SPEAKING)
+            if (frame.waveHandMorph in 0.1f..0.85f) sawIntermediate = true
+            if (frame.waveHandMorph > peakMorph) peakMorph = frame.waveHandMorph
+        }
+        assertTrue("Expected smooth intermediate waveHandMorph", sawIntermediate)
+        assertTrue("Expected peak waveHandMorph > 0.85, got $peakMorph", peakMorph > 0.85f)
+
+        // Barge-in interruption: immediate gesture cancel, smooth spring settle of arm & hand morph.
+        val armAtCancel = frame.armLU
+        engine.triggerGesture(AvatarGesture.NONE_CANCEL)
+        val firstAfterCancel = engine.step(0.016f, AvatarMode.LISTENING)
+        assertFalse("Expected wave flag cleared immediately", firstAfterCancel.showWaveHand)
+        assertTrue(
+            "Expected spring-physics arm not to snap to rest in 1 frame",
+            kotlin.math.abs(firstAfterCancel.armLU - armAtCancel) < 0.25f,
+        )
+        repeat(80) {
+            frame = engine.step(0.016f, AvatarMode.LISTENING)
+        }
+        assertTrue("Expected arm settled back near rest (< 0.1), got ${frame.armLU}", frame.armLU < 0.1f)
+        assertTrue("Expected waveHandMorph settled near 0, got ${frame.waveHandMorph}", frame.waveHandMorph < 0.05f)
+    }
 }

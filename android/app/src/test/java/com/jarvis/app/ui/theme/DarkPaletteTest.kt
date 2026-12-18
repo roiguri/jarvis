@@ -24,6 +24,18 @@ class DarkPaletteTest {
     private val shared = mapOf(
         "imageViewerPhotoChromeFill" to
             "chrome over a photo: the ground is the picture, so it is the same black wash in both themes",
+        "avatarArmorHighlight" to "physical avatar warm cream armor highlight in both themes",
+        "avatarArmorBase" to "physical avatar warm cream armor base material in both themes",
+        "avatarArmorShadow" to "physical avatar warm cel-shading shadow in both themes",
+        "avatarArmorDeepShadow" to "physical avatar deep armor crease shadow in both themes",
+        "avatarSlateHighlight" to "physical avatar slate-blue headband/knee highlight in both themes",
+        "avatarSlateBase" to "physical avatar slate-blue headband/collar/knee/sole material in both themes",
+        "avatarSlateShadow" to "physical avatar slate-blue shaded underside in both themes",
+        "avatarTerracotta" to "physical avatar terracotta earcup/chest-badge accent in both themes",
+        "avatarTerracottaHighlight" to "physical avatar terracotta specular highlight in both themes",
+        "avatarVisorBase" to "physical avatar dark glass visor base in both themes",
+        "avatarVisorTop" to "physical avatar dark glass visor upper gradient in both themes",
+        "avatarInk" to "physical avatar warm dark ink outline in both themes",
         "avatarAmber" to "physical avatar LED material drawn on Jarvis's dark visor in both themes",
         "avatarAmberBright" to "physical avatar LED highlight drawn on Jarvis's dark visor in both themes",
         "avatarAmberGlow" to "physical avatar LED bloom drawn on Jarvis's dark visor in both themes",
