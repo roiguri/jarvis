@@ -48,8 +48,11 @@ data class AvatarFrame(
     val legBreathScaleY: Float,
     val torsoBobY: Float,
     val torsoLeanRad: Float,
+    val torsoYaw: Float = 0.14f,
     val headBobY: Float,
     val headTiltRad: Float,
+    val headYaw: Float = 0.18f,
+    val headPitch: Float = 0f,
     val prosodyShrugY: Float,
     val armLU: Float,
     val armLF: Float,
@@ -59,6 +62,8 @@ data class AvatarFrame(
     val wristR: Float,
     val showWaveHand: Boolean,
     val showPointHand: Boolean,
+    val waveHandMorph: Float = if (showWaveHand) 1f else 0f,
+    val pointHandMorph: Float = if (showPointHand) 1f else 0f,
     val eyeOx: Float,
     val eyeOy: Float,
     val eyeSx: Float,
@@ -150,9 +155,15 @@ class AvatarEngine(
     private var pauseDur = 0f
     private var wasPaused = false
 
-    // Exact spring constants from avatar/contract.json (v2.1.0).
+    private var waveHandMorph = 0f
+    private var pointHandMorph = 0f
+
+    // Exact spring constants + coupled 2.5D head/torso springs for organic follow-through & settle.
     private val spTorso = DampedSpring(0f, stiffness = 75f, damping = 14f)
+    private val spTorsoYaw = DampedSpring(0.14f, stiffness = 62f, damping = 13f)
     private val spHead = DampedSpring(0f, stiffness = 110f, damping = 16f)
+    private val spHeadYaw = DampedSpring(0.18f, stiffness = 92f, damping = 14.5f)
+    private val spHeadPitch = DampedSpring(0f, stiffness = 105f, damping = 15.5f)
     private val spALU = DampedSpring(-0.10f, stiffness = 95f, damping = 15f)
     private val spALF = DampedSpring(-0.22f, stiffness = 115f, damping = 15f)
     private val spWL = DampedSpring(0.05f, stiffness = 135f, damping = 14f)
@@ -367,6 +378,8 @@ class AvatarEngine(
 
         var showWaveHand = false
         var showPointHand = false
+        var tgtWaveMorph = 0f
+        var tgtPointMorph = 0f
 
         if (waveT >= 0f) {
             waveT += dt
@@ -376,6 +389,7 @@ class AvatarEngine(
             val foreEnv = smoothstep(0.0f, 0.22f, wt) * (1f - smoothstep(0.96f, 1.24f, wt))
             val tuck = smoothstep(1.02f, 1.26f, wt) * (1f - smoothstep(1.30f, 1.56f, wt))
             showWaveHand = foreEnv > 0.44f
+            tgtWaveMorph = smoothstep(0.18f, 0.52f, foreEnv)
             val wavePhase = max(0f, wt - 0.22f) * PI.toFloat() * 3.4f
             val waveEnv = smoothstep(0.18f, 0.32f, wt) * (1f - smoothstep(0.92f, 1.10f, wt))
             tgtTorso = idleSway + 0.036f * upEnv + ant * 0.25f
@@ -391,6 +405,7 @@ class AvatarEngine(
             val upEnv = smoothstep(0.04f, 0.24f, pt) * (1f - smoothstep(1.12f, 1.52f, pt))
             val tuck = smoothstep(1.06f, 1.32f, pt) * (1f - smoothstep(1.34f, 1.60f, pt))
             showPointHand = upEnv > 0.44f
+            tgtPointMorph = smoothstep(0.18f, 0.52f, upEnv)
             if (pt in 0.08f..1.05f) {
                 saccadeTargetX = 5.0f
                 saccadeTargetY = -0.4f
@@ -433,14 +448,25 @@ class AvatarEngine(
             }
         }
 
-        // 2nd-order damped spring integration.
+        // Smooth continuous hand pose morphs (no abrupt sprite swaps).
+        waveHandMorph = damp(waveHandMorph, tgtWaveMorph, 15f, dt).coerceIn(0f, 1f)
+        pointHandMorph = damp(pointHandMorph, tgtPointMorph, 15f, dt).coerceIn(0f, 1f)
+
+        // 2nd-order damped spring integration with hierarchical parent->child inertial follow-through.
         val torsoLean = spTorso.step(tgtTorso, dt)
-        val armLU = spALU.step(tgtALU, dt)
-        val armLF = spALF.step(tgtALF, dt)
-        val wristL = spWL.step(tgtWL, dt)
-        val armRU = spARU.step(tgtARU, dt)
-        val armRF = spARF.step(tgtARF, dt)
-        val wristR = spWR.step(tgtWR, dt)
+        val torsoFollow = (spTorso.vel * 0.032f).coerceIn(-0.08f, 0.08f)
+
+        val armLU = spALU.step(tgtALU - torsoFollow * 0.6f, dt)
+        val leftElbowLag = (-spALU.vel * 0.045f).coerceIn(-0.18f, 0.18f)
+        val armLF = spALF.step(tgtALF + leftElbowLag, dt)
+        val leftWristLag = (-spALF.vel * 0.055f).coerceIn(-0.22f, 0.22f)
+        val wristL = spWL.step(tgtWL + leftWristLag, dt)
+
+        val armRU = spARU.step(tgtARU - torsoFollow * 0.6f, dt)
+        val rightElbowLag = (-spARU.vel * 0.045f).coerceIn(-0.18f, 0.18f)
+        val armRF = spARF.step(tgtARF + rightElbowLag, dt)
+        val rightWristLag = (-spARF.vel * 0.055f).coerceIn(-0.22f, 0.22f)
+        val wristR = spWR.step(tgtWR + rightWristLag, dt)
 
         val torsoBobY = -2.4f * (0.5f - 0.5f * sin(t * (1.9f - 0.35f * empatheticW))) -
             1.8f * happyW - 2.6f * surprisedW
@@ -455,8 +481,29 @@ class AvatarEngine(
         val thinkTilt = if (mode == AvatarMode.THINKING) 0.12f else 0f
         val moodTilt = 0.075f * empatheticW - 0.03f * focusedW - 0.04f * surprisedW
         val tgtHeadTilt = 0.08f * headTurn + 0.09f * curiousW + 0.075f * pitchSmooth +
-            thinkTilt + moodTilt - 0.045f * mouthOpen + beatNod + listenNod
+            thinkTilt + moodTilt - 0.045f * mouthOpen + beatNod + listenNod - torsoFollow * 0.5f
         val headTiltRad = spHead.step(tgtHeadTilt, dt)
+
+        // 2.5D head yaw/pitch & coupled torso yaw (resting in Jarvis's canonical slight 3/4 stance).
+        val baseYaw = 0.18f
+        val gestureYaw = when {
+            waveT >= 0f -> -0.14f * smoothstep(0.06f, 0.30f, waveT) * (1f - smoothstep(1.00f, 1.34f, waveT))
+            pointT >= 0f -> 0.42f * smoothstep(0.04f, 0.24f, pointT) * (1f - smoothstep(1.12f, 1.52f, pointT))
+            mode == AvatarMode.THINKING -> 0.36f
+            else -> 0f
+        }
+        val tgtHeadYaw = (baseYaw + headTurn * 0.55f + gestureYaw).coerceIn(-0.85f, 0.95f)
+        val headYaw = spHeadYaw.step(tgtHeadYaw, dt).coerceIn(-1f, 1f)
+
+        val tgtTorsoYaw = (0.14f + (headYaw - baseYaw) * 0.38f + torsoLean * 1.4f).coerceIn(-0.55f, 0.65f)
+        val torsoYaw = spTorsoYaw.step(tgtTorsoYaw, dt).coerceIn(-0.7f, 0.7f)
+
+        val thinkPitch = if (mode == AvatarMode.THINKING) -0.34f else 0f
+        val tgtHeadPitch = (
+            thinkPitch - 0.16f * max(0f, pitchSmooth) - 0.10f * mouthOpen +
+                beatNod * 3.8f + listenNod * 3.4f - 0.12f * surprisedW + 0.08f * empatheticW
+            ).coerceIn(-0.65f, 0.65f)
+        val headPitch = spHeadPitch.step(tgtHeadPitch, dt).coerceIn(-0.8f, 0.8f)
 
         val eyeOx = saccadeX + headTurn * 3.8f
         val eyeOy = saccadeY - 1.0f * mouthOpen - 1.8f * max(0f, pitchSmooth)
@@ -484,8 +531,11 @@ class AvatarEngine(
             legBreathScaleY = 1f + 0.008f * sin(t * 1.9f),
             torsoBobY = torsoBobY,
             torsoLeanRad = torsoLean,
+            torsoYaw = torsoYaw,
             headBobY = headBobY,
             headTiltRad = headTiltRad,
+            headYaw = headYaw,
+            headPitch = headPitch,
             prosodyShrugY = prosodyShrug,
             armLU = armLU,
             armLF = armLF,
@@ -495,6 +545,8 @@ class AvatarEngine(
             wristR = wristR,
             showWaveHand = showWaveHand,
             showPointHand = showPointHand,
+            waveHandMorph = waveHandMorph,
+            pointHandMorph = pointHandMorph,
             eyeOx = eyeOx,
             eyeOy = eyeOy,
             eyeSx = eyeSx,
