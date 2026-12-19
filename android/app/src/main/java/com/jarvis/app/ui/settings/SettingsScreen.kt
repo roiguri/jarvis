@@ -55,12 +55,19 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.jarvis.app.BuildConfig
+import com.jarvis.app.data.live.LIVE_VOICE_OPTIONS
+import com.jarvis.app.data.live.LiveAvatarFraming
+import com.jarvis.app.data.live.LivePreferences
 import com.jarvis.app.data.theme.ThemeChoice
 import com.jarvis.app.ui.components.CONTENT_MAX_WIDTH
 import com.jarvis.app.ui.components.ConfirmDialog
+import com.jarvis.app.ui.components.GLYPH_AVATAR_FRAME
 import com.jarvis.app.ui.components.GLYPH_BELL
+import com.jarvis.app.ui.components.GLYPH_CAPTIONS
 import com.jarvis.app.ui.components.GLYPH_CHEVRON_RIGHT
 import com.jarvis.app.ui.components.GLYPH_MOON
+import com.jarvis.app.ui.components.GLYPH_VOICE_WAVE
+import com.jarvis.app.ui.components.SegmentedSwitch
 import com.jarvis.app.ui.components.SvgGlyph
 import com.jarvis.app.ui.components.TopBar
 import com.jarvis.app.ui.components.UnreadBackButton
@@ -86,6 +93,8 @@ fun SettingsScreen(
     val theme by viewModel.theme.collectAsStateWithLifecycle()
     val account by viewModel.state.collectAsStateWithLifecycle()
     val nextAlarm by viewModel.nextAlarm.collectAsStateWithLifecycle()
+    val livePrefs by viewModel.livePrefs.collectAsStateWithLifecycle()
+    var showVoicePicker by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
 
     LifecycleResumeEffect(Unit) {
@@ -128,6 +137,14 @@ fun SettingsScreen(
                 SectionLabel("APPEARANCE")
                 ThemeCard(selected = theme, onSelect = viewModel::selectTheme)
 
+                SectionLabel("LIVE")
+                LiveSettingsCard(
+                    prefs = livePrefs,
+                    onOpenVoicePicker = { showVoicePicker = true },
+                    onSelectFraming = viewModel::selectLiveFraming,
+                    onToggleCaptions = viewModel::toggleLiveCaptions,
+                )
+
                 SectionLabel("DEVICE")
                 NotificationsCard(
                     onClick = {
@@ -148,6 +165,174 @@ fun SettingsScreen(
             signingOut = account.signingOut,
             onConfirmed = viewModel::signOut,
         )
+    }
+
+    if (showVoicePicker) {
+        VoicePickerSheet(
+            currentVoice = livePrefs.voice,
+            onConfirm = { voice ->
+                viewModel.selectLiveVoice(voice)
+                showVoicePicker = false
+            },
+            onDismiss = { showVoicePicker = false },
+        )
+    }
+}
+
+@Composable
+private fun LiveSettingsCard(
+    prefs: LivePreferences,
+    onOpenVoicePicker: () -> Unit,
+    onSelectFraming: (LiveAvatarFraming) -> Unit,
+    onToggleCaptions: (Boolean) -> Unit,
+) {
+    val colors = LocalJarvisColors.current
+    val voiceTagline = LIVE_VOICE_OPTIONS.firstOrNull { it.id == prefs.voice }?.tagline
+    val voiceSubtitle = if (voiceTagline != null) "${prefs.voice} · $voiceTagline" else prefs.voice
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(CARD_SHAPE)
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, colors.borderField, CARD_SHAPE),
+    ) {
+        // 1. Voice picker row
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clickable(role = Role.Button, onClick = onOpenVoicePicker)
+                .padding(horizontal = 15.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(13.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(ICON_TILE)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.chipBackground),
+                contentAlignment = Alignment.Center,
+            ) {
+                SvgGlyph(pathData = GLYPH_VOICE_WAVE, size = 19.dp, tint = colors.iconPrimary)
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Voice",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+                Text(
+                    text = voiceSubtitle,
+                    fontSize = 12.5.sp,
+                    lineHeight = 16.sp,
+                    color = colors.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            SvgGlyph(
+                pathData = GLYPH_CHEVRON_RIGHT,
+                size = 19.dp,
+                tint = colors.textQuaternary,
+                strokeWidth = 2.2f,
+            )
+        }
+
+        HorizontalDivider(
+            color = colors.borderCard,
+            modifier = Modifier.padding(start = TILE_INDENT, end = 15.dp),
+        )
+
+        // 2. Avatar framing row (Bust | Full)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .padding(horizontal = 15.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(13.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(ICON_TILE)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.chipBackground),
+                contentAlignment = Alignment.Center,
+            ) {
+                SvgGlyph(pathData = GLYPH_AVATAR_FRAME, size = 19.dp, tint = colors.iconPrimary)
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Avatar framing",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+                Text(
+                    text = "Bust or full body",
+                    fontSize = 12.5.sp,
+                    lineHeight = 16.sp,
+                    color = colors.textSecondary,
+                )
+            }
+            SegmentedSwitch(
+                options = listOf(LiveAvatarFraming.BUST.label, LiveAvatarFraming.FULL.label),
+                selectedIndex = if (prefs.framing == LiveAvatarFraming.FULL) 1 else 0,
+                onSelect = { idx ->
+                    onSelectFraming(if (idx == 1) LiveAvatarFraming.FULL else LiveAvatarFraming.BUST)
+                },
+            )
+        }
+
+        HorizontalDivider(
+            color = colors.borderCard,
+            modifier = Modifier.padding(start = TILE_INDENT, end = 15.dp),
+        )
+
+        // 3. Live captions toggle row
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .toggleable(
+                    value = prefs.captionsEnabled,
+                    role = Role.Switch,
+                    onValueChange = onToggleCaptions,
+                )
+                .padding(horizontal = 15.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(13.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(ICON_TILE)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.chipBackground),
+                contentAlignment = Alignment.Center,
+            ) {
+                SvgGlyph(pathData = GLYPH_CAPTIONS, size = 19.dp, tint = colors.iconPrimary)
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Live captions",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+                Text(
+                    text = "Show live transcript below Jarvis",
+                    fontSize = 12.5.sp,
+                    lineHeight = 16.sp,
+                    color = colors.textSecondary,
+                )
+            }
+            Switch(
+                checked = prefs.captionsEnabled,
+                onCheckedChange = null,
+            )
+        }
     }
 }
 

@@ -1,6 +1,9 @@
 package com.jarvis.app.ui.settings
 
 import com.jarvis.app.data.auth.SignInResult
+import com.jarvis.app.data.live.LiveAvatarFraming
+import com.jarvis.app.data.live.LivePreferences
+import com.jarvis.app.data.live.LivePreferencesStore
 import com.jarvis.app.data.network.NetworkOutcome
 import com.jarvis.app.data.session.ActiveSession
 import com.jarvis.app.data.session.Connection
@@ -47,6 +50,20 @@ class SettingsViewModelTest {
         override val choice: Flow<ThemeChoice> = state
         override suspend fun set(choice: ThemeChoice) {
             state.value = choice
+        }
+    }
+
+    private class FakeLivePreferencesStore(initial: LivePreferences = LivePreferences()) : LivePreferencesStore {
+        private val state = MutableStateFlow(initial)
+        override val prefs: Flow<LivePreferences> = state
+        override suspend fun setVoice(voice: String) {
+            state.value = state.value.copy(voice = voice)
+        }
+        override suspend fun setFraming(framing: LiveAvatarFraming) {
+            state.value = state.value.copy(framing = framing)
+        }
+        override suspend fun setCaptionsEnabled(enabled: Boolean) {
+            state.value = state.value.copy(captionsEnabled = enabled)
         }
     }
 
@@ -146,12 +163,16 @@ class SettingsViewModelTest {
         alarmProvider: () -> Instant? = { alarm },
         signalsApi: SignalsApi = FakeSignalsApi(),
         onCancelWork: () -> Unit = {},
+        livePrefsStore: FakeLivePreferencesStore = FakeLivePreferencesStore(),
+        onSignOutLive: () -> Unit = {},
     ) = SettingsViewModel(
         themeStore = FakeThemeStore(ThemeChoice.System),
         sessionRepository = repo,
         cancelAllNotifications = onCancelAll,
         nextAlarmStore = alarmStore,
         nextAlarmSyncer = fakeSyncer(repo, alarmStore, alarmProvider, signalsApi, onCancelWork),
+        livePreferencesStore = livePrefsStore,
+        onSignOutLive = onSignOutLive,
         zoneId = { ZoneId.of("Asia/Jerusalem") },
     )
 
@@ -223,6 +244,7 @@ class SettingsViewModelTest {
             {},
             store,
             fakeSyncer(repo, store),
+            FakeLivePreferencesStore(),
         )
 
         assertEquals(ThemeChoice.Dark, vm.theme.value)
@@ -233,7 +255,14 @@ class SettingsViewModelTest {
         val store = FakeThemeStore(ThemeChoice.System)
         val repo = FakeSessionRepository(null)
         val alarmStore = FakeNextAlarmStore()
-        val vm = SettingsViewModel(store, repo, {}, alarmStore, fakeSyncer(repo, alarmStore))
+        val vm = SettingsViewModel(
+            store,
+            repo,
+            {},
+            alarmStore,
+            fakeSyncer(repo, alarmStore),
+            FakeLivePreferencesStore(),
+        )
 
         ThemeChoice.entries.reversed().forEach { choice ->
             vm.selectTheme(choice)
@@ -252,7 +281,14 @@ class SettingsViewModelTest {
         val alarmStore = FakeNextAlarmStore()
 
         assertNull(
-            SettingsViewModel(never, repo, {}, alarmStore, fakeSyncer(repo, alarmStore)).theme.value,
+            SettingsViewModel(
+                never,
+                repo,
+                {},
+                alarmStore,
+                fakeSyncer(repo, alarmStore),
+                FakeLivePreferencesStore(),
+            ).theme.value,
         )
     }
 
@@ -309,5 +345,30 @@ class SettingsViewModelTest {
         vm.signOut()
         assertEquals(1, cancelledWork)
         assertFalse(alarmStore.current().enabled)
+    }
+
+    @Test
+    fun `live preferences voice, framing, and captions update state`() = runTest {
+        val vm = viewModel()
+        assertEquals("Charon", vm.livePrefs.value.voice)
+        assertEquals(LiveAvatarFraming.BUST, vm.livePrefs.value.framing)
+        assertTrue(vm.livePrefs.value.captionsEnabled)
+
+        vm.selectLiveVoice("Orus")
+        assertEquals("Orus", vm.livePrefs.value.voice)
+
+        vm.selectLiveFraming(LiveAvatarFraming.FULL)
+        assertEquals(LiveAvatarFraming.FULL, vm.livePrefs.value.framing)
+
+        vm.toggleLiveCaptions(false)
+        assertFalse(vm.livePrefs.value.captionsEnabled)
+    }
+
+    @Test
+    fun `signOut invokes onSignOutLive to end active call`() = runTest {
+        var liveEnded = 0
+        val vm = viewModel(onSignOutLive = { liveEnded += 1 })
+        vm.signOut()
+        assertEquals(1, liveEnded)
     }
 }
