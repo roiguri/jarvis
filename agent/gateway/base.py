@@ -93,6 +93,20 @@ class InboundMessage:
 OnMessage = Callable[[InboundMessage], Awaitable[str | None]]
 
 
+@dataclass(frozen=True)
+class LiveCallbacks:
+    """Host-injected domain hooks keeping `gateway/` decoupled from `agent.py` / `live_session.py`."""
+
+    build_prompt: Callable[[], Awaitable[str]]
+    # (request as Gemini phrased it, the owner's own words, saved file ids on this turn) -> Jarvis's answer
+    run_turn: Callable[[str, str, list[str]], Awaitable[str]]
+    # Writes finished voice-only (user, assistant) turns into Jarvis's thread.
+    record_turns: Callable[[list[tuple[str, str]]], Awaitable[int]]
+    # Persists a Live-shared attachment into the canonical file store:
+    # (raw_bytes, mime_type, origin_id) -> (file_id, marker) or None.
+    save_attachment: Callable[[bytes, str, str], Awaitable[tuple[str, str] | None]] | None = None
+
+
 class Channel(ABC):
     """Boundary between Jarvis's domain logic and one external messaging system.
 

@@ -268,6 +268,7 @@ def delete_sonarr_series_with_files(title: str) -> str: ...
 | `get_tools(scope, active_skills) -> list[BaseTool]` | All `core` tools + all tools whose namespace ∈ `active_skills`, minus tools whose registered `scopes` excludes this turn's scope. This is what `llm.bind_tools` receives. |
 | `find(name, scope, active_skills) -> BaseTool \| None` | Resolve a tool call, honoring activation and `scopes`; `None` if its skill isn't active (the tool node then refuses the call and activates the skill). |
 | `compact_skill_list(scope, active_skills) -> str` | The prompt block: one line per top-level skill, sub-skills indented under an *active* parent, + the "currently active" line. |
+| `capability_lines() -> list[str]` | Plain-language descriptions of top-level skills (no tool/skill names) for prompts that bind no LangGraph tools (e.g. Live voice). |
 | `import_all()` | Imported once at startup; importing each `tools/<ns>/*.py` runs the `@tool_register` side-effects. Replaces the hand-maintained imports in `tools/__init__.py`. |
 
 `destructive=True` is **metadata only** — it records intent in the registry; it does **not** wrap or alter the tool. Confirmation remains the inline `get_confirmation()` call inside each destructive tool's body (see `registry.tool_register` docstring). There is no `@destructive` auto-wrap.

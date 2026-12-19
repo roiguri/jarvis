@@ -230,6 +230,20 @@ def compact_skill_list(scope: str | None = None, active_skills: set[str] | None 
     return block
 
 
+def capability_lines() -> list[str]:
+    """One plain-language line per top-level skill: its SKILL.md description, without the
+    namespace. For a prompt that must know what Jarvis can do but binds none of its tools
+    (Live voice), so it has no tool or skill names to imitate."""
+    lines = []
+    for ns in sorted(skill_namespaces()):
+        if "/" in ns:
+            continue
+        desc, _ = _skill_meta(ns)
+        if desc:
+            lines.append(f"- {desc}")
+    return lines
+
+
 def import_all() -> None:
     """Import every ``tools.*`` module so ``@tool_register`` side-effects run.
 
