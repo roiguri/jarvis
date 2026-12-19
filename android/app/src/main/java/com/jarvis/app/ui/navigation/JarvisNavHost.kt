@@ -570,19 +570,19 @@ fun JarvisNavHost(
         composable<Live>(
             enterTransition = {
                 val ms = if (reducedMotion) 0 else 180
-                fadeIn(tween(ms)) + scaleIn(tween(ms), initialScale = 0.98f)
+                fadeIn(tween(ms))
             },
             exitTransition = {
-                val ms = if (reducedMotion) 0 else 160
-                fadeOut(tween(ms)) + scaleOut(tween(ms), targetScale = 0.97f)
+                val ms = if (reducedMotion) 0 else 150
+                fadeOut(tween(ms)) + scaleOut(tween(ms), targetScale = 0.96f)
             },
             popEnterTransition = {
                 val ms = if (reducedMotion) 0 else 180
-                fadeIn(tween(ms)) + scaleIn(tween(ms), initialScale = 0.98f)
+                fadeIn(tween(ms))
             },
             popExitTransition = {
-                val ms = if (reducedMotion) 0 else 160
-                fadeOut(tween(ms)) + scaleOut(tween(ms), targetScale = 0.97f)
+                val ms = if (reducedMotion) 0 else 150
+                fadeOut(tween(ms)) + scaleOut(tween(ms), targetScale = 0.96f)
             },
         ) {
             val container = (LocalContext.current.applicationContext as JarvisApplication).container

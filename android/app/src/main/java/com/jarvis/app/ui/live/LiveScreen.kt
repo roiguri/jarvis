@@ -11,6 +11,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -19,6 +20,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,6 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -246,301 +249,339 @@ fun LiveScreen(
         else -> "Live"
     }
 
-    Column(
+    val density = LocalDensity.current
+    val navBarHeightDp = with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
+    val trayOpen = openTray != LiveTray.NONE
+    val subtitleAlpha by animateFloatAsState(
+        targetValue = if (trayOpen) 0f else 1f,
+        animationSpec = tween(durationMillis = 150),
+        label = "liveSubtitleAlpha",
+    )
+
+    Box(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .windowInsetsPadding(WindowInsets.statusBars),
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .background(MaterialTheme.colorScheme.background),
     ) {
-        // Ultra-clean top bar: ONLY the quiet centered state pill (system Back minimizes to Chat).
-        Spacer(Modifier.height(16.dp))
-        Row(
+        // Static stage column: Jarvis (weight 1f), subtitles, dock, and fixed bottom spacer
+        // matching the closed LiveActionBar (70dp) + navBarHeightDp. Because the rising action bar
+        // and trays are overlaid below, opening a tray slides over the subtitle space and NEVER
+        // shrinks or shifts Jarvis.
+        Column(
             modifier = Modifier
-                .clip(RoundedCornerShape(999.dp))
-                .background(MaterialTheme.colorScheme.surface)
-                .border(1.dp, colors.borderCard, RoundedCornerShape(999.dp))
-                .padding(horizontal = 14.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.statusBars),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            // Ultra-clean top bar: ONLY the quiet centered state pill (system Back minimizes to Chat).
+            Spacer(Modifier.height(16.dp))
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(1.dp, colors.borderCard, RoundedCornerShape(999.dp))
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(stateDotColor),
+                )
+                Text(
+                    text = ui.attachmentNotice ?: stateLabel,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+
+            val avatarMode = when (ui.state) {
+                LiveState.SPEAKING -> AvatarMode.SPEAKING
+                LiveState.THINKING -> AvatarMode.THINKING
+                LiveState.LISTENING -> AvatarMode.LISTENING
+                else -> AvatarMode.IDLE
+            }
+
+            // Fixed-position full-width center stage: waving/pointing hands never clip horizontally,
+            // and Jarvis stays anchored regardless of subtitle height or open bottom trays.
             Box(
                 modifier = Modifier
-                    .size(8.dp)
-                    .clip(CircleShape)
-                    .background(stateDotColor),
-            )
-            Text(
-                text = ui.attachmentNotice ?: stateLabel,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-        }
-
-        val avatarMode = when (ui.state) {
-            LiveState.SPEAKING -> AvatarMode.SPEAKING
-            LiveState.THINKING -> AvatarMode.THINKING
-            LiveState.LISTENING -> AvatarMode.LISTENING
-            else -> AvatarMode.IDLE
-        }
-
-        // Fixed-position full-width center stage: waving/pointing hands never clip horizontally,
-        // and Jarvis stays anchored regardless of subtitle height.
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-            contentAlignment = Alignment.Center,
-        ) {
-            val avatarCrop = when (livePrefs.framing) {
-                LiveAvatarFraming.BUST -> AvatarCrop.BUST_CHAT
-                LiveAvatarFraming.FULL -> AvatarCrop.FULL_BODY
-            }
-            JarvisAvatar3D(
-                mode = avatarMode,
-                prosodyAnalyzer = controller.prosodyAnalyzer,
-                crop = avatarCrop,
-                userMicLevel = if (ui.muted || ui.ringMuted) 0f else ui.micLevel,
-                gestureTrigger = gestureTrigger,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-
-        // Fixed-height scrollable dual subtitle tray strictly below Jarvis (never shifts avatar).
-        val subtitleScroll = rememberScrollState()
-        LaunchedEffect(ui.userCaption, ui.assistantCaption) {
-            subtitleScroll.animateScrollTo(subtitleScroll.maxValue)
-        }
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(116.dp)
-                .padding(horizontal = 28.dp, vertical = 6.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (ui.state == LiveState.ERROR || permissionDenied) {
-                Column(
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                val avatarCrop = when (livePrefs.framing) {
+                    LiveAvatarFraming.BUST -> AvatarCrop.BUST_CHAT
+                    LiveAvatarFraming.FULL -> AvatarCrop.FULL_BODY
+                }
+                JarvisAvatar3D(
+                    mode = avatarMode,
+                    prosodyAnalyzer = controller.prosodyAnalyzer,
+                    crop = avatarCrop,
+                    userMicLevel = if (ui.muted || ui.ringMuted) 0f else ui.micLevel,
+                    gestureTrigger = gestureTrigger,
                     modifier = Modifier.fillMaxSize(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
-                ) {
-                    Text(
-                        text = "Tap Retry below to reconnect.",
-                        fontSize = 14.sp,
-                        lineHeight = 20.sp,
-                        color = colors.textSecondary,
-                        textAlign = TextAlign.Center,
-                    )
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(MaterialTheme.colorScheme.primary)
-                            .clickable {
-                                if (permissionDenied) {
-                                    micPermLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
-                                } else {
-                                    controller.startSession()
-                                }
-                            }
-                            .padding(horizontal = 20.dp, vertical = 10.dp),
+                )
+            }
+
+            // Fixed-height scrollable dual subtitle tray strictly below Jarvis (never shifts avatar).
+            val subtitleScroll = rememberScrollState()
+            LaunchedEffect(ui.userCaption, ui.assistantCaption) {
+                subtitleScroll.animateScrollTo(subtitleScroll.maxValue)
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(116.dp)
+                    .padding(horizontal = 28.dp, vertical = 6.dp)
+                    .graphicsLayer { alpha = subtitleAlpha },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (ui.state == LiveState.ERROR || permissionDenied) {
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
                     ) {
                         Text(
-                            text = "Retry",
-                            fontSize = 13.sp,
+                            text = "Tap Retry below to reconnect.",
+                            fontSize = 14.sp,
+                            lineHeight = 20.sp,
+                            color = colors.textSecondary,
+                            textAlign = TextAlign.Center,
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(MaterialTheme.colorScheme.primary)
+                                .clickable {
+                                    if (permissionDenied) {
+                                        micPermLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
+                                    } else {
+                                        controller.startSession()
+                                    }
+                                }
+                                .padding(horizontal = 20.dp, vertical = 10.dp),
+                        ) {
+                            Text(
+                                text = "Retry",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                            )
+                        }
+                    }
+                } else if (livePrefs.captionsEnabled) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(subtitleScroll),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
+                    ) {
+                        if (ui.userCaption.isNotBlank()) {
+                            Text(
+                                text = ui.userCaption.trim(),
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp,
+                                color = colors.textTertiary,
+                                textAlign = TextAlign.Center,
+                                style = LocalTextStyle.current.copy(textDirection = TextDirection.Content),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        if (ui.assistantCaption.isNotBlank()) {
+                            Text(
+                                text = ui.assistantCaption.trim(),
+                                fontSize = 16.sp,
+                                lineHeight = 22.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                textAlign = TextAlign.Center,
+                                style = LocalTextStyle.current.copy(textDirection = TextDirection.Content),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Fixed-height slot for the unified Live Element Dock + shared photo confirmation pill
+            // so appearing/dismissing items never shift Jarvis's avatar position.
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .padding(horizontal = 16.dp)
+                    .graphicsLayer { alpha = subtitleAlpha },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            ) {
+                if (ui.lastSharedPhotoUri != null) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(
+                                if (ui.uploadingAttachment) MaterialTheme.colorScheme.surface else colors.successSurface,
+                            )
+                            .border(
+                                1.dp,
+                                if (ui.uploadingAttachment) colors.borderCard else colors.successBorder,
+                                RoundedCornerShape(999.dp),
+                            )
+                            .padding(start = 4.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        AsyncImage(
+                            model = ui.lastSharedPhotoUri,
+                            contentDescription = "Shared photo",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(CircleShape),
+                        )
+                        Text(
+                            text = if (ui.uploadingAttachment) "Sharing…" else "✓ Photo sent",
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onPrimary,
+                            color = if (ui.uploadingAttachment) MaterialTheme.colorScheme.onSurface else colors.onSuccessSurface,
                         )
-                    }
-                }
-            } else if (livePrefs.captionsEnabled) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(subtitleScroll),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
-                ) {
-                    if (ui.userCaption.isNotBlank()) {
                         Text(
-                            text = ui.userCaption.trim(),
-                            fontSize = 13.sp,
-                            lineHeight = 18.sp,
-                            color = colors.textTertiary,
-                            textAlign = TextAlign.Center,
-                            style = LocalTextStyle.current.copy(textDirection = TextDirection.Content),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    if (ui.assistantCaption.isNotBlank()) {
-                        Text(
-                            text = ui.assistantCaption.trim(),
-                            fontSize = 16.sp,
-                            lineHeight = 22.sp,
+                            text = "×",
+                            fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            textAlign = TextAlign.Center,
-                            style = LocalTextStyle.current.copy(textDirection = TextDirection.Content),
-                            modifier = Modifier.fillMaxWidth(),
+                            color = colors.textTertiary,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable { controller.dismissSharedPhoto() }
+                                .padding(horizontal = 3.dp),
                         )
                     }
                 }
+                LiveElementDock(
+                    messageCache = messageCache,
+                    actionCoordinator = actionCoordinator,
+                    imageLoader = imageLoader,
+                    attachmentBaseUrl = attachmentBaseUrl,
+                    onElementArrived = {
+                        gestureSeq += 1
+                        gestureTrigger = gestureSeq to AvatarGesture.POINT
+                    },
+                    onOpenInChat = onMinimize,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
             }
+
+            // Reserves the exact closed LiveActionBar (70dp) + system nav bar footprint.
+            Spacer(Modifier.height(70.dp + navBarHeightDp))
         }
 
-        // Fixed-height slot for the unified Live Element Dock + shared photo confirmation pill
-        // so appearing/dismissing items never shift Jarvis's avatar position.
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-        ) {
-            if (ui.lastSharedPhotoUri != null) {
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(
-                            if (ui.uploadingAttachment) MaterialTheme.colorScheme.surface else colors.successSurface,
-                        )
-                        .border(
-                            1.dp,
-                            if (ui.uploadingAttachment) colors.borderCard else colors.successBorder,
-                            RoundedCornerShape(999.dp),
-                        )
-                        .padding(start = 4.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                ) {
-                    AsyncImage(
-                        model = ui.lastSharedPhotoUri,
-                        contentDescription = "Shared photo",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(28.dp)
-                            .clip(CircleShape),
-                    )
-                    Text(
-                        text = if (ui.uploadingAttachment) "Sharing…" else "✓ Photo sent",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (ui.uploadingAttachment) MaterialTheme.colorScheme.onSurface else colors.onSuccessSurface,
-                    )
-                    Text(
-                        text = "×",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = colors.textTertiary,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .clickable { controller.dismissSharedPhoto() }
-                            .padding(horizontal = 3.dp),
-                    )
-                }
-            }
-            LiveElementDock(
-                messageCache = messageCache,
-                actionCoordinator = actionCoordinator,
-                imageLoader = imageLoader,
-                attachmentBaseUrl = attachmentBaseUrl,
-                onElementArrived = {
-                    gestureSeq += 1
-                    gestureTrigger = gestureSeq to AvatarGesture.POINT
-                },
-                onOpenInChat = onMinimize,
-                modifier = Modifier.weight(1f, fill = false),
+        if (trayOpen) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { openTray = LiveTray.NONE },
             )
         }
 
-        // Floating composer-style action strip + mutually exclusive full-bleed trays
-        // (AttachSheet / AudioRouteSheet), mirroring ChatScreen's exact gap + bottom bar fill.
-        LiveActionBar(
-            audioRoute = ui.audioRoute,
-            muted = ui.muted,
-            openTray = openTray,
-            onToggleAttach = {
-                openTray = if (openTray == LiveTray.ATTACH) LiveTray.NONE else LiveTray.ATTACH
-            },
-            onToggleAudioRoute = {
-                if (openTray == LiveTray.AUDIO_ROUTE) {
-                    openTray = LiveTray.NONE
-                } else {
-                    controller.refreshAudioOptions()
-                    openTray = LiveTray.AUDIO_ROUTE
-                }
-            },
-            onToggleMute = { controller.toggleMute() },
-            onEndCall = triggerEndCall,
-        )
-
-        val trayAnimMs = 200
-        AnimatedVisibility(
-            visible = openTray == LiveTray.ATTACH,
-            enter = expandVertically(
-                animationSpec = tween(trayAnimMs, easing = LinearOutSlowInEasing),
-                expandFrom = Alignment.Top,
-            ) + fadeIn(tween(trayAnimMs, easing = LinearOutSlowInEasing)),
-            exit = shrinkVertically(
-                animationSpec = tween(trayAnimMs, easing = LinearOutSlowInEasing),
-                shrinkTowards = Alignment.Top,
-            ) + fadeOut(tween(trayAnimMs, easing = LinearOutSlowInEasing)),
+        // Overlaid bottom bar + mutually exclusive full-bleed trays (AttachSheet / AudioRouteSheet):
+        // rises directly over the subtitle/dock space while keeping Jarvis's size 100% static.
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth(),
         ) {
-            AttachSheet(
-                onDismissRequest = { openTray = LiveTray.NONE },
-                onPickPhotos = {
-                    photoPickerLauncher.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                    )
+            LiveActionBar(
+                audioRoute = ui.audioRoute,
+                muted = ui.muted,
+                openTray = openTray,
+                onToggleAttach = {
+                    openTray = if (openTray == LiveTray.ATTACH) LiveTray.NONE else LiveTray.ATTACH
                 },
-                onCapturePhoto = {
-                    val hasCam = ContextCompat.checkSelfPermission(
-                        context,
-                        Manifest.permission.CAMERA,
-                    ) == PackageManager.PERMISSION_GRANTED
-                    if (hasCam) {
-                        launchCamera()
+                onToggleAudioRoute = {
+                    if (openTray == LiveTray.AUDIO_ROUTE) {
+                        openTray = LiveTray.NONE
                     } else {
-                        cameraPermLauncher.launch(Manifest.permission.CAMERA)
+                        controller.refreshAudioOptions()
+                        openTray = LiveTray.AUDIO_ROUTE
                     }
                 },
-                onPickFiles = {
-                    filePickerLauncher.launch(arrayOf("image/*"))
-                },
+                onToggleMute = { controller.toggleMute() },
+                onEndCall = triggerEndCall,
+            )
+
+            val trayAnimMs = 200
+            AnimatedVisibility(
+                visible = openTray == LiveTray.ATTACH,
+                enter = expandVertically(
+                    animationSpec = tween(trayAnimMs, easing = LinearOutSlowInEasing),
+                    expandFrom = Alignment.Top,
+                ) + fadeIn(tween(trayAnimMs, easing = LinearOutSlowInEasing)),
+                exit = shrinkVertically(
+                    animationSpec = tween(trayAnimMs, easing = LinearOutSlowInEasing),
+                    shrinkTowards = Alignment.Top,
+                ) + fadeOut(tween(trayAnimMs, easing = LinearOutSlowInEasing)),
+            ) {
+                AttachSheet(
+                    onDismissRequest = { openTray = LiveTray.NONE },
+                    onPickPhotos = {
+                        photoPickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                        )
+                    },
+                    onCapturePhoto = {
+                        val hasCam = ContextCompat.checkSelfPermission(
+                            context,
+                            Manifest.permission.CAMERA,
+                        ) == PackageManager.PERMISSION_GRANTED
+                        if (hasCam) {
+                            launchCamera()
+                        } else {
+                            cameraPermLauncher.launch(Manifest.permission.CAMERA)
+                        }
+                    },
+                    onPickFiles = {
+                        filePickerLauncher.launch(arrayOf("image/*"))
+                    },
+                )
+            }
+
+            AnimatedVisibility(
+                visible = openTray == LiveTray.AUDIO_ROUTE,
+                enter = expandVertically(
+                    animationSpec = tween(trayAnimMs, easing = LinearOutSlowInEasing),
+                    expandFrom = Alignment.Top,
+                ) + fadeIn(tween(trayAnimMs, easing = LinearOutSlowInEasing)),
+                exit = shrinkVertically(
+                    animationSpec = tween(trayAnimMs, easing = LinearOutSlowInEasing),
+                    shrinkTowards = Alignment.Top,
+                ) + fadeOut(tween(trayAnimMs, easing = LinearOutSlowInEasing)),
+            ) {
+                AudioRouteSheet(
+                    options = ui.audioOptions,
+                    onSelect = { controller.selectAudioOption(it) },
+                    onDismissRequest = { openTray = LiveTray.NONE },
+                )
+            }
+
+            // Paint the navigation bar strip in `surface` when a tray is open (so the tray reaches
+            // flush to the physical bottom edge) and `background` when closed — exact ChatScreen pattern.
+            Spacer(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(navBarHeightDp)
+                    .background(
+                        if (trayOpen) MaterialTheme.colorScheme.surface
+                        else MaterialTheme.colorScheme.background,
+                    ),
             )
         }
-
-        AnimatedVisibility(
-            visible = openTray == LiveTray.AUDIO_ROUTE,
-            enter = expandVertically(
-                animationSpec = tween(trayAnimMs, easing = LinearOutSlowInEasing),
-                expandFrom = Alignment.Top,
-            ) + fadeIn(tween(trayAnimMs, easing = LinearOutSlowInEasing)),
-            exit = shrinkVertically(
-                animationSpec = tween(trayAnimMs, easing = LinearOutSlowInEasing),
-                shrinkTowards = Alignment.Top,
-            ) + fadeOut(tween(trayAnimMs, easing = LinearOutSlowInEasing)),
-        ) {
-            AudioRouteSheet(
-                options = ui.audioOptions,
-                onSelect = { controller.selectAudioOption(it) },
-                onDismissRequest = { openTray = LiveTray.NONE },
-            )
-        }
-
-        // Paint the navigation bar strip in `surface` when a tray is open (so the tray reaches
-        // flush to the physical bottom edge) and `background` when closed — exact ChatScreen pattern.
-        val density = LocalDensity.current
-        val navBarHeightDp = with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
-        Spacer(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(navBarHeightDp)
-                .background(
-                    if (openTray != LiveTray.NONE) MaterialTheme.colorScheme.surface
-                    else MaterialTheme.colorScheme.background,
-                ),
-        )
     }
 }

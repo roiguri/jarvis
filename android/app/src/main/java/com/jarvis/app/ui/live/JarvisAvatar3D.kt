@@ -9,8 +9,9 @@ import android.os.Build
 import android.util.Log
 import android.view.Choreographer
 import android.view.Surface
-import android.view.SurfaceView
+import android.view.TextureView
 import androidx.core.content.ContextCompat
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -86,6 +87,9 @@ internal object FilamentRuntime {
     @Volatile
     private var initialized: Boolean? = null
 
+    @Volatile
+    private var cachedGlbBuffer: ByteBuffer? = null
+
     fun ensureInitialized(): Boolean {
         initialized?.let { return it }
         val ok = runCatching {
@@ -96,6 +100,22 @@ internal object FilamentRuntime {
         }.getOrDefault(false)
         initialized = ok
         return ok
+    }
+
+    /** Loads and caches the 4 MB GLB direct ByteBuffer once in memory so subsequent Live opens are instant. */
+    fun loadGlbBuffer(context: Context): ByteBuffer? {
+        cachedGlbBuffer?.let { return it.duplicate().apply { rewind() } }
+        val loaded = runCatching {
+            val bytes = context.applicationContext.assets.open(GLB_ASSET_PATH).use { it.readBytes() }
+            ByteBuffer.allocateDirect(bytes.size).apply {
+                put(bytes)
+                rewind()
+            }
+        }.onFailure { err ->
+            Log.e(TAG, "Failed to read $GLB_ASSET_PATH", err)
+        }.getOrNull() ?: return null
+        cachedGlbBuffer = loaded
+        return loaded.duplicate().apply { rewind() }
     }
 }
 
@@ -124,8 +144,9 @@ fun JarvisAvatar3D(
 ) {
     val isPreview = LocalInspectionMode.current
     val context = LocalContext.current
+    val backgroundColor = MaterialTheme.colorScheme.background
 
-    // Load native Filament JNI + the 3.5 MB GLB off the main thread (zero StrictMode disk-read violations).
+    // Load native Filament JNI + the 4 MB GLB off the main thread (cached in memory after first open).
     val loadedAssets by produceState<Loaded3DAssets?>(initialValue = null, key1 = context, key2 = isPreview) {
         if (isPreview) {
             value = Loaded3DAssets(filamentReady = false, glbBuffer = null)
@@ -135,15 +156,7 @@ fun JarvisAvatar3D(
                 if (!ok) {
                     Loaded3DAssets(filamentReady = false, glbBuffer = null)
                 } else {
-                    val buf = runCatching {
-                        val bytes = context.assets.open(GLB_ASSET_PATH).use { it.readBytes() }
-                        ByteBuffer.allocateDirect(bytes.size).apply {
-                            put(bytes)
-                            rewind()
-                        }
-                    }.onFailure { err ->
-                        Log.e(TAG, "Failed to read $GLB_ASSET_PATH", err)
-                    }.getOrNull()
+                    val buf = FilamentRuntime.loadGlbBuffer(context)
                     Loaded3DAssets(filamentReady = buf != null, glbBuffer = buf)
                 }
             }
@@ -163,10 +176,13 @@ fun JarvisAvatar3D(
         )
         return
     }
-    val glbBuffer = assets?.glbBuffer ?: return
+    val glbBuffer = assets?.glbBuffer
+    if (glbBuffer == null) {
+        Box(modifier = modifier.background(backgroundColor))
+        return
+    }
 
     val avatarEngine = remember { AvatarEngine() }
-    val backgroundColor = MaterialTheme.colorScheme.background
     val latestMode by rememberUpdatedState(mode)
     val latestExpression by rememberUpdatedState(expression)
     val latestCrop by rememberUpdatedState(crop)
@@ -176,7 +192,7 @@ fun JarvisAvatar3D(
     var firstFrameReady by remember { mutableStateOf(false) }
     val coverAlpha by animateFloatAsState(
         targetValue = if (firstFrameReady) 0f else 1f,
-        animationSpec = tween(durationMillis = 180),
+        animationSpec = tween(durationMillis = 280, easing = LinearOutSlowInEasing),
         label = "avatar3dCoverAlpha",
     )
     val controller = remember {
@@ -242,11 +258,11 @@ fun JarvisAvatar3D(
         }
     }
 
-    Box(modifier = modifier) {
+    Box(modifier = modifier.background(backgroundColor)) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
-                SurfaceView(ctx).apply {
+                TextureView(ctx).apply {
                     controller.attach(ctx, this, backgroundColor, glbBuffer)
                 }
             },
@@ -376,6 +392,8 @@ private class FilamentAvatarController(
 
     private var currentBgColor: Color = Color.Unspecified
     private var currentCrop: AvatarCrop = AvatarCrop.BUST_CHAT
+    // Gentle 3D camera glide-in on enter (+0.16m -> 0m) once the first frame is presented.
+    private var cameraDollyOffsetZ: Float = 0.16f
     private var viewportWidth: Int = 1
     private var viewportHeight: Int = 1
     private var isResumed: Boolean = true
@@ -467,7 +485,7 @@ private class FilamentAvatarController(
         updateCameraFraming(cropProvider())
     }
 
-    fun attach(context: Context, surfaceView: SurfaceView, backgroundColor: Color, glbBuffer: ByteBuffer) {
+    fun attach(context: Context, textureView: TextureView, backgroundColor: Color, glbBuffer: ByteBuffer) {
         if (engine != null || isDestroyed) return
 
         val eng = Engine.create()
@@ -526,7 +544,7 @@ private class FilamentAvatarController(
                 override fun onNativeWindowChanged(surface: Surface) {
                     swapChain?.let { eng.destroySwapChain(it) }
                     swapChain = eng.createSwapChain(surface)
-                    surfaceView.display?.let { displayHelper?.attach(renderer!!, it) }
+                    textureView.display?.let { displayHelper?.attach(renderer!!, it) }
                 }
 
                 override fun onDetachedFromSurface() {
@@ -545,7 +563,7 @@ private class FilamentAvatarController(
                     applyCameraFraming(cropProvider())
                 }
             }
-            attachTo(surfaceView)
+            attachTo(textureView)
         }
         uiHelper = helper
 
@@ -758,11 +776,12 @@ private class FilamentAvatarController(
         val cam = camera ?: return
         val aspect = viewportWidth.toDouble() / viewportHeight.toDouble().coerceAtLeast(1.0)
         cam.setProjection(30.0, aspect, 0.1, 20.0, Camera.Fov.VERTICAL)
+        val dz = cameraDollyOffsetZ.toDouble()
         when (crop) {
             AvatarCrop.FULL_BODY -> {
                 // Feet at Y=0, crown at Y=1.21 -> centered full-body portrait with clean studio headroom.
                 cam.lookAt(
-                    0.0, 0.64, 2.48,
+                    0.0, 0.64, 2.48 + dz,
                     0.0, 0.60, 0.0,
                     0.0, 1.0, 0.0,
                 )
@@ -770,7 +789,7 @@ private class FilamentAvatarController(
             AvatarCrop.BUST_CHAT -> {
                 // Warm, fuller hip-up portrait anchored cleanly above the subtitle tray (balanced headroom).
                 cam.lookAt(
-                    0.0, 0.79, 1.94,
+                    0.0, 0.79, 1.94 + dz,
                     0.0, 0.76, 0.0,
                     0.0, 1.0, 0.0,
                 )
@@ -802,6 +821,13 @@ private class FilamentAvatarController(
         }
         lastFrameNanos = frameTimeNanos
 
+        // Gentle 3D camera glide-in on enter once the first frame has been presented.
+        if (renderedFrames >= 2 && cameraDollyOffsetZ > 0.0004f) {
+            cameraDollyOffsetZ = damp(cameraDollyOffsetZ, 0f, 8.5f, dtSec)
+            if (cameraDollyOffsetZ <= 0.0004f) cameraDollyOffsetZ = 0f
+            applyCameraFraming(debugCrop ?: currentCrop)
+        }
+
         val activeMode = debugMode ?: modeProvider()
         val activeExpr = debugExpression ?: expressionProvider()
         val activeProsody = debugEnergy?.let { e ->
@@ -824,7 +850,7 @@ private class FilamentAvatarController(
             rend.render(v)
             rend.endFrame()
             renderedFrames += 1
-            if (renderedFrames == 1) {
+            if (renderedFrames == 2) {
                 onFirstFrame()
             }
             if (renderedFrames == 1 || renderedFrames == 60) {
