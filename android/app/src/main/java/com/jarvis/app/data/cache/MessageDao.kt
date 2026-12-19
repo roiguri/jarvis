@@ -52,6 +52,10 @@ interface MessageDao {
     @Query("SELECT * FROM messages ORDER BY serverId IS NULL DESC, serverId DESC, localId DESC")
     fun pagingSource(): PagingSource<Int, CachedMessage>
 
+    /** Most recent synced rows, newest first — observed by Live Mode's unified element dock. */
+    @Query("SELECT * FROM messages WHERE serverId IS NOT NULL ORDER BY serverId DESC LIMIT :limit")
+    fun recentSyncedFlow(limit: Int = 20): Flow<List<CachedMessage>>
+
     /**
      * How many rows sort ahead of [serverId] — its absolute index in [pagingSource]'s order,
      * which is what a pager has to be re-anchored on to open on a message far back.

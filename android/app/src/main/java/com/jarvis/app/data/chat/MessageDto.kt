@@ -39,10 +39,11 @@ data class MessageDto(
     val meta: MessageMetaDto? = null,
 )
 
-/** Only `reply_to` is read from `meta`; `source` is informational and the client must not branch on it. */
+/** `reply_to` and `source` (e.g. `"live"`) read from `meta`. */
 @Serializable
 data class MessageMetaDto(
     @SerialName("reply_to") val replyTo: ReplyQuote? = null,
+    val source: String? = null,
 )
 
 /**
@@ -63,4 +64,5 @@ fun MessageDto.toMessage(): Message = Message(
     attachments = attachments,
     blocks = blocks ?: emptyList(),
     replyTo = meta?.replyTo,
+    source = meta?.source,
 )

@@ -9,6 +9,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerFactory
 import com.jarvis.app.data.actions.ActionsApi
 import com.jarvis.app.data.actions.ActionsApiImpl
+import com.jarvis.app.data.actions.BlockActionCoordinator
 import com.jarvis.app.data.attachments.AttachmentSaver
 import com.jarvis.app.data.attachments.mediaStoreWriter
 import com.jarvis.app.data.apps.AppOrderStore
@@ -26,6 +27,9 @@ import com.jarvis.app.data.apps.DataStoreAppsManifestStore
 import com.jarvis.app.data.apps.DataStoreCollectionLayoutStore
 import com.jarvis.app.data.apps.RoomAppQueryCache
 import com.jarvis.app.data.audio.AudioPlaybackController
+import com.jarvis.app.data.live.DataStoreLivePreferencesStore
+import com.jarvis.app.data.live.LivePreferencesStore
+import com.jarvis.app.data.live.LiveSessionController
 import com.jarvis.app.data.audio.RecordedAudioCache
 import com.jarvis.app.data.auth.AuthApi
 import com.jarvis.app.data.auth.AuthApiImpl
@@ -334,6 +338,31 @@ class AppContainer(context: Context) {
             scope = appScope,
             cacheDir = { appContext.cacheDir },
             downloader = attachmentFileDownloader,
+        )
+    }
+
+    val blockActionCoordinator by lazy {
+        BlockActionCoordinator(
+            actionsApi = actionsApi,
+            sessionRepository = sessionRepository,
+            scope = appScope,
+        )
+    }
+
+    val livePreferencesStore: LivePreferencesStore by lazy {
+        DataStoreLivePreferencesStore(appContext)
+    }
+
+    val liveSessionController by lazy {
+        LiveSessionController(
+            context = appContext,
+            scope = appScope,
+            sessionRepository = sessionRepository,
+            eventStream = eventStream,
+            httpClient = httpClient,
+            messagesApi = messagesApi,
+            attachmentSource = attachmentUploadSource,
+            preferencesStore = livePreferencesStore,
         )
     }
 }
