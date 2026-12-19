@@ -4,21 +4,14 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.rememberDrawerState
@@ -58,7 +51,8 @@ import com.jarvis.app.ui.chat.LocalBubblePreviews
 import com.jarvis.app.ui.chat.attachments.LocalVideoMedia
 import com.jarvis.app.ui.components.rememberReducedMotion
 import com.jarvis.app.ui.live.LiveScreen
-import com.jarvis.app.ui.live.ReturnToLiveBar
+import com.jarvis.app.ui.live.LiveCallChipState
+import com.jarvis.app.ui.live.LocalLiveCall
 import com.jarvis.app.ui.menu.AppsDrawer
 import com.jarvis.app.ui.menu.MenuViewModel
 import com.jarvis.app.ui.search.SearchScreen
@@ -220,34 +214,17 @@ fun JarvisNavHost(
     val reducedMotion = rememberReducedMotion()
     val appContainer = (LocalContext.current.applicationContext as? JarvisApplication)?.container
     val liveUi = appContainer?.liveSessionController?.uiState?.collectAsStateWithLifecycle()?.value
-    val showReturnToLive = liveUi?.isActive == true &&
-        currentEntry?.let { it.isChat() || it.isAppScreen() || it.isSearch() || it.isSettings() } == true
+    val openLive: () -> Unit = { navController.navigate(Live) { launchSingleTop = true } }
+    val liveCall = liveUi?.let { LiveCallChipState(ui = it, onOpenLive = openLive) }
 
-    Column(modifier = modifier.fillMaxSize()) {
-        AnimatedVisibility(
-            visible = showReturnToLive,
-            enter = expandVertically(),
-            exit = shrinkVertically(),
-        ) {
-            if (liveUi != null) {
-                ReturnToLiveBar(
-                    ui = liveUi,
-                    onReturnToLive = {
-                        navController.navigate(Live) {
-                            launchSingleTop = true
-                        }
-                    },
-                    onEndLive = { appContainer?.liveSessionController?.endSession() },
-                )
-            }
-        }
-
+    // The active call reaches the headers as a chip (`LiveCallChip`) rather than a strip above
+    // every screen: the strip pushed each page down for the length of the call, and the system's
+    // own call chip and notification already cover the screens without a header chip.
+    CompositionLocalProvider(LocalLiveCall provides liveCall) {
         NavHost(
             navController = navController,
             startDestination = startDestination,
-            modifier = Modifier
-                .weight(1f)
-                .then(if (showReturnToLive) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier),
+            modifier = modifier.fillMaxSize(),
         ) {
         composable<Welcome> {
             // Straight to URL entry: with in-app scanning deferred, a method-choice

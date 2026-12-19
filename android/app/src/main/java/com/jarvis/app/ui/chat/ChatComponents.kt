@@ -77,6 +77,7 @@ import com.jarvis.app.ui.components.TOP_BAR_TITLE_SIZE
 import com.jarvis.app.ui.components.TopBar
 import com.jarvis.app.ui.components.UnreadBadge
 import com.jarvis.app.ui.richtext.RichText
+import com.jarvis.app.ui.live.LiveCallChip
 import com.jarvis.app.ui.theme.LocalJarvisColors
 import kotlinx.serialization.json.JsonObject
 
@@ -156,6 +157,7 @@ fun ChatTopBar(onOpenDrawer: () -> Unit, onOpenSearch: () -> Unit) {
         }
 
         Row(verticalAlignment = Alignment.CenterVertically) {
+            LiveCallChip(modifier = Modifier.padding(end = 8.dp))
             Text(
                 text = "Jarvis",
                 fontSize = TOP_BAR_TITLE_SIZE,
