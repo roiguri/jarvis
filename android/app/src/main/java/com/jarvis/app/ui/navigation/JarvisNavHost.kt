@@ -590,7 +590,10 @@ fun JarvisNavHost(
                 imageLoader = container.attachmentImageLoader,
                 attachmentBaseUrl = baseUrl,
                 onMinimize = { navController.popBackStack() },
-                onClose = { navController.popBackStack() },
+                // Pops Live itself, not "whatever is on top": a call can end from the
+                // notification or the idle timeout while this screen also hangs up, and a
+                // second close must not pop the chat underneath.
+                onClose = { navController.popBackStack<Live>(inclusive = true) },
                 livePrefs = livePrefs,
             )
         }

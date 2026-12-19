@@ -174,6 +174,20 @@ fun LiveScreen(
         }
     }
 
+    // A call can end without this screen's End button — the notification's Hang up, a headset,
+    // the idle timeout, Telecom. Leave with it rather than strand the user on a dead call; an
+    // ERROR stays, because this screen is where its message is shown.
+    var sawActiveCall by remember { mutableStateOf(false) }
+    LaunchedEffect(ui.state) {
+        if (ui.isActive) {
+            sawActiveCall = true
+        } else if (sawActiveCall && ui.state == LiveState.IDLE) {
+            sawActiveCall = false
+            openTray = LiveTray.NONE
+            onClose()
+        }
+    }
+
     // Subtle haptic tick + greeting wave when Gemini 4 Live signals `ready` and the mic goes hot.
     LaunchedEffect(ui.readySeq) {
         if (ui.readySeq > 0) {
