@@ -99,7 +99,11 @@ def _frozen_module(now: datetime):
             return now if tz is None else now.astimezone(tz)
 
     return types.SimpleNamespace(
-        datetime=Frozen, date=real.date, timezone=real.timezone, timedelta=real.timedelta
+        datetime=Frozen,
+        date=real.date,
+        timezone=real.timezone,
+        timedelta=real.timedelta,
+        UTC=real.UTC,
     )
 
 

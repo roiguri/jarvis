@@ -64,7 +64,7 @@ INSTANCE = _paths["INSTANCE"]
 
 # Primary conversational model (user & dream profiles) and background model
 # (heartbeat, daily_log, compaction, media). Every LLM call goes through llm.py.
-MODEL = "gemini-4-hydrogen"
+MODEL = "gemini-helium"
 BACKGROUND_MODEL = "gemini-3-flash-preview"
 
 
