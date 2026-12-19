@@ -15,6 +15,7 @@ from jarvis_bot_contract import (
     BotSendRequest,
     BotUpdate,
     DeviceSignalUpdate,
+    LiveSessionRequestedUpdate,
     MessageUpdate,
 )
 
@@ -27,5 +28,6 @@ __all__ = [
     "BotSendRequest",
     "BotUpdate",
     "DeviceSignalUpdate",
+    "LiveSessionRequestedUpdate",
     "MessageUpdate",
 ]

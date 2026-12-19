@@ -90,6 +90,17 @@ data class JarvisColors(
     val fitnessGridLevel3: Color,
     val fitnessGridLevel4: Color,
     val fitnessStreak: Color,
+    val avatarAmber: Color,
+    val avatarAmberBright: Color,
+    val avatarAmberGlow: Color,
+    val avatarEarGlow: Color,
+    val avatarChestPulse: Color,
+    val avatarChestCore: Color,
+    val avatarVisorSheen: Color,
+    val avatarJointOuter: Color,
+    val avatarJointInner: Color,
+    val avatarJointHighlight: Color,
+    val avatarGroundShadow: Color,
 )
 
 internal val LightJarvisColors = JarvisColors(
@@ -161,6 +172,17 @@ internal val LightJarvisColors = JarvisColors(
     fitnessGridLevel3 = FitnessGridLevel3,
     fitnessGridLevel4 = FitnessGridLevel4,
     fitnessStreak = FitnessStreak,
+    avatarAmber = AvatarAmber,
+    avatarAmberBright = AvatarAmberBright,
+    avatarAmberGlow = AvatarAmberGlow,
+    avatarEarGlow = AvatarEarGlow,
+    avatarChestPulse = AvatarChestPulse,
+    avatarChestCore = AvatarChestCore,
+    avatarVisorSheen = AvatarVisorSheen,
+    avatarJointOuter = AvatarJointOuter,
+    avatarJointInner = AvatarJointInner,
+    avatarJointHighlight = AvatarJointHighlight,
+    avatarGroundShadow = AvatarGroundShadowLight,
 )
 
 internal val DarkJarvisColors = JarvisColors(
@@ -232,6 +254,17 @@ internal val DarkJarvisColors = JarvisColors(
     fitnessGridLevel3 = Color(0xFF2F8F68),
     fitnessGridLevel4 = DarkSuccess,
     fitnessStreak = Color(0xFFFF8A4C),
+    avatarAmber = AvatarAmber,
+    avatarAmberBright = AvatarAmberBright,
+    avatarAmberGlow = AvatarAmberGlow,
+    avatarEarGlow = AvatarEarGlow,
+    avatarChestPulse = AvatarChestPulse,
+    avatarChestCore = AvatarChestCore,
+    avatarVisorSheen = AvatarVisorSheen,
+    avatarJointOuter = AvatarJointOuter,
+    avatarJointInner = AvatarJointInner,
+    avatarJointHighlight = AvatarJointHighlight,
+    avatarGroundShadow = AvatarGroundShadowDark,
 )
 
 val LocalJarvisColors = staticCompositionLocalOf { LightJarvisColors }

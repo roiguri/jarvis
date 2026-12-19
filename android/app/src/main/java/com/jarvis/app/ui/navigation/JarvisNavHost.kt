@@ -4,15 +4,29 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.rememberDrawerState
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
@@ -32,6 +46,7 @@ import com.jarvis.app.BuildConfig
 import com.jarvis.app.JarvisApplication
 import com.jarvis.app.data.composer.ComposerRequests
 import com.jarvis.app.data.connect.HealthApi
+import com.jarvis.app.data.live.LivePreferences
 import com.jarvis.app.data.navigation.NavigationIntent
 import com.jarvis.app.data.navigation.NavigationIntents
 import com.jarvis.app.ui.apps.AppCatalog
@@ -42,6 +57,8 @@ import com.jarvis.app.ui.chat.ChatViewModel
 import com.jarvis.app.ui.chat.LocalBubblePreviews
 import com.jarvis.app.ui.chat.attachments.LocalVideoMedia
 import com.jarvis.app.ui.components.rememberReducedMotion
+import com.jarvis.app.ui.live.LiveScreen
+import com.jarvis.app.ui.live.ReturnToLiveBar
 import com.jarvis.app.ui.menu.AppsDrawer
 import com.jarvis.app.ui.menu.MenuViewModel
 import com.jarvis.app.ui.search.SearchScreen
@@ -187,12 +204,37 @@ fun JarvisNavHost(
     // Chat and an app push; everything else keeps the framework's fade. `ScreenTransitions` carries
     // why the fade was wrong for that one pair and right for the rest.
     val reducedMotion = rememberReducedMotion()
+    val appContainer = (LocalContext.current.applicationContext as? JarvisApplication)?.container
+    val liveUi = appContainer?.liveSessionController?.uiState?.collectAsStateWithLifecycle()?.value
+    val showReturnToLive = liveUi?.isActive == true &&
+        currentEntry?.let { it.isChat() || it.isAppScreen() || it.isSearch() || it.isSettings() } == true
 
-    NavHost(
-        navController = navController,
-        startDestination = startDestination,
-        modifier = modifier,
-    ) {
+    Column(modifier = modifier.fillMaxSize()) {
+        AnimatedVisibility(
+            visible = showReturnToLive,
+            enter = expandVertically(),
+            exit = shrinkVertically(),
+        ) {
+            if (liveUi != null) {
+                ReturnToLiveBar(
+                    ui = liveUi,
+                    onReturnToLive = {
+                        navController.navigate(Live) {
+                            launchSingleTop = true
+                        }
+                    },
+                    onEndLive = { appContainer?.liveSessionController?.endSession() },
+                )
+            }
+        }
+
+        NavHost(
+            navController = navController,
+            startDestination = startDestination,
+            modifier = Modifier
+                .weight(1f)
+                .then(if (showReturnToLive) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier),
+        ) {
         composable<Welcome> {
             // Straight to URL entry: with in-app scanning deferred, a method-choice
             // screen would be a menu of one.
@@ -308,6 +350,7 @@ fun JarvisNavHost(
                 when {
                     targetState.isAppScreen() || targetState.isSettings() -> pushExit(reducedMotion)
                     targetState.isSearch() -> ExitTransition.None
+                    targetState.isLive() -> fadeOut(tween(if (reducedMotion) 0 else 180))
                     else -> null
                 }
             },
@@ -315,6 +358,7 @@ fun JarvisNavHost(
                 when {
                     initialState.isAppScreen() || initialState.isSettings() -> popPushEnter(reducedMotion)
                     initialState.isSearch() -> EnterTransition.None
+                    initialState.isLive() -> fadeIn(tween(if (reducedMotion) 0 else 200))
                     else -> null
                 }
             },
@@ -447,6 +491,12 @@ fun JarvisNavHost(
                         // nothing to navigate away from — and the composer the share just went into is
                         // behind it until this closes it.
                         onComposerRequestApplied = { coroutineScope.launch { drawerState.close() } },
+                        onOpenLive = {
+                            navController.navigate(Live) {
+                                launchSingleTop = true
+                            }
+                        },
+                        liveActive = liveUi?.isActive == true,
                     )
                 }
             }
@@ -494,6 +544,8 @@ fun JarvisNavHost(
                     cancelAllNotifications = container.notifier::cancelAll,
                     nextAlarmStore = container.nextAlarmPreferenceStore,
                     nextAlarmSyncer = container.nextAlarmSyncer,
+                    livePreferencesStore = container.livePreferencesStore,
+                    onSignOutLive = container.liveSessionController::endSession,
                 ),
             )
             val settingsState by vm.state.collectAsStateWithLifecycle()
@@ -513,6 +565,42 @@ fun JarvisNavHost(
                 viewModel = vm,
                 onBack = { navController.popBackStack() },
                 unreadCount = unreadCount,
+            )
+        }
+        composable<Live>(
+            enterTransition = {
+                val ms = if (reducedMotion) 0 else 180
+                fadeIn(tween(ms)) + scaleIn(tween(ms), initialScale = 0.98f)
+            },
+            exitTransition = {
+                val ms = if (reducedMotion) 0 else 160
+                fadeOut(tween(ms)) + scaleOut(tween(ms), targetScale = 0.97f)
+            },
+            popEnterTransition = {
+                val ms = if (reducedMotion) 0 else 180
+                fadeIn(tween(ms)) + scaleIn(tween(ms), initialScale = 0.98f)
+            },
+            popExitTransition = {
+                val ms = if (reducedMotion) 0 else 160
+                fadeOut(tween(ms)) + scaleOut(tween(ms), targetScale = 0.97f)
+            },
+        ) {
+            val container = (LocalContext.current.applicationContext as JarvisApplication).container
+            val baseUrl by produceState<String?>(initialValue = null, container.sessionRepository) {
+                value = container.sessionRepository.currentSession()?.connection?.baseUrl
+            }
+            val livePrefs by container.livePreferencesStore.prefs.collectAsStateWithLifecycle(
+                initialValue = LivePreferences(),
+            )
+            LiveScreen(
+                controller = container.liveSessionController,
+                messageCache = container.messageCache,
+                actionCoordinator = container.blockActionCoordinator,
+                imageLoader = container.attachmentImageLoader,
+                attachmentBaseUrl = baseUrl,
+                onMinimize = { navController.popBackStack() },
+                onClose = { navController.popBackStack() },
+                livePrefs = livePrefs,
             )
         }
         composable<AppScreen>(
@@ -560,6 +648,7 @@ fun JarvisNavHost(
             }
         }
     }
+    }
 }
 
 /**
@@ -572,4 +661,4 @@ fun JarvisNavHost(
  * signed-in surfaces rather than excluding the onboarding ones means a forgotten onboarding
  * destination fails safe, instead of routing a share into a chat with no session behind it.
  */
-internal fun NavBackStackEntry.routesWaitingShareToChat(): Boolean = isAppScreen() || isSearch() || isSettings()
+internal fun NavBackStackEntry.routesWaitingShareToChat(): Boolean = isAppScreen() || isSearch() || isSettings() || isLive()

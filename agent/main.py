@@ -12,15 +12,21 @@ from dotenv import load_dotenv
 import config
 import dream
 import heartbeat_state
-from agent import ask_jarvis, ask_jarvis_once, keep_db_small
+from agent import (
+    ask_jarvis,
+    ask_jarvis_once,
+    build_live_system_prompt,
+    flush_live_turns,
+    keep_db_small,
+)
 from episodes import record as episodes_record
 from files import attachments as file_attachments
 from files import startup as file_startup
 from files import store as file_store
 from files import worker as file_worker
-from gateway.base import InboundMessage, ReplyContext
+from gateway.base import OWNER_THREAD_ID, InboundMessage, ReplyContext
 from gateway.commands import try_handle_command
-from gateway.factory import build_stack, default_outbox
+from gateway.factory import LiveCallbacks, build_stack, default_outbox
 from gateway.outbox import Outbox
 from gateway.webhook.notifier import MediaNotificationManager
 from gateway.webhook.server import create_webhook_app
@@ -94,6 +100,45 @@ async def process_inbound_message(inbound: InboundMessage) -> str | None:
         turn_id=turn_id,
         reply_to=inbound.reply_to,
     )
+
+
+async def _build_live_prompt() -> str:
+    async with _owner_turn_lock:
+        return await asyncio.to_thread(build_live_system_prompt, OWNER_THREAD_ID)
+
+
+async def _flush_live_turns(turns: list[tuple[str, str]]) -> int:
+    async with _owner_turn_lock:
+        return await asyncio.to_thread(
+            flush_live_turns, OWNER_THREAD_ID, turns, channel="jarvis-app"
+        )
+
+
+async def _run_live_owner_turn(request_text: str, prior_voice_turns: list[tuple[str, str]]) -> str:
+    """Atomically flush prior voice-only turns and execute `ask_jarvis()` under
+    `_owner_turn_lock` with `channel='jarvis-app'` so confirmations route to
+    `AppConfirmationUI`."""
+    async with _owner_turn_lock:
+        if prior_voice_turns:
+            await asyncio.to_thread(
+                flush_live_turns, OWNER_THREAD_ID, prior_voice_turns, channel="jarvis-app"
+            )
+        outcome = await asyncio.to_thread(
+            ask_jarvis,
+            request_text,
+            OWNER_THREAD_ID,
+            channel="jarvis-app",
+        )
+    _schedule_compaction(OWNER_THREAD_ID)
+    file_worker.kick()
+    return outcome.text
+
+
+_LIVE_CALLBACKS = LiveCallbacks(
+    build_prompt=_build_live_prompt,
+    run_turn=_run_live_owner_turn,
+    flush_turns=_flush_live_turns,
+)
 
 
 async def run_owner_turn(
@@ -325,6 +370,7 @@ async def main() -> None:
                 resolve_attachment=file_attachments.resolve_origin_attachment,
                 on_device_signal=signal_store.apply_update,
                 on_signals_sync=signal_store.apply_snapshot,
+                live_callbacks=_LIVE_CALLBACKS,
             )
         except Exception:
             logger.exception("jarvis-app channel misconfigured — continuing without it")

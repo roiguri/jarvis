@@ -1251,3 +1251,126 @@ def ask_jarvis_once(user_input: str) -> str:
     (Gemini). Flatten to a string so callers always get the documented type.
     """
     return _ai_text(llm.invoke(user_input))
+
+
+_LIVE_VOICE_ADDENDUM = (
+    "--- Live Voice Mode ---\n"
+    "You ARE Jarvis speaking live with Roi in real-time voice.\n"
+    "- Speak naturally, concisely, and conversationally. Never read markdown, "
+    "bullet symbols, URLs, or code blocks out loud.\n"
+    "- Follow SOUL.md's language and persona rules. Understand Roi in any language "
+    "he speaks (including Hebrew, English, and Spanish). Pronounce Roi as "
+    "'Row-ee' (רועי).\n"
+    "- You have one NON_BLOCKING tool: `ask_jarvis(request)` — your own internal "
+    "memory, skills, and action engine. Never refer to Jarvis in the third person.\n"
+    "- Call `ask_jarvis(request)` for anything that needs real facts, memory "
+    "search/writes, reminders, weather, web lookup, media, fitness, travel, "
+    "github, or actions. Say a short natural preamble (e.g. 'Checking that now...') "
+    "while it runs, then weave the result into natural speech when it returns."
+)
+
+
+def _recent_thread_excerpt(thread_id: str, limit: int = 12) -> str:
+    """Compact recent Human/AI exchange slice from `thread_id` for seeding Live."""
+    try:
+        snap = agent_executor.get_state({"configurable": {"thread_id": thread_id}})
+        messages = (snap.values or {}).get("messages", [])
+    except Exception:
+        logger.exception("Failed to read recent thread state for live seed")
+        return ""
+    lines: list[str] = []
+    for msg in messages:
+        if isinstance(msg, HumanMessage):
+            text = _ai_text(msg).replace("\n", " ").strip()
+            if text:
+                lines.append(f"Roi: {text[:240]}")
+        elif isinstance(msg, AIMessage):
+            text = _ai_text(msg).replace("\n", " ").strip()
+            if text:
+                lines.append(f"Jarvis: {text[:240]}")
+    if not lines:
+        return ""
+    return "--- Recent conversation ---\n" + "\n".join(lines[-limit:])
+
+
+def build_live_system_prompt(
+    thread_id: str = OWNER_THREAD_ID,
+    *,
+    recent_turns: int = 12,
+    channel: str | None = None,
+) -> str:
+    """Assemble the thin-shell system prompt for Gemini 4 Live.
+
+    Deliberately excludes `AGENTS.md` and `registry.compact_skill_list()` so the
+    voice model (which only binds `ask_jarvis`) does not hallucinate LangGraph
+    skill/tool names.
+    """
+    lines = [
+        f"[Current date: {_today_israel()}]",
+        "[Active scope: user]",
+        f"[Channel: {channel} (live)]" if channel else "[Channel: live]",
+    ]
+    away = owner_tz_name()
+    if away:
+        lines.insert(1, f"[Owner timezone: {away} — times the owner speaks are local to them]")
+    parts = [
+        "\n".join(lines),
+        load_or_blank(_SOUL_PATH),
+        _core_file("USER.md", _USER_PATH),
+        _memory_index(),
+        episodes_today.background_today(_dt.datetime.now(_dt.UTC)),
+        _recent_thread_excerpt(thread_id, limit=recent_turns),
+        _LIVE_VOICE_ADDENDUM,
+    ]
+    return "\n\n".join(p for p in parts if p)
+
+
+def flush_live_turns(
+    thread_id: str,
+    turns: list[tuple[str, str]],
+    *,
+    channel: str | None = None,
+) -> int:
+    """Persist voice-only Live exchanges into both the episode store and the
+    LangGraph SQLite checkpointer (`as_node="llm"`).
+
+    Must be called under `_owner_turn_lock` (via `asyncio.to_thread`) so writes
+    never race with `ask_jarvis()` or compaction. Returns the number of turns
+    flushed.
+    """
+    cleaned = [(u.strip(), a.strip()) for u, a in turns if u and u.strip() and a and a.strip()]
+    if not cleaned:
+        return 0
+    now = _dt.datetime.now(_dt.UTC)
+    stamp = _turn_stamp(now)
+    batch: list = []
+    for user_text, assistant_text in cleaned:
+        turn_id = uuid4().hex
+        episodes_record.turn_input(
+            turn_id=turn_id,
+            thread_id=thread_id,
+            scope="user",
+            channel=channel,
+            role="owner",
+            source="live",
+            content=user_text,
+            ts=now.isoformat(),
+        )
+        ai_msg = AIMessage(content=assistant_text)
+        episodes_record.turn_steps(
+            turn_id=turn_id,
+            thread_id=thread_id,
+            scope="user",
+            channel=channel,
+            source="live",
+            messages=[ai_msg],
+        )
+        batch.append(HumanMessage(content=f"{stamp} {user_text}"))
+        batch.append(ai_msg)
+
+    agent_executor.update_state(
+        {"configurable": {"thread_id": thread_id}},
+        {"messages": batch, "last_user_turn_at": now.isoformat()},
+        as_node="llm",
+    )
+    return len(cleaned)

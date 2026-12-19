@@ -149,6 +149,22 @@ def enqueue_device_signal_update(
     return cur.lastrowid
 
 
+def enqueue_live_session_update(
+    conn: sqlite3.Connection,
+    *,
+    session_id: str,
+    voice: str | None = None,
+) -> int:
+    """Queue a client Live voice session request for the agent to attach via WS."""
+    payload = json.dumps({"session_id": session_id, "voice": voice})
+    cur = conn.execute(
+        "INSERT INTO bot_updates (type, payload) VALUES (?, ?)",
+        ("live_session_requested", payload),
+    )
+    assert cur.lastrowid is not None
+    return cur.lastrowid
+
+
 def fetch_and_ack(conn: sqlite3.Connection, offset: int) -> tuple[list[Message], list[sqlite3.Row]]:
     """Ack everything below `offset`, then return the batch at or above it.
 
