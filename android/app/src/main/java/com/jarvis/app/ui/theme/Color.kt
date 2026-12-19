@@ -333,6 +333,25 @@ val FitnessGridLevel4 = Color(0xFF4C6C87)
  */
 val FitnessStreak = Color(0xFFD2703A)
 
+/**
+ * Native Jarvis Live avatar palette — the character's fixed physical material and LED colors
+ * (amber visor LEDs, terracotta ear/chest glow, metallic joint sockets, matte-glass sheen).
+ * Fixed across light and dark themes except [AvatarGroundShadowLight]/[AvatarGroundShadowDark],
+ * which adapt to the screen ground beneath Jarvis's feet.
+ */
+val AvatarAmber = Color(0xFFE6B960)
+val AvatarAmberBright = Color(0xFFFFF3C8)
+val AvatarAmberGlow = Color(0xFFEBB854)
+val AvatarEarGlow = Color(0xFFEB6644)
+val AvatarChestPulse = Color(0xFFF68A48)
+val AvatarChestCore = Color(0xFFFFE096)
+val AvatarVisorSheen = Color(0xFFFFFAF0)
+val AvatarJointOuter = Color(0xFF161512)
+val AvatarJointInner = Color(0xFF2E3642)
+val AvatarJointHighlight = Color(0xFFF5ECDC)
+val AvatarGroundShadowLight = Color(0x381E1A16)
+val AvatarGroundShadowDark = Color(0x9E040609)
+
 // ---- Dark palette -------------------------------------------------------------------------
 
 /** The dark ramp, lightest surface step last. Every dark neutral below is one of these, or a mix

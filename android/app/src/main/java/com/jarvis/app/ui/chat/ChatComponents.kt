@@ -77,6 +77,7 @@ import com.jarvis.app.ui.components.TOP_BAR_TITLE_SIZE
 import com.jarvis.app.ui.components.TopBar
 import com.jarvis.app.ui.components.UnreadBadge
 import com.jarvis.app.ui.richtext.RichText
+import com.jarvis.app.ui.live.LiveCallChip
 import com.jarvis.app.ui.theme.LocalJarvisColors
 import kotlinx.serialization.json.JsonObject
 
@@ -156,6 +157,7 @@ fun ChatTopBar(onOpenDrawer: () -> Unit, onOpenSearch: () -> Unit) {
         }
 
         Row(verticalAlignment = Alignment.CenterVertically) {
+            LiveCallChip(modifier = Modifier.padding(end = 8.dp))
             Text(
                 text = "Jarvis",
                 fontSize = TOP_BAR_TITLE_SIZE,
@@ -252,6 +254,7 @@ fun MessageRow(
     audioPlayback: AudioPlaybackController,
     modifier: Modifier = Modifier,
     time: String? = null,
+    source: String? = null,
     sendState: SendState? = null,
     onRetry: (() -> Unit)? = null,
     onDiscardRequest: (() -> Unit)? = null,
@@ -568,6 +571,12 @@ fun MessageRow(
                 // trailing on Jarvis's — so the time and the delivery tick stay on the edge the
                 // eye scans down, and a pin never pushes them out of line with their neighbours.
                 if (pinned && isUser) PinnedMark(modifier = Modifier.padding(end = 8.dp))
+                if (source == "live") {
+                    LiveWaveMark(
+                        tint = colors.textQuaternary,
+                        modifier = Modifier.padding(end = 5.dp),
+                    )
+                }
                 Text(
                     text = time,
                     fontSize = 11.sp,
@@ -641,6 +650,27 @@ private fun Modifier.selectedTint(
 /** The pin glyph alone, in the accent — the quiet marker a pinned row carries beside its time.
  * No word on screen, so the word goes to TalkBack instead: the glyph is the only thing saying
  * this row is pinned. */
+@Composable
+private fun LiveWaveMark(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier.size(12.dp)) {
+        val stroke = size.width * 0.12f
+        val cy = size.height / 2f
+        val heights = floatArrayOf(0.30f, 0.62f, 0.90f, 0.62f, 0.30f)
+        val xs = floatArrayOf(0.14f, 0.32f, 0.50f, 0.68f, 0.86f)
+        for (i in heights.indices) {
+            val half = size.height * heights[i] / 2f
+            val x = size.width * xs[i]
+            drawLine(
+                color = tint,
+                start = Offset(x, cy - half),
+                end = Offset(x, cy + half),
+                strokeWidth = stroke,
+                cap = StrokeCap.Round,
+            )
+        }
+    }
+}
+
 @Composable
 private fun PinnedMark(modifier: Modifier = Modifier) {
     Icon(
