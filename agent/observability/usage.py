@@ -20,7 +20,7 @@ from timeutils import ISRAEL_TZ as _IL_TZ
 GroupBy = Literal["day", "week", "scope", "day+scope", "model", "scope+model"]
 
 # USD per million tokens, read from https://ai.google.dev/gemini-api/docs/pricing
-# and verified 2026-11-27. Re-verify on the same page before trusting any dollar
+# and verified 2026-12-19. Re-verify on the same page before trusting any dollar
 # figure — these are transcribed constants, not a live feed, and a stale entry
 # silently corrupts every rollup rather than failing. The `cost-review` skill
 # exists to diff this table against the page on demand.
@@ -30,11 +30,16 @@ GroupBy = Literal["day", "week", "scope", "day+scope", "model", "scope+model"]
 # agent.py would otherwise report $0.00 forever. summarize_usage flags that case
 # via `unpriced_models`, but a present entry is better than a caught mistake.
 #
-# Known limitation: audio input bills at roughly 2x text on these models (e.g.
+# Known limitation: audio input bills at roughly 2x text on older models (e.g.
 # $1.00/M vs $0.50/M for gemini-3-flash-preview), and Telegram voice notes do
 # reach the model. langchain-google-genai does not forward prompt_tokens_details
 # modality splits into usage_metadata, so audio-heavy days under-report slightly.
 MODEL_PRICES: dict[str, dict[str, float]] = {
+    "gemini-helium": {
+        "input_per_m": 1.50,
+        "cache_read_per_m": 0.075,
+        "output_per_m": 7.50,
+    },
     "gemini-4-hydrogen": {
         "input_per_m": 1.50,
         "cache_read_per_m": 0.075,

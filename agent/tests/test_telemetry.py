@@ -301,23 +301,22 @@ def test_ticks_that_sent_nothing_are_counted_against_ticks_not_turns():
 # --- Multi-model pricing, rollups, and /usage -----------------------------------
 
 
-def test_hydrogen_pricing_and_cost_parts():
-    parts = usage.estimate_usd_parts(
-        input_tokens=1_000_000,
-        cache_read_tokens=400_000,
-        output_tokens=200_000,
-        model="gemini-4-hydrogen",
-        reasoning_tokens=150_000,
-    )
-    # 600k uncached * $1.50/M = $0.90; 400k cache * $0.075/M = $0.03; 200k out * $7.50/M = $1.50
-    assert parts["input_usd"] == pytest.approx(0.90)
-    assert parts["cache_usd"] == pytest.approx(0.03)
-    assert parts["output_usd"] == pytest.approx(1.50)
-    assert parts["reasoning_usd"] == pytest.approx(1.125)
-    assert parts["total_usd"] == pytest.approx(2.43)
-    assert usage.estimate_usd(1_000_000, 400_000, 200_000, "gemini-4-hydrogen") == pytest.approx(
-        2.43
-    )
+def test_helium_and_hydrogen_pricing_and_cost_parts():
+    for model in ("gemini-helium", "gemini-4-hydrogen"):
+        parts = usage.estimate_usd_parts(
+            input_tokens=1_000_000,
+            cache_read_tokens=400_000,
+            output_tokens=200_000,
+            model=model,
+            reasoning_tokens=150_000,
+        )
+        # 600k uncached * $1.50/M = $0.90; 400k cache * $0.075/M = $0.03; 200k out * $7.50/M = $1.50
+        assert parts["input_usd"] == pytest.approx(0.90)
+        assert parts["cache_usd"] == pytest.approx(0.03)
+        assert parts["output_usd"] == pytest.approx(1.50)
+        assert parts["reasoning_usd"] == pytest.approx(1.125)
+        assert parts["total_usd"] == pytest.approx(2.43)
+        assert usage.estimate_usd(1_000_000, 400_000, 200_000, model) == pytest.approx(2.43)
 
 
 def test_summarize_usage_by_model_and_scope_model():
