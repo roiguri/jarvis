@@ -20,6 +20,7 @@ from .bot import (
     BotSendRequest,
     BotUpdate,
     DeviceSignalUpdate,
+    LiveSessionRequestedUpdate,
     MessageUpdate,
 )
 from .commands import Command
@@ -57,6 +58,7 @@ from .routes import (
     BOT_COMMANDS_PATH,
     BOT_ENDPOINTS,
     BOT_EVENTS_PATH,
+    BOT_LIVE_SESSION_PATH,
     BOT_MESSAGE_PATCH_PATH,
     BOT_MESSAGES_PATH,
     BOT_PREFIX,
@@ -96,6 +98,7 @@ __all__ = [
     "BOT_CONTRACT_VERSION",
     "BOT_ENDPOINTS",
     "BOT_EVENTS_PATH",
+    "BOT_LIVE_SESSION_PATH",
     "BOT_MESSAGES_PATH",
     "BOT_MESSAGE_PATCH_PATH",
     "BOT_PREFIX",
@@ -118,6 +121,7 @@ __all__ = [
     "ConfirmationPayload",
     "DeviceSignal",
     "DeviceSignalUpdate",
+    "LiveSessionRequestedUpdate",
     "DeviceSignalsResponse",
     "FormBlock",
     "FormField",

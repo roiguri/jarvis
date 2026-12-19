@@ -21,6 +21,7 @@ from jarvis_app_backend.app import app
 from jarvis_app_backend.contract import (
     _discover_endpoints,
     contract_version,
+    iter_websocket_routes,
     render_contract,
 )
 
@@ -51,11 +52,16 @@ def test_bot_routes_match_shared_bot_contract():
     """Guard against adding or removing a `/bot/*` route on Hub without updating
     `packages/bot-contract`."""
     mounted_bot_endpoints = sorted(
-        (method.upper(), path)
-        for path, ops in app.openapi().get("paths", {}).items()
-        if path.startswith("/bot/")
-        for method in ops
-        if method.upper() not in {"HEAD", "OPTIONS"}
+        [
+            *(
+                (method.upper(), path)
+                for path, ops in app.openapi().get("paths", {}).items()
+                if path.startswith("/bot/")
+                for method in ops
+                if method.upper() not in {"HEAD", "OPTIONS"}
+            ),
+            *(("WS", path) for path, _ in iter_websocket_routes(app) if path.startswith("/bot/")),
+        ]
     )
     assert mounted_bot_endpoints == sorted(BOT_ENDPOINTS)
 

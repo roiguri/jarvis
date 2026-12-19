@@ -45,6 +45,7 @@ from ..bot.models import (
     BotSendRequest,
     BotUpdate,
     DeviceSignalUpdate,
+    LiveSessionRequestedUpdate,
     MessageUpdate,
 )
 from ..commands import Command
@@ -54,6 +55,7 @@ from ..messages.db import (
     find_message_by_client_request,
     insert_message,
     message_from_row,
+    stamp_delivered,
     update_message_blocks,
 )
 from ..messages.models import Block, FormBlock, Message
@@ -76,24 +78,41 @@ def _forget_push_task(app, task: asyncio.Task[None]) -> None:
         _log.error("push: notify task failed", exc_info=exc)
 
 
-def _validate_bot_attachment_ids(conn: sqlite3.Connection, attachment_ids: list[str]) -> None:
+def _validate_bot_attachment_ids(
+    conn: sqlite3.Connection,
+    attachment_ids: list[str],
+    *,
+    allow_device_owned: bool = False,
+) -> None:
     """Mirrors `routes.messages._validate_attachment_ids`, scoped to the
     agent's own uploads rather than a device's: a bot-uploaded row's
     `device_id` is `None` (the agent authenticates as one static credential,
     not a per-row identity — see `schema.sql`'s comment on `attachments`), so
     "belongs to the caller" here means the row was never claimed by a
-    device's own upload."""
+    device's own upload.
+
+    When `allow_device_owned` is True (strictly for `role="user"` messages
+    with `meta.source="live"`), the agent may link an attachment uploaded by
+    the owner's device via `POST /v1/attachments` during a Live call.
+    """
     by_id = {row["id"]: row for row in get_attachments_by_ids(conn, attachment_ids)}
     for attachment_id in attachment_ids:
         row = by_id.get(attachment_id)
         if row is None:
             raise ApiException(422, "validation_error", f"Unknown attachment `{attachment_id}`.")
         if row["device_id"] is not None:
-            raise ApiException(
-                422,
-                "validation_error",
-                f"Attachment `{attachment_id}` does not belong to the agent.",
-            )
+            if not allow_device_owned:
+                raise ApiException(
+                    422,
+                    "validation_error",
+                    f"Attachment `{attachment_id}` does not belong to the agent.",
+                )
+            if row["message_id"] is not None:
+                raise ApiException(
+                    422,
+                    "validation_error",
+                    f"Attachment `{attachment_id}` is already linked to a message.",
+                )
 
 
 async def _fetch_and_ack_uncancellable(
@@ -232,6 +251,14 @@ async def get_updates(
                             **json.loads(row["payload"]),
                         )
                     )
+                elif row["type"] == "live_session_requested":
+                    result.append(
+                        LiveSessionRequestedUpdate(
+                            update_id=row["id"],
+                            type="live_session_requested",
+                            **json.loads(row["payload"]),
+                        )
+                    )
                 else:
                     raise RuntimeError(f"unknown queued update type {row['type']!r}")
             return result
@@ -291,16 +318,27 @@ async def bot_send(
                 if existing is not None:
                     return message_from_row(conn, existing), False
             if body.attachment_ids:
-                _validate_bot_attachment_ids(conn, body.attachment_ids)
+                _validate_bot_attachment_ids(
+                    conn,
+                    body.attachment_ids,
+                    allow_device_owned=(body.role == "user" and body.meta.source == "live"),
+                )
             row = insert_message(
                 conn,
                 client_msg_id=body.client_msg_id,
-                role="assistant",
+                role=body.role,
                 text=body.text,
                 blocks=[b.model_dump(mode="json") for b in body.blocks] if body.blocks else None,
                 meta=body.meta.model_dump(),
                 client_ts=None,
             )
+            if body.role == "user":
+                # Live user transcripts are already seen by the agent; stamp
+                # `delivered_at` immediately so the client renders ✓✓ instead
+                # of a permanent single check.
+                stamped = stamp_delivered(conn, row["id"])
+                if stamped is not None:
+                    row = stamped
             if body.attachment_ids:
                 link_attachments_to_message(conn, body.attachment_ids, row["id"])
             # Reads the attachments table, so it belongs in here, off the
@@ -317,9 +355,8 @@ async def bot_send(
         )
         # Scheduled, never awaited: the agent's POST must return the moment its
         # own write is durable, not wait on a push send that may be slow or down.
-        # `notify_new_message` already declines a `role: "user"` message on its
-        # own, so this call site does not need to re-check — this is the only
-        # send path that produces a `role: "assistant"` message.
+        # `notify_new_message` declines `role: "user"` and `meta.source: "live"`
+        # messages on its own, so Live transcripts never trigger a push tickle.
         task = asyncio.create_task(notify_new_message(request.app, message))
         request.app.state.push_tasks.add(task)
         task.add_done_callback(lambda t: _forget_push_task(request.app, t))
