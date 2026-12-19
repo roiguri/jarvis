@@ -285,6 +285,53 @@ def build_full_jarvis() -> bpy.types.Object:
     return root
 
 
+def prepare_materials_for_gltf() -> None:
+    """Convert Cycles procedural AO/Noise/Wave materials to clean glTF 2.0 PBR values for Google Filament parity."""
+    specs = {
+        "Unified_Cream": ("#DFD2B8", 0.48, 0.0, 0.04, 0.25, 1.0, None, 0.0),
+        "Unified_Abdomen": ("#DFD2B8", 0.48, 0.0, 0.04, 0.25, 1.0, None, 0.0),
+        "Unified_Slate": ("#38526E", 0.50, 0.05, 0.04, 0.28, 1.0, None, 0.0),
+        "Unified_Dark": ("#252930", 0.48, 0.12, 0.04, 0.28, 1.0, None, 0.0),
+        "Unified_Red": ("#8E3A30", 0.44, 0.0, 0.06, 0.24, 1.0, None, 0.0),
+        "Mat_BadgeRing": ("#4A5462", 0.38, 0.22, 0.10, 0.22, 1.0, None, 0.0),
+        "Mat_DarkRecess": ("#14171C", 0.62, 0.08, 0.0, 0.30, 1.0, None, 0.0),
+        "Mat_VisorWall": ("#050507", 0.75, 0.0, 0.0, 0.30, 1.0, None, 0.0),
+        "Mat_VisorGlass": ("#0A0B0E", 0.06, 0.0, 0.90, 0.05, 0.14, None, 0.0),
+        "Mat_EyeScanline": ("#FF9A1F", 0.20, 0.0, 0.0, 0.20, 1.0, "#FF9418", 3.4),
+    }
+    for m in bpy.data.materials:
+        key = next((k for k in specs if m.name == k or m.name.startswith(k + ".")), None)
+        if key is None:
+            continue
+        hex_c, rough, metal, coat, coat_r, alpha, em_hex, em_str = specs[key]
+        m.use_nodes = True
+        nt = m.node_tree
+        nt.nodes.clear()
+        out = nt.nodes.new("ShaderNodeOutputMaterial")
+        bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+        bsdf.inputs["Base Color"].default_value = srgb_to_linear(hex_c)
+        bsdf.inputs["Roughness"].default_value = rough
+        bsdf.inputs["Metallic"].default_value = metal
+        if "Coat Weight" in bsdf.inputs:
+            bsdf.inputs["Coat Weight"].default_value = coat
+            bsdf.inputs["Coat Roughness"].default_value = coat_r
+        if "Alpha" in bsdf.inputs:
+            bsdf.inputs["Alpha"].default_value = alpha
+        if alpha < 0.99:
+            m.blend_method = "BLEND"
+        if em_hex and "Emission Color" in bsdf.inputs:
+            bsdf.inputs["Emission Color"].default_value = srgb_to_linear(em_hex)
+            bsdf.inputs["Emission Strength"].default_value = em_str
+        nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+
+    # Ensure both Neutral and Happy eye nodes are unhidden so their exact parent-relative transforms export cleanly to glTF!
+    for obj in bpy.data.objects:
+        if obj.name.startswith("Eye_Neutral_") or obj.name.startswith("Eye_Happy_"):
+            obj.hide_viewport = False
+            obj.hide_render = False
+    bpy.context.view_layer.update()
+
+
 def export_glb(out_path: Path) -> None:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     bpy.ops.export_scene.gltf(
@@ -475,6 +522,21 @@ def render_views(root: bpy.types.Object) -> None:
 
 
 if __name__ == "__main__":
+    import argparse
+
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--export-only", action="store_true", help="Export Filament-ready GLB only (skip Cycles renders)")
+    args = ap.parse_args()
+
     root = build_full_jarvis()
-    export_glb(GLB_OUT)
-    render_views(root)
+    if args.export_only:
+        prepare_materials_for_gltf()
+        export_glb(GLB_OUT)
+        android_glb = Path(__file__).resolve().parent.parent / "android/app/src/main/assets/avatar3d/jarvis_3d.glb"
+        export_glb(android_glb)
+    else:
+        render_views(root)
+        prepare_materials_for_gltf()
+        export_glb(GLB_OUT)
+        android_glb = Path(__file__).resolve().parent.parent / "android/app/src/main/assets/avatar3d/jarvis_3d.glb"
+        export_glb(android_glb)

@@ -297,15 +297,13 @@ fun LiveScreen(
                 LiveAvatarFraming.BUST -> AvatarCrop.BUST_CHAT
                 LiveAvatarFraming.FULL -> AvatarCrop.FULL_BODY
             }
-            JarvisAvatar(
+            JarvisAvatar3D(
                 mode = avatarMode,
                 prosodyAnalyzer = controller.prosodyAnalyzer,
                 crop = avatarCrop,
                 userMicLevel = if (ui.muted || ui.ringMuted) 0f else ui.micLevel,
                 gestureTrigger = gestureTrigger,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(340.dp),
+                modifier = Modifier.fillMaxSize(),
             )
         }
 

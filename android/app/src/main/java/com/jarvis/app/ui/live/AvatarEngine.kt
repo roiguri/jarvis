@@ -59,6 +59,8 @@ data class AvatarFrame(
     val wristR: Float,
     val showWaveHand: Boolean,
     val showPointHand: Boolean,
+    val waveEnv: Float = 0f,
+    val pointEnv: Float = 0f,
     val eyeOx: Float,
     val eyeOy: Float,
     val eyeSx: Float,
@@ -367,35 +369,39 @@ class AvatarEngine(
 
         var showWaveHand = false
         var showPointHand = false
+        var waveEnvOut = 0f
+        var pointEnvOut = 0f
 
         if (waveT >= 0f) {
             waveT += dt
             val wt = waveT
             val ant = if (wt < 0.12f) sin(min(1f, wt / 0.12f) * PI.toFloat()) * -0.06f else 0f
-            val upEnv = smoothstep(0.06f, 0.30f, wt) * (1f - smoothstep(1.00f, 1.34f, wt))
-            val foreEnv = smoothstep(0.0f, 0.22f, wt) * (1f - smoothstep(0.96f, 1.24f, wt))
-            val tuck = smoothstep(1.02f, 1.26f, wt) * (1f - smoothstep(1.30f, 1.56f, wt))
+            val upEnv = smoothstep(0.0f, 0.24f, wt) * (1f - smoothstep(1.62f, 2.04f, wt))
+            val foreEnv = smoothstep(0.0f, 0.20f, wt) * (1f - smoothstep(1.56f, 1.96f, wt))
+            val tuck = smoothstep(1.62f, 1.88f, wt) * (1f - smoothstep(1.90f, 2.10f, wt))
+            waveEnvOut = upEnv
             showWaveHand = foreEnv > 0.44f
-            val wavePhase = max(0f, wt - 0.22f) * PI.toFloat() * 3.4f
-            val waveEnv = smoothstep(0.18f, 0.32f, wt) * (1f - smoothstep(0.92f, 1.10f, wt))
+            val wavePhase = max(0f, wt - 0.18f) * PI.toFloat() * 3.2f
+            val waveEnv = smoothstep(0.14f, 0.28f, wt) * (1f - smoothstep(1.50f, 1.70f, wt))
             tgtTorso = idleSway + 0.036f * upEnv + ant * 0.25f
             tgtALU = restALU * (1f - upEnv) + (1.18f + 0.04f * sin(wavePhase)) * upEnv + ant
             tgtALF = restALF * (1f - foreEnv) + (1.42f + 0.20f * sin(wavePhase) * waveEnv) * foreEnv - 0.36f * tuck
             tgtWL = restWL * (1f - foreEnv) + (0.18f + 0.22f * sin(wavePhase - 0.55f) * waveEnv) * foreEnv
             tgtARU = restARU - 0.07f * upEnv
-            if (wt >= 1.58f) waveT = -1f
+            if (wt >= 2.10f) waveT = -1f
         } else if (pointT >= 0f) {
             pointT += dt
             val pt = pointT
             val ant = if (pt < 0.12f) sin(min(1f, pt / 0.12f) * PI.toFloat()) * 0.06f else 0f
-            val upEnv = smoothstep(0.04f, 0.24f, pt) * (1f - smoothstep(1.12f, 1.52f, pt))
-            val tuck = smoothstep(1.06f, 1.32f, pt) * (1f - smoothstep(1.34f, 1.60f, pt))
+            val upEnv = smoothstep(0.0f, 0.22f, pt) * (1f - smoothstep(1.42f, 1.82f, pt))
+            val tuck = smoothstep(1.40f, 1.66f, pt) * (1f - smoothstep(1.68f, 1.88f, pt))
+            pointEnvOut = upEnv
             showPointHand = upEnv > 0.44f
-            if (pt in 0.08f..1.05f) {
+            if (pt in 0.06f..1.40f) {
                 saccadeTargetX = 5.0f
                 saccadeTargetY = -0.4f
                 headTurnTarget = 0.55f
-            } else if (pt > 1.05f) {
+            } else if (pt > 1.40f) {
                 saccadeTargetX = 0f
                 saccadeTargetY = -0.3f
                 headTurnTarget = 0f
@@ -406,7 +412,7 @@ class AvatarEngine(
             tgtARU = restARU * (1f - upEnv) - 0.92f * upEnv + ant
             tgtARF = restARF * (1f - upEnv) - 0.10f * upEnv + 0.34f * tuck
             tgtWR = restWR * (1f - upEnv) - 0.06f * upEnv
-            if (pt >= 1.62f) pointT = -1f
+            if (pt >= 1.90f) pointT = -1f
         } else if (beatT >= 0f) {
             beatT += dt
             val bt = beatT
@@ -495,6 +501,8 @@ class AvatarEngine(
             wristR = wristR,
             showWaveHand = showWaveHand,
             showPointHand = showPointHand,
+            waveEnv = waveEnvOut,
+            pointEnv = pointEnvOut,
             eyeOx = eyeOx,
             eyeOy = eyeOy,
             eyeSx = eyeSx,

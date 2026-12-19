@@ -1,0 +1,911 @@
+package com.jarvis.app.ui.live
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.opengl.Matrix as GlMatrix
+import android.os.Build
+import android.util.Log
+import android.view.Choreographer
+import android.view.Surface
+import android.view.SurfaceView
+import androidx.core.content.ContextCompat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.google.android.filament.Camera
+import com.google.android.filament.ColorGrading
+import com.google.android.filament.Engine
+import com.google.android.filament.EntityManager
+import com.google.android.filament.IndirectLight
+import com.google.android.filament.LightManager
+import com.google.android.filament.Renderer
+import com.google.android.filament.Scene
+import com.google.android.filament.SwapChain
+import com.google.android.filament.ToneMapper
+import com.google.android.filament.View
+import com.google.android.filament.Viewport
+import com.google.android.filament.android.DisplayHelper
+import com.google.android.filament.android.UiHelper
+import com.google.android.filament.gltfio.AssetLoader
+import com.google.android.filament.gltfio.FilamentAsset
+import com.google.android.filament.gltfio.ResourceLoader
+import com.google.android.filament.gltfio.UbershaderProvider
+import com.google.android.filament.utils.Utils
+import com.jarvis.app.BuildConfig
+import com.jarvis.app.data.live.PcmProsodyAnalyzer
+import com.jarvis.app.data.live.ProsodySnapshot
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.nio.ByteBuffer
+import kotlin.math.sin
+
+private const val TAG = "JarvisAvatar3D"
+private const val GLB_ASSET_PATH = "avatar3d/jarvis_3d.glb"
+private const val CROSS_FADE_SEC = 0.22f
+
+private fun isSoftwareEmulator(): Boolean =
+    Build.FINGERPRINT.contains("generic", ignoreCase = true) ||
+        Build.HARDWARE.contains("ranchu", ignoreCase = true) ||
+        Build.HARDWARE.contains("goldfish", ignoreCase = true) ||
+        Build.PRODUCT.contains("sdk_gphone", ignoreCase = true)
+
+/**
+ * Lazily checks whether Google Filament's native JNI libraries can load in this process.
+ * Always called on [Dispatchers.IO] in [JarvisAvatar3D] to avoid StrictMode disk reads on main.
+ */
+internal object FilamentRuntime {
+    @Volatile
+    private var initialized: Boolean? = null
+
+    fun ensureInitialized(): Boolean {
+        initialized?.let { return it }
+        val ok = runCatching {
+            Utils.init()
+            true
+        }.onFailure { err ->
+            Log.w(TAG, "Filament native runtime unavailable; falling back to 2D avatar: ${err.message}")
+        }.getOrDefault(false)
+        initialized = ok
+        return ok
+    }
+}
+
+private data class Loaded3DAssets(
+    val filamentReady: Boolean,
+    val glbBuffer: ByteBuffer?,
+)
+
+/**
+ * Hardware-accelerated 3D Google Filament renderer for `assets/avatar3d/jarvis_3d.glb`,
+ * driven live at 60/120 Hz by [AvatarEngine] + [PcmProsodyAnalyzer].
+ *
+ * Uses an opaque [SurfaceView] whose clearColor dynamically matches `MaterialTheme.colorScheme.background`,
+ * with AgX tone mapping, Bloom for the emissive amber eyes, SSAO contact shadows (on hardware GPUs),
+ * and a warm procedural studio IBL + 3-point light rig.
+ */
+@Composable
+fun JarvisAvatar3D(
+    mode: AvatarMode,
+    prosodyAnalyzer: PcmProsodyAnalyzer,
+    modifier: Modifier = Modifier,
+    expression: AvatarExpression = AvatarExpression.NEUTRAL,
+    crop: AvatarCrop = AvatarCrop.BUST_CHAT,
+    userMicLevel: Float = 0f,
+    gestureTrigger: Pair<Int, AvatarGesture>? = null,
+) {
+    val isPreview = LocalInspectionMode.current
+    val context = LocalContext.current
+
+    // Load native Filament JNI + the 3.5 MB GLB off the main thread (zero StrictMode disk-read violations).
+    val loadedAssets by produceState<Loaded3DAssets?>(initialValue = null, key1 = context, key2 = isPreview) {
+        if (isPreview) {
+            value = Loaded3DAssets(filamentReady = false, glbBuffer = null)
+        } else {
+            value = withContext(Dispatchers.IO) {
+                val ok = FilamentRuntime.ensureInitialized()
+                if (!ok) {
+                    Loaded3DAssets(filamentReady = false, glbBuffer = null)
+                } else {
+                    val buf = runCatching {
+                        val bytes = context.assets.open(GLB_ASSET_PATH).use { it.readBytes() }
+                        ByteBuffer.allocateDirect(bytes.size).apply {
+                            put(bytes)
+                            rewind()
+                        }
+                    }.onFailure { err ->
+                        Log.e(TAG, "Failed to read $GLB_ASSET_PATH", err)
+                    }.getOrNull()
+                    Loaded3DAssets(filamentReady = buf != null, glbBuffer = buf)
+                }
+            }
+        }
+    }
+
+    val assets = loadedAssets
+    if (isPreview || (assets != null && !assets.filamentReady)) {
+        JarvisAvatar(
+            mode = mode,
+            prosodyAnalyzer = prosodyAnalyzer,
+            modifier = modifier,
+            expression = expression,
+            crop = crop,
+            userMicLevel = userMicLevel,
+            gestureTrigger = gestureTrigger,
+        )
+        return
+    }
+    val glbBuffer = assets?.glbBuffer ?: return
+
+    val avatarEngine = remember { AvatarEngine() }
+    val backgroundColor = MaterialTheme.colorScheme.background
+    val latestMode by rememberUpdatedState(mode)
+    val latestExpression by rememberUpdatedState(expression)
+    val latestCrop by rememberUpdatedState(crop)
+    val latestUserMicLevel by rememberUpdatedState(userMicLevel)
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var firstFrameReady by remember { mutableStateOf(false) }
+    val coverAlpha by animateFloatAsState(
+        targetValue = if (firstFrameReady) 0f else 1f,
+        animationSpec = tween(durationMillis = 180),
+        label = "avatar3dCoverAlpha",
+    )
+    val controller = remember {
+        FilamentAvatarController(
+            avatarEngine = avatarEngine,
+            prosodyAnalyzer = prosodyAnalyzer,
+            modeProvider = { latestMode },
+            expressionProvider = { latestExpression },
+            cropProvider = { latestCrop },
+            micLevelProvider = { latestUserMicLevel },
+            onFirstFrame = { firstFrameReady = true },
+        )
+    }
+
+    LaunchedEffect(gestureTrigger, controller) {
+        if (gestureTrigger != null) {
+            avatarEngine.triggerGesture(gestureTrigger.second)
+            controller.triggerGesture(gestureTrigger.second)
+        }
+    }
+
+    if (BuildConfig.DEBUG) {
+        DisposableEffect(context, controller) {
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(ctx: Context?, intent: Intent?) {
+                    if (intent == null) return
+                    if (intent.getBooleanExtra("reset", false)) {
+                        controller.clearDebugOverride()
+                        return
+                    }
+                    val m = intent.getStringExtra("mode")?.let { runCatching { AvatarMode.valueOf(it) }.getOrNull() }
+                    val e = intent.getStringExtra("expression")?.let { runCatching { AvatarExpression.valueOf(it) }.getOrNull() }
+                    val c = intent.getStringExtra("crop")?.let { runCatching { AvatarCrop.valueOf(it) }.getOrNull() }
+                    val g = intent.getStringExtra("gesture")?.let { runCatching { AvatarGesture.valueOf(it) }.getOrNull() }
+                    val energy = if (intent.hasExtra("energy")) intent.getFloatExtra("energy", -1f) else null
+                    controller.setDebugOverride(mode = m, expression = e, crop = c, gesture = g, energy = energy)
+                }
+            }
+            ContextCompat.registerReceiver(
+                context,
+                receiver,
+                IntentFilter("com.jarvis.app.debug.AVATAR_TEST"),
+                ContextCompat.RECEIVER_EXPORTED,
+            )
+            onDispose {
+                runCatching { context.unregisterReceiver(receiver) }
+            }
+        }
+    }
+
+    DisposableEffect(lifecycleOwner, controller) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> controller.resume()
+                Lifecycle.Event.ON_PAUSE -> controller.pause()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            controller.destroy()
+        }
+    }
+
+    Box(modifier = modifier) {
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { ctx ->
+                SurfaceView(ctx).apply {
+                    controller.attach(ctx, this, backgroundColor, glbBuffer)
+                }
+            },
+            update = {
+                controller.updateCameraFraming(latestCrop)
+                controller.updateBackgroundColor(backgroundColor)
+            },
+        )
+        if (crop == AvatarCrop.BUST_CHAT) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(64.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(Color.Transparent, backgroundColor),
+                        ),
+                    ),
+            )
+        }
+        if (coverAlpha > 0.01f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = coverAlpha }
+                    .background(backgroundColor),
+            )
+        }
+    }
+}
+
+/**
+ * Owns the Filament Engine, Scene, Camera, Lighting, glTF [FilamentAsset], and Choreographer loop.
+ * All Filament calls stay strictly on the Android main thread.
+ */
+private class FilamentAvatarController(
+    private val avatarEngine: AvatarEngine,
+    private val prosodyAnalyzer: PcmProsodyAnalyzer,
+    private val modeProvider: () -> AvatarMode,
+    private val expressionProvider: () -> AvatarExpression,
+    private val cropProvider: () -> AvatarCrop,
+    private val micLevelProvider: () -> Float,
+    private val onFirstFrame: () -> Unit,
+) : Choreographer.FrameCallback {
+
+    private var engine: Engine? = null
+    private var renderer: Renderer? = null
+    private var scene: Scene? = null
+    private var view: View? = null
+    private var camera: Camera? = null
+    private var cameraEntity: Int = 0
+    private var swapChain: SwapChain? = null
+    private var uiHelper: UiHelper? = null
+    private var displayHelper: DisplayHelper? = null
+
+    private var assetLoader: AssetLoader? = null
+    private var resourceLoader: ResourceLoader? = null
+    private var materialProvider: UbershaderProvider? = null
+    private var asset: FilamentAsset? = null
+    private var indirectLight: IndirectLight? = null
+    private val lightEntities = mutableListOf<Int>()
+
+    // Face node entities + rest-pose local 4x4 matrices for live 120 Hz eyes & Mouth_LED overlay.
+    private var eyeNeutralLEntity: Int = 0
+    private var eyeNeutralREntity: Int = 0
+    private var eyeHappyLEntity: Int = 0
+    private var eyeHappyREntity: Int = 0
+    private var mouthEntity: Int = 0
+
+    // Native Filament glTF Animator state (6 baked Blender clips + smooth cross-fade).
+    private var animator: com.google.android.filament.gltfio.Animator? = null
+    private val clipIndices = mutableMapOf<String, Int>()
+    private val clipDurations = mutableMapOf<String, Float>()
+    private var currClipName: String = "Idle_Loop"
+    private var currClipIdx: Int = -1
+    private var currClipTime: Float = 0f
+    private var prevClipIdx: Int = -1
+    private var prevClipTime: Float = 0f
+    private var crossFadeElapsed: Float = 1f
+    private var oneShotClipName: String? = null
+
+    private val restMatrices = mutableMapOf<Int, FloatArray>()
+    private val scratchDelta = FloatArray(16)
+    private val scratchOut = FloatArray(16)
+
+    private var currentBgColor: Color = Color.Unspecified
+    private var currentCrop: AvatarCrop = AvatarCrop.BUST_CHAT
+    private var viewportWidth: Int = 1
+    private var viewportHeight: Int = 1
+    private var isResumed: Boolean = true
+    private var isDestroyed: Boolean = false
+    private var lastFrameNanos: Long = 0L
+    private var renderedFrames: Int = 0
+    private var debugMode: AvatarMode? = null
+    private var debugExpression: AvatarExpression? = null
+    private var debugCrop: AvatarCrop? = null
+    private var debugEnergy: Float? = null
+
+    fun triggerGesture(gesture: AvatarGesture) {
+        when (gesture) {
+            AvatarGesture.WAVE -> {
+                oneShotClipName = "Wave_Hello"
+                switchClip("Wave_Hello", forceRestart = true)
+            }
+            AvatarGesture.POINT -> {
+                oneShotClipName = "Point_Card"
+                switchClip("Point_Card", forceRestart = true)
+            }
+            AvatarGesture.NONE_CANCEL -> {
+                oneShotClipName = null
+            }
+            AvatarGesture.EXPLAIN -> Unit
+        }
+    }
+
+    private fun switchClip(targetName: String, forceRestart: Boolean = false) {
+        val targetIdx = clipIndices[targetName] ?: return
+        if (!forceRestart && targetName == currClipName && targetIdx == currClipIdx) return
+        if (currClipIdx >= 0) {
+            prevClipIdx = currClipIdx
+            prevClipTime = currClipTime
+            crossFadeElapsed = 0f
+        }
+        currClipName = targetName
+        currClipIdx = targetIdx
+        currClipTime = 0f
+    }
+
+    fun setDebugOverride(
+        mode: AvatarMode?,
+        expression: AvatarExpression?,
+        crop: AvatarCrop?,
+        gesture: AvatarGesture?,
+        energy: Float?,
+    ) {
+        if (mode != null) debugMode = mode
+        if (expression != null) debugExpression = expression
+        if (crop != null) {
+            debugCrop = crop
+            updateCameraFraming(crop)
+        }
+        if (energy != null) debugEnergy = energy
+        if (gesture != null) {
+            avatarEngine.triggerGesture(gesture)
+            triggerGesture(gesture)
+        }
+        Log.i(TAG, "Debug override: mode=$debugMode expr=$debugExpression crop=$debugCrop gesture=$gesture energy=$debugEnergy")
+    }
+
+    fun clearDebugOverride() {
+        debugMode = null
+        debugExpression = null
+        debugCrop = null
+        debugEnergy = null
+        updateCameraFraming(cropProvider())
+    }
+
+    fun attach(context: Context, surfaceView: SurfaceView, backgroundColor: Color, glbBuffer: ByteBuffer) {
+        if (engine != null || isDestroyed) return
+
+        val eng = Engine.create()
+        engine = eng
+        currentBgColor = backgroundColor
+        val softEmu = isSoftwareEmulator()
+        renderer = eng.createRenderer().apply {
+            clearOptions = Renderer.ClearOptions().apply {
+                clear = true
+                clearColor = doubleArrayOf(
+                    backgroundColor.red.toDouble(),
+                    backgroundColor.green.toDouble(),
+                    backgroundColor.blue.toDouble(),
+                    1.0,
+                )
+            }
+        }
+        scene = eng.createScene()
+        cameraEntity = EntityManager.get().create()
+        camera = eng.createCamera(cameraEntity)
+
+        view = eng.createView().apply {
+            this.scene = this@FilamentAvatarController.scene
+            this.camera = this@FilamentAvatarController.camera
+            // TRANSLUCENT composites the AgX-tonemapped 3D robot over the exact un-tonemapped sRGB
+            // swapchain clearColor, giving a pixel-exact match to MaterialTheme.colorScheme.background.
+            blendMode = View.BlendMode.TRANSLUCENT
+            antiAliasing = View.AntiAliasing.FXAA
+            dithering = View.Dithering.TEMPORAL
+            isShadowingEnabled = !softEmu
+            isPostProcessingEnabled = true
+            colorGrading = ColorGrading.Builder()
+                .toneMapper(ToneMapper.Agx())
+                .build(eng)
+            bloomOptions = View.BloomOptions().apply {
+                enabled = !softEmu
+                strength = 0.24f
+                threshold = true
+                highlight = 1000f
+            }
+            ambientOcclusionOptions = View.AmbientOcclusionOptions().apply {
+                enabled = !softEmu
+                radius = 0.14f
+                intensity = 0.85f
+                quality = View.QualityLevel.MEDIUM
+            }
+        }
+
+        setupStudioLighting(eng, scene!!, castShadows = !softEmu)
+        loadJarvisGlb(glbBuffer, eng, scene!!)
+
+        displayHelper = DisplayHelper(context)
+        val helper = UiHelper(UiHelper.ContextErrorPolicy.DONT_CHECK).apply {
+            isOpaque = true
+            renderCallback = object : UiHelper.RendererCallback {
+                override fun onNativeWindowChanged(surface: Surface) {
+                    swapChain?.let { eng.destroySwapChain(it) }
+                    swapChain = eng.createSwapChain(surface)
+                    surfaceView.display?.let { displayHelper?.attach(renderer!!, it) }
+                }
+
+                override fun onDetachedFromSurface() {
+                    displayHelper?.detach()
+                    swapChain?.let {
+                        eng.destroySwapChain(it)
+                        eng.flushAndWait()
+                    }
+                    swapChain = null
+                }
+
+                override fun onResized(width: Int, height: Int) {
+                    viewportWidth = width.coerceAtLeast(1)
+                    viewportHeight = height.coerceAtLeast(1)
+                    view?.viewport = Viewport(0, 0, viewportWidth, viewportHeight)
+                    applyCameraFraming(cropProvider())
+                }
+            }
+            attachTo(surfaceView)
+        }
+        uiHelper = helper
+
+        currentCrop = cropProvider()
+        applyCameraFraming(currentCrop)
+        Choreographer.getInstance().postFrameCallback(this)
+    }
+
+    private fun setupStudioLighting(eng: Engine, sc: Scene, castShadows: Boolean) {
+        // Warm studio 3-band Spherical Harmonics IBL (no external .ktx needed, soft porcelain wrap).
+        val shBands = floatArrayOf(
+            // L00 (ambient warm cream)
+            0.90f, 0.86f, 0.80f,
+            // L1-1 (up/down soft gradient)
+            0.24f, 0.22f, 0.20f,
+            // L10 (front/back)
+            0.18f, 0.17f, 0.15f,
+            // L11 (left/right warm key bias)
+            -0.20f, -0.17f, -0.14f,
+            // L2 bands (subtle specular studio richness)
+            0.05f, 0.05f, 0.04f,
+            0.04f, 0.04f, 0.04f,
+            0.06f, 0.06f, 0.05f,
+            -0.04f, -0.04f, -0.03f,
+            0.03f, 0.03f, 0.03f,
+        )
+        indirectLight = IndirectLight.Builder()
+            .irradiance(3, shBands)
+            .intensity(46_000f)
+            .build(eng)
+        sc.indirectLight = indirectLight
+
+        // 1. Warm Key Light (upper front-left, casting soft contact shadows on hardware GPU).
+        val key = EntityManager.get().create()
+        LightManager.Builder(LightManager.Type.DIRECTIONAL)
+            .color(1.0f, 0.95f, 0.88f)
+            .intensity(118_000f)
+            .direction(0.46f, -0.54f, -0.70f)
+            .castShadows(castShadows)
+            .build(eng, key)
+        sc.addEntity(key)
+        lightEntities += key
+
+        // 2. Soft Fill Light (front-right, keeping right flank warm and readable).
+        val fill = EntityManager.get().create()
+        LightManager.Builder(LightManager.Type.DIRECTIONAL)
+            .color(0.98f, 0.95f, 0.91f)
+            .intensity(42_000f)
+            .direction(-0.62f, -0.18f, -0.76f)
+            .castShadows(false)
+            .build(eng, fill)
+        sc.addEntity(fill)
+        lightEntities += fill
+
+        // 3. Cool Rim Light (back-right edge separation).
+        val rim = EntityManager.get().create()
+        LightManager.Builder(LightManager.Type.DIRECTIONAL)
+            .color(0.88f, 0.94f, 1.0f)
+            .intensity(48_000f)
+            .direction(-0.42f, -0.35f, 0.84f)
+            .castShadows(false)
+            .build(eng, rim)
+        sc.addEntity(rim)
+        lightEntities += rim
+    }
+
+    private fun loadJarvisGlb(buffer: ByteBuffer, eng: Engine, sc: Scene) {
+        buffer.rewind()
+        val provider = UbershaderProvider(eng)
+        materialProvider = provider
+        val loader = AssetLoader(eng, provider, EntityManager.get())
+        assetLoader = loader
+        val loaded = loader.createAsset(buffer) ?: run {
+            Log.e(TAG, "Failed to parse $GLB_ASSET_PATH")
+            return
+        }
+        asset = loaded
+
+        val resLoader = ResourceLoader(eng)
+        resourceLoader = resLoader
+        resLoader.loadResources(loaded)
+        loaded.releaseSourceData()
+        sc.addEntities(loaded.entities)
+
+        // Cache face node entities & rest local transforms for live 120 Hz eyes + Mouth_LED overlay.
+        val tm = eng.transformManager
+        fun findNode(name: String, forceUnitScale: Boolean = false): Int {
+            val e = loaded.getFirstEntityByName(name)
+            if (e != 0 && tm.hasComponent(e)) {
+                val m = FloatArray(16)
+                tm.getTransform(tm.getInstance(e), m)
+                if (forceUnitScale) {
+                    // Mouth_LED is exported with scale=(0,0,0) when silent; restore unit basis while keeping rest translation.
+                    val tx = m[12]
+                    val ty = m[13]
+                    val tz = m[14]
+                    GlMatrix.setIdentityM(m, 0)
+                    m[12] = tx
+                    m[13] = ty
+                    m[14] = tz
+                }
+                restMatrices[e] = m
+            }
+            return e
+        }
+
+        eyeNeutralLEntity = findNode("Eye_Neutral_L")
+        eyeNeutralREntity = findNode("Eye_Neutral_R")
+        eyeHappyLEntity = findNode("Eye_Happy_L")
+        eyeHappyREntity = findNode("Eye_Happy_R")
+        mouthEntity = findNode("Mouth_LED", forceUnitScale = true)
+
+        // Index all baked glTF animations from Filament's native Animator.
+        val anim = loaded.instance.animator
+        animator = anim
+        clipIndices.clear()
+        clipDurations.clear()
+        for (i in 0 until anim.animationCount) {
+            val name = anim.getAnimationName(i)
+            val dur = anim.getAnimationDuration(i).coerceAtLeast(0.1f)
+            clipIndices[name] = i
+            clipDurations[name] = dur
+        }
+        currClipName = "Idle_Loop"
+        currClipIdx = clipIndices["Idle_Loop"] ?: if (anim.animationCount > 0) 0 else -1
+        currClipTime = 0f
+        prevClipIdx = -1
+        crossFadeElapsed = 1f
+
+        // Hide happy eyes & mouth at startup (neutral eyes visible by default).
+        setNodeScaleZero(eyeHappyLEntity)
+        setNodeScaleZero(eyeHappyREntity)
+        setNodeScaleZero(mouthEntity)
+
+        Log.i(
+            TAG,
+            "Rig loaded: clips=${clipIndices.keys} eyes=[$eyeNeutralLEntity,$eyeNeutralREntity,$eyeHappyLEntity,$eyeHappyREntity] mouth=$mouthEntity",
+        )
+    }
+
+    fun updateBackgroundColor(color: Color) {
+        if (color == currentBgColor) return
+        currentBgColor = color
+        renderer?.let { r ->
+            r.clearOptions = Renderer.ClearOptions().apply {
+                clear = true
+                clearColor = doubleArrayOf(
+                    color.red.toDouble(),
+                    color.green.toDouble(),
+                    color.blue.toDouble(),
+                    1.0,
+                )
+            }
+        }
+    }
+
+    fun updateCameraFraming(crop: AvatarCrop) {
+        if (crop != currentCrop) {
+            currentCrop = crop
+            applyCameraFraming(crop)
+        }
+    }
+
+    private fun applyCameraFraming(crop: AvatarCrop) {
+        val cam = camera ?: return
+        val aspect = viewportWidth.toDouble() / viewportHeight.toDouble().coerceAtLeast(1.0)
+        cam.setProjection(30.0, aspect, 0.1, 20.0, Camera.Fov.VERTICAL)
+        when (crop) {
+            AvatarCrop.FULL_BODY -> {
+                // Feet at Y=0, crown at Y=1.21 -> centered full-body portrait with clean studio headroom.
+                cam.lookAt(
+                    0.0, 0.64, 2.48,
+                    0.0, 0.60, 0.0,
+                    0.0, 1.0, 0.0,
+                )
+            }
+            AvatarCrop.BUST_CHAT -> {
+                // Friendly hip-up portrait framing with full headroom & lateral margin for wave/point clips.
+                cam.lookAt(
+                    0.0, 0.88, 2.26,
+                    0.0, 0.84, 0.0,
+                    0.0, 1.0, 0.0,
+                )
+            }
+        }
+    }
+
+    fun resume() {
+        isResumed = true
+        lastFrameNanos = 0L
+        if (!isDestroyed && engine != null) {
+            Choreographer.getInstance().postFrameCallback(this)
+        }
+    }
+
+    fun pause() {
+        isResumed = false
+        Choreographer.getInstance().removeFrameCallback(this)
+    }
+
+    override fun doFrame(frameTimeNanos: Long) {
+        if (isDestroyed || !isResumed) return
+        Choreographer.getInstance().postFrameCallback(this)
+
+        val dtSec = if (lastFrameNanos == 0L) {
+            1f / 60f
+        } else {
+            ((frameTimeNanos - lastFrameNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+        }
+        lastFrameNanos = frameTimeNanos
+
+        val activeMode = debugMode ?: modeProvider()
+        val activeExpr = debugExpression ?: expressionProvider()
+        val activeProsody = debugEnergy?.let { e ->
+            ProsodySnapshot(energy = e, pitchNorm = 0.28f * sin(lastFrameNanos / 2.2e8f), widthBias = 0.6f)
+        } ?: prosodyAnalyzer.sample(dtSec = dtSec, nowNanos = frameTimeNanos)
+
+        val frame = avatarEngine.step(
+            dtSec = dtSec,
+            mode = activeMode,
+            expression = activeExpr,
+            prosody = activeProsody,
+            userMicLevel = micLevelProvider(),
+        )
+        applyRigPose(frame, dtSec)
+
+        val rend = renderer ?: return
+        val sc = swapChain ?: return
+        val v = view ?: return
+        if (uiHelper?.isReadyToRender == true && rend.beginFrame(sc, frameTimeNanos)) {
+            rend.render(v)
+            rend.endFrame()
+            renderedFrames += 1
+            if (renderedFrames == 1) {
+                onFirstFrame()
+            }
+            if (renderedFrames == 1 || renderedFrames == 60) {
+                Log.i(
+                    TAG,
+                    "Rendered frame #$renderedFrames mode=${frame.mode} t=${"%.2f".format(frame.timeSec)} " +
+                        "armLU=${"%.2f".format(frame.armLU)} mouth=${"%.2f".format(frame.mouthOpen)}",
+                )
+            }
+        }
+    }
+
+    private fun applyRigPose(frame: AvatarFrame, dtSec: Float) {
+        val eng = engine ?: return
+        val tm = eng.transformManager
+        val anim = animator ?: return
+        val dt = dtSec.coerceIn(1f / 240f, 0.05f)
+
+        // 1. Select desired baked glTF clip (one-shot gesture takes priority over looping mode clip).
+        val oneShot = oneShotClipName
+        val desiredClip = if (oneShot != null) {
+            oneShot
+        } else {
+            when (frame.mode) {
+                AvatarMode.IDLE -> "Idle_Loop"
+                AvatarMode.LISTENING -> "Listening_Loop"
+                AvatarMode.THINKING -> "Thinking_Loop"
+                AvatarMode.SPEAKING -> "Speaking_Loop"
+            }
+        }
+        if (desiredClip != currClipName) {
+            switchClip(desiredClip)
+        }
+
+        // 2. Advance clip playback & apply native Filament Animator + smooth 220ms cross-fade.
+        val dur = clipDurations[currClipName] ?: 2.4f
+        currClipTime += dt
+        if (oneShot != null) {
+            if (currClipTime >= dur) {
+                currClipTime = dur
+                oneShotClipName = null
+            }
+        } else {
+            currClipTime %= dur
+        }
+
+        if (currClipIdx >= 0) {
+            anim.applyAnimation(currClipIdx, currClipTime)
+            if (prevClipIdx >= 0 && crossFadeElapsed < CROSS_FADE_SEC) {
+                crossFadeElapsed += dt
+                val alpha = (1f - crossFadeElapsed / CROSS_FADE_SEC).coerceIn(0f, 1f)
+                val prevDur = anim.getAnimationDuration(prevClipIdx).coerceAtLeast(0.1f)
+                prevClipTime = (prevClipTime + dt) % prevDur
+                anim.applyCrossFade(prevClipIdx, prevClipTime, alpha)
+                if (crossFadeElapsed >= CROSS_FADE_SEC) {
+                    prevClipIdx = -1
+                }
+            }
+            anim.updateBoneMatrices()
+        }
+
+        // 3. Layer live 120 Hz AvatarEngine eye saccades, gaze aversion, blinks, & Happy ^ ^ swaps on top!
+        val isWaveHappy = currClipName == "Wave_Hello" && currClipTime in 0.22f..1.88f
+        val showHappy = frame.happyW > 0.45f || isWaveHappy
+        val isSpeaking = frame.mode == AvatarMode.SPEAKING || frame.mouthOpen > 0.03f
+        val speechEyePulse = 1f + (if (isSpeaking) frame.mouthOpen * 0.12f else 0f)
+        val blinkScaleY = (frame.eyeSy * speechEyePulse).coerceIn(0.06f, 1.24f)
+        val eyeScaleX = (frame.eyeSx * (1f + (if (isSpeaking) frame.mouthOpen * 0.05f else 0f))).coerceIn(0.85f, 1.22f)
+        val eyeShiftX = (frame.eyeOx * 0.0014f).coerceIn(-0.013f, 0.013f)
+        val eyeShiftY = (-frame.eyeOy * 0.0011f).coerceIn(-0.010f, 0.010f)
+
+        if (showHappy) {
+            setNodeScaleZero(eyeNeutralLEntity)
+            setNodeScaleZero(eyeNeutralREntity)
+            composeLocalDelta(tm, eyeHappyLEntity, eyeShiftX, eyeShiftY, 0f, eyeScaleX, blinkScaleY, 1f)
+            composeLocalDelta(tm, eyeHappyREntity, eyeShiftX, eyeShiftY, 0f, eyeScaleX, blinkScaleY, 1f)
+        } else {
+            setNodeScaleZero(eyeHappyLEntity)
+            setNodeScaleZero(eyeHappyREntity)
+            composeLocalDelta(tm, eyeNeutralLEntity, eyeShiftX, eyeShiftY, 0f, eyeScaleX, blinkScaleY, 1f)
+            composeLocalDelta(tm, eyeNeutralREntity, eyeShiftX, eyeShiftY, 0f, eyeScaleX, blinkScaleY, 1f)
+        }
+
+        // 4. Layer live 120 Hz smiling D-shape Mouth_LED driven by PcmProsodyAnalyzer (hidden when silent).
+        val liveOpen = when {
+            frame.mouthOpen > 0.025f -> frame.mouthOpen
+            frame.mode == AvatarMode.SPEAKING -> 0.16f + 0.32f * (sin(frame.timeSec * 10.5f) * 0.5f + 0.5f)
+            else -> 0f
+        }
+        if (liveOpen > 0.02f) {
+            val sx = (0.68f + 0.46f * frame.mouthWide).coerceIn(0.55f, 1.25f)
+            val sy = (0.20f + 0.95f * liveOpen).coerceIn(0.18f, 1.20f)
+            composeLocalDelta(tm, mouthEntity, eyeShiftX * 0.7f, eyeShiftY * 0.4f, 0f, sx, sy, 1f)
+        } else {
+            setNodeScaleZero(mouthEntity)
+        }
+    }
+
+    private fun setNodeScaleZero(entity: Int) {
+        if (entity == 0) return
+        val eng = engine ?: return
+        val rest = restMatrices[entity] ?: return
+        val tm = eng.transformManager
+        if (!tm.hasComponent(entity)) return
+        GlMatrix.setIdentityM(scratchDelta, 0)
+        GlMatrix.scaleM(scratchDelta, 0, 0f, 0f, 0f)
+        GlMatrix.multiplyMM(scratchOut, 0, rest, 0, scratchDelta, 0)
+        tm.setTransform(tm.getInstance(entity), scratchOut)
+    }
+
+    private fun composeLocalDelta(
+        tm: com.google.android.filament.TransformManager,
+        entity: Int,
+        tx: Float,
+        ty: Float,
+        tz: Float,
+        sx: Float,
+        sy: Float,
+        sz: Float,
+    ) {
+        if (entity == 0) return
+        val rest = restMatrices[entity] ?: return
+        if (!tm.hasComponent(entity)) return
+
+        GlMatrix.setIdentityM(scratchDelta, 0)
+        if (tx != 0f || ty != 0f || tz != 0f) {
+            GlMatrix.translateM(scratchDelta, 0, tx, ty, tz)
+        }
+        if (sx != 1f || sy != 1f || sz != 1f) {
+            GlMatrix.scaleM(scratchDelta, 0, sx, sy, sz)
+        }
+        GlMatrix.multiplyMM(scratchOut, 0, rest, 0, scratchDelta, 0)
+        tm.setTransform(tm.getInstance(entity), scratchOut)
+    }
+
+    fun destroy() {
+        if (isDestroyed) return
+        isDestroyed = true
+        Choreographer.getInstance().removeFrameCallback(this)
+
+        uiHelper?.detach()
+        uiHelper = null
+        displayHelper?.detach()
+        displayHelper = null
+
+        val eng = engine ?: return
+        val sc = scene
+        asset?.let { loaded ->
+            sc?.removeEntities(loaded.entities)
+            assetLoader?.destroyAsset(loaded)
+        }
+        asset = null
+        resourceLoader?.destroy()
+        resourceLoader = null
+        assetLoader?.destroy()
+        assetLoader = null
+        materialProvider?.destroyMaterials()
+        materialProvider?.destroy()
+        materialProvider = null
+
+        indirectLight?.let {
+            sc?.indirectLight = null
+            eng.destroyIndirectLight(it)
+        }
+        indirectLight = null
+
+        lightEntities.forEach { entity ->
+            sc?.remove(entity)
+            eng.destroyEntity(entity)
+            EntityManager.get().destroy(entity)
+        }
+        lightEntities.clear()
+
+        swapChain?.let { eng.destroySwapChain(it) }
+        swapChain = null
+        view?.let { eng.destroyView(it) }
+        view = null
+        sc?.let { eng.destroyScene(it) }
+        scene = null
+        renderer?.let { eng.destroyRenderer(it) }
+        renderer = null
+        if (cameraEntity != 0) {
+            eng.destroyCameraComponent(cameraEntity)
+            EntityManager.get().destroy(cameraEntity)
+            cameraEntity = 0
+        }
+        camera = null
+        eng.destroy()
+        engine = null
+        restMatrices.clear()
+    }
+}
