@@ -858,6 +858,7 @@ def ask_jarvis(
     input_role: str | None = None,
     initial_skills: set[str] | None = None,
     reply_to: ReplyContext | None = None,
+    source: str | None = None,
 ) -> turn_budget.TurnOutcome:
     """
     Run one agent turn and classify how it ended.
@@ -954,7 +955,7 @@ def ask_jarvis(
         trigger_id=getattr(trigger, "id", None),
         due_tasks=heartbeat_due_tasks if scope == "heartbeat" else None,
     )
-    episode_source = (
+    episode_source = source or (
         "chat"
         if scope == "user"
         else "dream"

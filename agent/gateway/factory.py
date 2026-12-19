@@ -21,10 +21,11 @@ from typing import Protocol
 
 import turn_context
 from gateway import outbox as outbox_mod
-from gateway.base import Channel, OnMessage, ResolveAttachment
+from gateway.base import Channel, LiveCallbacks, OnMessage, ResolveAttachment
 from gateway.channels.jarvis_app.channel import JarvisAppChannel
 from gateway.channels.jarvis_app.client import HubClient
 from gateway.channels.jarvis_app.confirmation import AppConfirmationUI
+from gateway.channels.jarvis_app.live import JarvisLiveBridge
 from gateway.channels.jarvis_app.router import JarvisAppInboundRouter
 from gateway.channels.telegram.channel import TelegramChannel
 from gateway.channels.telegram.confirmation import TelegramConfirmationUI
@@ -209,6 +210,7 @@ def _build_telegram_stack(
     resolve_attachment: ResolveAttachment | None = None,
     on_device_signal: Callable[[str, str, dict | None], Awaitable[None]] | None = None,
     on_signals_sync: Callable[[list[dict]], Awaitable[None]] | None = None,
+    live_callbacks: LiveCallbacks | None = None,
 ) -> TelegramStack:
     """Construct and wire the Telegram channel, router, confirmation UI + store,
     outbox, and PTB host, and register the defaults for proactive sends /
@@ -265,6 +267,7 @@ def _build_jarvis_app_stack(
     resolve_attachment: ResolveAttachment | None = None,
     on_device_signal: Callable[[str, str, dict | None], Awaitable[None]] | None = None,
     on_signals_sync: Callable[[list[dict]], Awaitable[None]] | None = None,
+    live_callbacks: LiveCallbacks | None = None,
 ) -> JarvisAppStack:
     """Construct and wire the jarvis-app channel — HubClient, channel, confirmation
     store/UI, outbox, and the poll-loop router — and register the channel for
@@ -299,6 +302,11 @@ def _build_jarvis_app_stack(
         confirmation_ui, outbox, channel.owner_thread_id, on_confirmation_outcome
     )
     confirmation_ui.bind_store(store)
+    live_bridge = JarvisLiveBridge(client, live_callbacks) if live_callbacks is not None else None
+    if live_bridge is not None:
+        channel.set_proactive_hook(
+            lambda text, event: live_bridge.inject_proactive(text, event=event)
+        )
     router = JarvisAppInboundRouter(
         channel,
         client,
@@ -307,6 +315,8 @@ def _build_jarvis_app_stack(
         resolve_attachment=resolve_attachment,
         on_device_signal=on_device_signal,
         on_signals_sync=on_signals_sync,
+        on_live_session=live_bridge.run_session if live_bridge is not None else None,
+        on_live_typed=live_bridge.inject_typed if live_bridge is not None else None,
     )
 
     register_channel(channel, outbox)
@@ -338,6 +348,7 @@ def build_stack(
     resolve_attachment: ResolveAttachment | None = None,
     on_device_signal: Callable[[str, str, dict | None], Awaitable[None]] | None = None,
     on_signals_sync: Callable[[list[dict]], Awaitable[None]] | None = None,
+    live_callbacks: LiveCallbacks | None = None,
 ) -> Stack:
     """Build the named channel's stack and register its proactive/confirmation
     defaults. With one channel registered this is byte-identical to building it
@@ -355,4 +366,5 @@ def build_stack(
         resolve_attachment,
         on_device_signal,
         on_signals_sync,
+        live_callbacks,
     )

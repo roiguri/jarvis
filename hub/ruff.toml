@@ -35,6 +35,7 @@ known-first-party = ["jarvis_app_backend"]
 "heartbeat".msg = "hub/ must not import agent/ module 'heartbeat'."
 "heartbeat_state".msg = "hub/ must not import agent/ module 'heartbeat_state'."
 "homes".msg = "hub/ must not import agent/ module 'homes'."
+"live_session".msg = "hub/ must not import agent/ module 'live_session'."
 "llm".msg = "hub/ must not import agent/ module 'llm'."
 "main".msg = "hub/ must not import top-level agent/ module 'main'."
 "memory_suggestions".msg = "hub/ must not import agent/ module 'memory_suggestions'."

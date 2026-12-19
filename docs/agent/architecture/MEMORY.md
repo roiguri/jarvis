@@ -170,7 +170,7 @@ conversation content.
 **Rows.** One per thing: `ts`, `turn_id` (the telemetry turn ID, so the stores join), `thread_id`,
 `scope`, `channel`, `role` (`owner`, `jarvis`, `tool_call` — name and arguments, `tool_result`,
 `jarvis_sent` — a delivered notification, `system` — a tick or wake instruction or a confirmation
-result), `source` (`chat`, `heartbeat`, `wake`, `slash_command`, `outbox`, `import`), `tool_name`,
+result), `source` (`chat`, `heartbeat`, `wake`, `slash_command`, `outbox`, `import`, `live`, `dream`), `tool_name`,
 `meta` (JSON extras: notification event, trigger, call ID) and `content`. An FTS5 index covers
 `content`.
 

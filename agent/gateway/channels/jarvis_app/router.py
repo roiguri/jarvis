@@ -85,6 +85,8 @@ class JarvisAppInboundRouter:
         resolve_attachment: ResolveAttachment | None = None,
         on_device_signal: Callable[[str, str, dict | None], Awaitable[None]] | None = None,
         on_signals_sync: Callable[[list[dict]], Awaitable[None]] | None = None,
+        on_live_session: Callable[[str, str | None, str | None], Awaitable[None]] | None = None,
+        on_live_typed: Callable[[str, list[str], str | None], Awaitable[bool]] | None = None,
     ) -> None:
         self._channel = channel
         self._client = client
@@ -93,6 +95,9 @@ class JarvisAppInboundRouter:
         self._resolve_attachment = resolve_attachment
         self._on_device_signal = on_device_signal
         self._on_signals_sync = on_signals_sync
+        self._on_live_session = on_live_session
+        self._on_live_typed = on_live_typed
+        self._live_task: asyncio.Task[None] | None = None
         self._queue: asyncio.Queue = asyncio.Queue()
         # App queries get their own queue and drain task. The turn queue is
         # serialised so two messages never run overlapping LLM turns on one
@@ -138,6 +143,10 @@ class JarvisAppInboundRouter:
         consumer.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await consumer
+        if self._live_task is not None and not self._live_task.done():
+            self._live_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await self._live_task
 
     async def _declare_all(self) -> None:
         """Publish everything the hub holds on the agent's behalf: the slash
@@ -251,8 +260,35 @@ class JarvisAppInboundRouter:
                     await self._app_queue.put(update)
                 elif update.get("type") == "device_signal":
                     await self._signal_queue.put(update)
+                elif update.get("type") == "live_session_requested":
+                    self._dispatch_live_session(update)
                 else:
                     await self._queue.put(update)
+
+    def _dispatch_live_session(self, update: dict) -> None:
+        """Launch a dedicated Live bridge task immediately on fetch, never
+        queuing behind slow text turns (which would miss Hub's 10s attach
+        timeout). Cancels any prior active Live task (max 1 active)."""
+        if self._on_live_session is None:
+            logger.warning("jarvis-app live_session_requested ignored: no live handler wired")
+            return
+        session_id = update.get("session_id")
+        if not session_id:
+            logger.warning("jarvis-app malformed live_session_requested: %s", update)
+            return
+        voice = update.get("voice")
+        call_id = update.get("call_id")
+        prev = self._live_task
+        if prev is not None and not prev.done():
+            prev.cancel()
+
+        async def _run_after_prev() -> None:
+            if prev is not None and not prev.done():
+                with contextlib.suppress(asyncio.CancelledError, TimeoutError, Exception):
+                    await asyncio.wait_for(asyncio.shield(prev), timeout=2.0)
+            await self._on_live_session(session_id, voice, call_id)
+
+        self._live_task = asyncio.create_task(_run_after_prev())
 
     async def _consume_loop(self) -> None:
         while True:
@@ -356,6 +392,8 @@ class JarvisAppInboundRouter:
         if message.get("role") != "user":
             return
         text = message.get("text") or ""
+        if await self._route_to_live(update, message, text):
+            return
 
         raw_attachments = message.get("attachments") or []
         attachments = await self._download_attachments(raw_attachments)
@@ -374,6 +412,28 @@ class JarvisAppInboundRouter:
         )
 
         await self._run_turn(text, attachments, reply_to=reply_to)
+
+    async def _route_to_live(self, update: dict, message: dict, text: str) -> bool:
+        """During a Live call a typed message goes into the call instead of a text turn, so it
+        gets one answer rather than one from each side. Slash commands and files the call
+        cannot take (anything but photos) stay on the text path; False when no call took it."""
+        if self._on_live_typed is None or text.lstrip().startswith("/"):
+            return False
+        raw = message.get("attachments") or []
+        if any(not str(att.get("mime_type") or "").startswith("image/") for att in raw):
+            return False
+        image_ids = [
+            att["id"]
+            for att in raw
+            if isinstance(att.get("id"), str) and _ATT_ID_RE.match(att["id"])
+        ]
+        if not text.strip() and not image_ids:
+            return False
+        reply_raw = update.get("reply_to_message")
+        quoted = reply_raw.get("text") if isinstance(reply_raw, dict) else None
+        return await self._on_live_typed(
+            text, image_ids, quoted if isinstance(quoted, str) and quoted.strip() else None
+        )
 
     async def _handle_action(self, action: BlockAction) -> None:
         """Dispatch one tap by block kind. `confirmation` resolves below the
