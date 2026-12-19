@@ -38,6 +38,10 @@ sealed interface NavigationIntent {
      */
     data class ShowMessage(val id: Int) : NavigationIntent
 
+    /** A tap on the Live call notification, or on the one left after an idle hang-up: open the
+     * Live screen, which resumes the call on screen or starts a new one. */
+    data object OpenLive : NavigationIntent
+
     /** Debug-only route jump from `scripts/app_verify.py nav <route>`; ignored in release builds. */
     data class DebugDestination(val route: String) : NavigationIntent
 }

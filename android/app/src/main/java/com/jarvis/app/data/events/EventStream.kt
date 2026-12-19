@@ -25,6 +25,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -55,17 +57,27 @@ class EventStream(
 ) {
     private val _caughtUp = MutableStateFlow(false)
     private val _foreground = MutableStateFlow(false)
+    private val runMutex = Mutex()
+    private var chatForeground = false
+    private var liveForeground = false
 
-    /** True while the chat is this app's own current foreground screen — [ChatViewModel.connect]
-     * and [ChatViewModel.disconnect] flip it, the same `LifecycleStartEffect` boundary that
-     * starts and stops [run] itself. [com.jarvis.app.messaging.Notifier] reads it to decide
-     * whether a synced message should reach the shade at all — SSE already delivered it live to
-     * a foregrounded chat, so posting on top would only buzz the screen being read. */
+    /** True while either Chat or an active Live screen is foregrounded.
+     * [com.jarvis.app.messaging.Notifier] reads it to decide whether a synced
+     * message should reach the shade at all — SSE already delivered it live, so
+     * posting on top would only buzz the screen being used. */
     val foreground: StateFlow<Boolean> = _foreground.asStateFlow()
 
-    /** See [foreground]. */
+    /** Chat screen foreground state. */
     fun setForeground(active: Boolean) {
-        _foreground.value = active
+        chatForeground = active
+        _foreground.value = chatForeground || liveForeground
+    }
+
+    /** Live screen foreground state — keeps notification suppression active
+     * across Chat ↔ Live transitions. */
+    fun setLiveForeground(active: Boolean) {
+        liveForeground = active
+        _foreground.value = chatForeground || liveForeground
     }
 
     /**
@@ -135,19 +147,21 @@ class EventStream(
     val messageArrived: SharedFlow<Unit> = _messageArrived.asSharedFlow()
 
     suspend fun run() {
-        while (currentCoroutineContext().isActive) {
-            val active = session.currentSession() ?: return
-            try {
-                catchUp(active.connection.baseUrl, active.token)
-                reconcileOpenMessages(active.connection.baseUrl, active.token)
-                _caughtUp.value = true
-                listen(active.connection.baseUrl, active.token)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                // A fault (or a failed catch-up); back off, then reconnect — which re-runs the
-                // catch-up, so the gap is filled before we attach again.
-                delay(RECONNECT_DELAY_MS)
+        runMutex.withLock {
+            while (currentCoroutineContext().isActive) {
+                val active = session.currentSession() ?: return
+                try {
+                    catchUp(active.connection.baseUrl, active.token)
+                    reconcileOpenMessages(active.connection.baseUrl, active.token)
+                    _caughtUp.value = true
+                    listen(active.connection.baseUrl, active.token)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // A fault (or a failed catch-up); back off, then reconnect — which re-runs the
+                    // catch-up, so the gap is filled before we attach again.
+                    delay(RECONNECT_DELAY_MS)
+                }
             }
         }
     }

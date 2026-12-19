@@ -9,6 +9,16 @@
          CAMERA permission would imply the device must have one. -->
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- A Live session registers with Telecom as a self-managed call (LiveTelecom.kt), which
+         is what lets Android route its audio, hold it for a phone call, and keep it running
+         behind other apps through a phoneCall foreground service (LiveCallService.kt). The
+         microphone type is what keeps capture live, not silenced, while the app is behind. -->
+    <uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- Proximity screen-off wake lock when Live audio is routed to the phone earpiece. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Declaring this is what makes POST_NOTIFICATIONS grantable at all — by the system's
          runtime prompt or by `adb shell pm grant` — so a tickle's notification can actually
          post once it is. -->
@@ -89,6 +99,19 @@
              same action string. -->
         <receiver
             android:name=".messaging.NotificationActionReceiver"
+            android:exported="false" />
+
+        <!-- Holds the process for an active Live call; started only from LiveSessionController
+             while the app is on screen, as both foreground types require. -->
+        <service
+            android:name=".data.live.LiveCallService"
+            android:exported="false"
+            android:foregroundServiceType="phoneCall|microphone" />
+
+        <!-- The Live call notification's Mute, Keep going and Hang up buttons — unexported and
+             targeted only by component, same as NotificationActionReceiver above. -->
+        <receiver
+            android:name=".data.live.LiveCallActionReceiver"
             android:exported="false" />
 
         <!-- On-demand WorkManager init: remove the default initializer so it does not run
