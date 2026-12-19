@@ -366,3 +366,22 @@ async def test_proactive_voice_hook_injects_without_double_posting_and_is_error_
     await channel.send("owner", "Logged Test Form")
     await asyncio.sleep(0)  # let fire-and-forget tasks run
     assert hub_client.send_message.await_count == 2
+
+
+def test_build_live_config_sets_language_hints_and_vad(monkeypatch):
+    from google.genai import types
+
+    from gateway.channels.jarvis_app.live import _build_live_config
+
+    monkeypatch.delenv("JARVIS_LIVE_LANGUAGES", raising=False)
+    cfg = _build_live_config("You are Jarvis", "Charon")
+    assert cfg.input_audio_transcription.language_codes == ["en-US", "he-IL", "es-ES"]
+    assert cfg.output_audio_transcription.language_codes == ["en-US", "he-IL", "es-ES"]
+    aad = cfg.realtime_input_config.automatic_activity_detection
+    assert aad.start_of_speech_sensitivity == types.StartSensitivity.START_SENSITIVITY_LOW
+    assert aad.prefix_padding_ms == 300
+    assert aad.silence_duration_ms is None
+
+    monkeypatch.setenv("JARVIS_LIVE_LANGUAGES", "en-US, he-IL")
+    cfg_override = _build_live_config("You are Jarvis", "Charon")
+    assert cfg_override.input_audio_transcription.language_codes == ["en-US", "he-IL"]

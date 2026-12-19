@@ -13,6 +13,8 @@ import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.AutomaticGainControl
+import android.media.audiofx.NoiseSuppressor
 import android.util.Log
 import androidx.core.content.ContextCompat
 import java.util.concurrent.Executors
@@ -48,6 +50,8 @@ class LiveAudioEngine(
 
     private var record: AudioRecord? = null
     private var aec: AcousticEchoCanceler? = null
+    private var ns: NoiseSuppressor? = null
+    private var agc: AutomaticGainControl? = null
     private var track: AudioTrack? = null
     private var captureThread: Thread? = null
     private var focusRequest: AudioFocusRequest? = null
@@ -107,7 +111,10 @@ class LiveAudioEngine(
             val devListener = AudioManager.OnCommunicationDeviceChangedListener { device ->
                 if (!running.get()) return@OnCommunicationDeviceChangedListener
                 val actual = deviceToRoute(device)
-                runCatching { aec?.enabled = (actual != LiveAudioRoute.BLUETOOTH) }
+                val enableFx = (actual != LiveAudioRoute.BLUETOOTH)
+                runCatching { aec?.enabled = enableFx }
+                runCatching { ns?.enabled = enableFx }
+                runCatching { agc?.enabled = enableFx }
                 val devices = availableDevicesSafe()
                 val hasBt = devices.any { isBluetoothDevice(it) }
                 onRouteChanged(actual, hasBt, buildAudioOptions(device, actual, devices))
@@ -140,11 +147,22 @@ class LiveAudioEngine(
             }
             record = audioRecord
 
+            val enableLocalFx = (preferredRoute != LiveAudioRoute.BLUETOOTH)
             if (AcousticEchoCanceler.isAvailable()) {
                 aec = AcousticEchoCanceler.create(audioRecord.audioSessionId)?.apply {
-                    // Bluetooth HFP headsets have built-in hardware AEC; avoid
-                    // double-filtering consonants on BT while keeping AEC on Speaker/Earpiece.
-                    enabled = (preferredRoute != LiveAudioRoute.BLUETOOTH)
+                    // Bluetooth HFP headsets have built-in hardware DSP; avoid
+                    // double-filtering consonants on BT while keeping local FX on Speaker/Earpiece.
+                    enabled = enableLocalFx
+                }
+            }
+            if (NoiseSuppressor.isAvailable()) {
+                ns = NoiseSuppressor.create(audioRecord.audioSessionId)?.apply {
+                    enabled = enableLocalFx
+                }
+            }
+            if (AutomaticGainControl.isAvailable()) {
+                agc = AutomaticGainControl.create(audioRecord.audioSessionId)?.apply {
+                    enabled = enableLocalFx
                 }
             }
 
@@ -256,6 +274,20 @@ class LiveAudioEngine(
         } catch (_: Throwable) {
         } finally {
             aec = null
+        }
+
+        try {
+            ns?.release()
+        } catch (_: Throwable) {
+        } finally {
+            ns = null
+        }
+
+        try {
+            agc?.release()
+        } catch (_: Throwable) {
+        } finally {
+            agc = null
         }
 
         try {
@@ -372,7 +404,10 @@ class LiveAudioEngine(
             synchronized(playbackLock) {
                 runCatching { track?.preferredDevice = target }
             }
-            runCatching { aec?.enabled = (actualRoute != LiveAudioRoute.BLUETOOTH) }
+            val enableFx = (actualRoute != LiveAudioRoute.BLUETOOTH)
+            runCatching { aec?.enabled = enableFx }
+            runCatching { ns?.enabled = enableFx }
+            runCatching { agc?.enabled = enableFx }
             Log.i(TAG, "Route -> $actualRoute (device=${target.type}, ok=$ok, avail=${devices.map { it.type }})")
         }
         onRouteChanged(actualRoute, hasBt, buildAudioOptions(target, actualRoute, devices))
