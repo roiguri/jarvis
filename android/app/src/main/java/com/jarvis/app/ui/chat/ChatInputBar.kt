@@ -11,11 +11,13 @@ import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
@@ -79,6 +81,9 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -222,6 +227,8 @@ internal fun ChatInputBar(
     replyBaseUrl: String?,
     replyImageLoader: ImageLoader,
     onCancelReply: () -> Unit,
+    onStartLive: (() -> Unit)? = null,
+    liveActive: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalJarvisColors.current
@@ -587,6 +594,7 @@ internal fun ChatInputBar(
 
                         TrailingComposerControl(
                             hasContent = hasContent,
+                            isHoldingVoice = captureState == VoiceCaptureState.Holding,
                             micOffsetX = micOffsetX,
                             micOffsetY = micOffsetY,
                             cancelProgress = cancelProgress,
@@ -594,6 +602,8 @@ internal fun ChatInputBar(
                             puckVisible = puckVisible,
                             puckAlpha = micPuckAlpha.value,
                             onSend = onSend,
+                            onStartLive = onStartLive,
+                            liveActive = liveActive,
                             onRecordPress = onRecordPress,
                             onRecordRelease = onRecordRelease,
                             onRecordCancel = onRecordCancel,
@@ -654,6 +664,7 @@ internal fun ChatInputBar(
 @Composable
 private fun TrailingComposerControl(
     hasContent: Boolean,
+    isHoldingVoice: Boolean,
     micOffsetX: Float,
     micOffsetY: Float,
     cancelProgress: Float,
@@ -661,6 +672,8 @@ private fun TrailingComposerControl(
     puckVisible: Boolean,
     puckAlpha: Float,
     onSend: () -> Unit,
+    onStartLive: (() -> Unit)?,
+    liveActive: Boolean,
     onRecordPress: () -> Unit,
     onRecordRelease: () -> Unit,
     onRecordCancel: () -> Unit,
@@ -669,47 +682,142 @@ private fun TrailingComposerControl(
     onMicDragSettle: () -> Unit,
     onTrailingSlotPositioned: (LayoutCoordinates) -> Unit,
 ) {
-    // Measured on this stable slot, never on `MicButton`/`SendButton` themselves — those cross-
-    // fade in and out under `AnimatedVisibility`'s own scale, and a coordinate read off a node
-    // mid-transform is not the mic's resting position. This 48dp box holds both and animates
-    // neither.
-    Box(
-        modifier = Modifier
-            .size(48.dp)
-            .onGloballyPositioned(onTrailingSlotPositioned),
-        contentAlignment = Alignment.Center,
-    ) {
-        // Appears only once there is something to send — the design's own behaviour. The mic is
-        // its mirror, so the two never show together and the slot is never empty.
-        AnimatedVisibility(
-            visible = hasContent,
-            enter = fadeIn() + scaleIn(initialScale = 0.8f),
-            exit = fadeOut() + scaleOut(targetScale = 0.8f),
+    if (onStartLive == null) {
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .onGloballyPositioned(onTrailingSlotPositioned),
+            contentAlignment = Alignment.Center,
         ) {
-            SendButton(onClick = onSend)
+            AnimatedVisibility(
+                visible = hasContent,
+                enter = fadeIn() + scaleIn(initialScale = 0.8f),
+                exit = fadeOut() + scaleOut(targetScale = 0.8f),
+            ) {
+                SendButton(onClick = onSend)
+            }
+            AnimatedVisibility(
+                visible = !hasContent,
+                enter = fadeIn() + scaleIn(initialScale = 0.8f),
+                exit = fadeOut() + scaleOut(targetScale = 0.8f),
+            ) {
+                MicButton(
+                    puckVisible = puckVisible,
+                    puckAlpha = puckAlpha,
+                    offsetX = micOffsetX,
+                    offsetY = micOffsetY,
+                    cancelProgress = cancelProgress,
+                    lockProgress = lockProgress,
+                    onPress = onRecordPress,
+                    onRelease = onRecordRelease,
+                    onCancel = onRecordCancel,
+                    onLock = onRecordLock,
+                    onDrag = onMicDrag,
+                    onDragSettle = onMicDragSettle,
+                )
+            }
         }
+        return
+    }
 
-        // One call site, never inside the composer's `Holding` branch, so the node holding a
-        // still-down pointer is never torn down mid-press.
+    // With Live enabled: MicButton smoothly collapses horizontally when typing
+    // (keeping its own stable slot while Holding so drag/LockRail never shift),
+    // and the far-right 40dp accent disc smoothly morphs Live <-> Send in place.
+    Row(verticalAlignment = Alignment.CenterVertically) {
         AnimatedVisibility(
             visible = !hasContent,
-            enter = fadeIn() + scaleIn(initialScale = 0.8f),
-            exit = fadeOut() + scaleOut(targetScale = 0.8f),
+            enter = fadeIn(tween(140)) + expandHorizontally(tween(180), expandFrom = Alignment.End),
+            exit = fadeOut(tween(110)) + shrinkHorizontally(tween(160), shrinkTowards = Alignment.End),
         ) {
-            MicButton(
-                puckVisible = puckVisible,
-                puckAlpha = puckAlpha,
-                offsetX = micOffsetX,
-                offsetY = micOffsetY,
-                cancelProgress = cancelProgress,
-                lockProgress = lockProgress,
-                onPress = onRecordPress,
-                onRelease = onRecordRelease,
-                onCancel = onRecordCancel,
-                onLock = onRecordLock,
-                onDrag = onMicDrag,
-                onDragSettle = onMicDragSettle,
-            )
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .onGloballyPositioned(onTrailingSlotPositioned),
+                contentAlignment = Alignment.Center,
+            ) {
+                MicButton(
+                    puckVisible = puckVisible,
+                    puckAlpha = puckAlpha,
+                    offsetX = micOffsetX,
+                    offsetY = micOffsetY,
+                    cancelProgress = cancelProgress,
+                    lockProgress = lockProgress,
+                    onPress = onRecordPress,
+                    onRelease = onRecordRelease,
+                    onCancel = onRecordCancel,
+                    onLock = onRecordLock,
+                    onDrag = onMicDrag,
+                    onDragSettle = onMicDragSettle,
+                )
+            }
+        }
+
+        val liveAlpha = if (isHoldingVoice && !hasContent) 0f else 1f
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .graphicsLayer { alpha = liveAlpha },
+            contentAlignment = Alignment.Center,
+        ) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = hasContent,
+                enter = fadeIn(tween(140)) + scaleIn(tween(140), initialScale = 0.85f),
+                exit = fadeOut(tween(110)) + scaleOut(tween(110), targetScale = 0.85f),
+            ) {
+                SendButton(onClick = onSend)
+            }
+            androidx.compose.animation.AnimatedVisibility(
+                visible = !hasContent,
+                enter = fadeIn(tween(140)) + scaleIn(tween(140), initialScale = 0.85f),
+                exit = fadeOut(tween(110)) + scaleOut(tween(110), targetScale = 0.85f),
+            ) {
+                val colors = LocalJarvisColors.current
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .clickable(
+                            enabled = !isHoldingVoice,
+                            role = Role.Button,
+                            onClick = onStartLive,
+                        )
+                        .semantics {
+                            contentDescription = if (liveActive) "Return to Live voice" else "Start Live voice"
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (liveActive) {
+                        val pulseTransition = rememberInfiniteTransition(label = "live-btn-pulse")
+                        val pulseAlpha by pulseTransition.animateFloat(
+                            initialValue = 0.18f,
+                            targetValue = 0.42f,
+                            animationSpec = infiniteRepeatable(
+                                animation = tween(900),
+                                repeatMode = RepeatMode.Reverse,
+                            ),
+                            label = "live-btn-halo",
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(CircleShape)
+                                .background(colors.success.copy(alpha = pulseAlpha)),
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(if (liveActive) colors.success else MaterialTheme.colorScheme.primary),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        LiveWaveGlyph(
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -721,6 +829,27 @@ private fun TrailingComposerControl(
  * own send button unchanged") and a second copy is exactly how this file's attachment cells once
  * drifted into three different surfaces for the same role.
  */
+@Composable
+private fun LiveWaveGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val stroke = size.width * 0.11f
+        val cy = size.height / 2f
+        val heights = floatArrayOf(0.28f, 0.58f, 0.88f, 0.58f, 0.28f)
+        val xs = floatArrayOf(0.14f, 0.32f, 0.50f, 0.68f, 0.86f)
+        for (i in heights.indices) {
+            val half = size.height * heights[i] / 2f
+            val x = size.width * xs[i]
+            drawLine(
+                color = tint,
+                start = Offset(x, cy - half),
+                end = Offset(x, cy + half),
+                strokeWidth = stroke,
+                cap = StrokeCap.Round,
+            )
+        }
+    }
+}
+
 @Composable
 private fun SendButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     Box(

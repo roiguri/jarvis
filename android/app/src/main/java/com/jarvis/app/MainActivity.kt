@@ -25,6 +25,7 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.lifecycleScope
 import com.jarvis.app.data.composer.ShareIntake
 import com.jarvis.app.data.connect.ConnectPayload
+import com.jarvis.app.data.live.EXTRA_OPEN_LIVE
 import com.jarvis.app.data.navigation.NavigationIntent
 import com.jarvis.app.data.theme.ThemeChoice
 import com.jarvis.app.messaging.EXTRA_NOTIFICATION_TAP
@@ -202,6 +203,7 @@ class MainActivity : ComponentActivity() {
             readPairingLink(intent)
             readShare(intent)
             readNotificationTap(intent)
+            readLiveTap(intent)
             readDebugRoute(intent)
         }
 
@@ -268,6 +270,7 @@ class MainActivity : ComponentActivity() {
         readPairingLink(intent)
         readShare(intent)
         readNotificationTap(intent)
+        readLiveTap(intent)
         readDebugRoute(intent)
     }
 
@@ -292,6 +295,15 @@ class MainActivity : ComponentActivity() {
         intent.removeExtra(EXTRA_NOTIFICATION_TAP)
         val container = (application as JarvisApplication).container
         container.navigationIntents.submit(NavigationIntent.NotificationTap)
+    }
+
+    /** Hands a tapped Live call notification to the navigation seam, consumed for the same
+     * replay reason as [readNotificationTap]. */
+    private fun readLiveTap(intent: Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_OPEN_LIVE, false) != true) return
+        intent.removeExtra(EXTRA_OPEN_LIVE)
+        val container = (application as JarvisApplication).container
+        container.navigationIntents.submit(NavigationIntent.OpenLive)
     }
 
     /** Debug-only route jump from `scripts/app_verify.py nav`; no-op in release builds. */

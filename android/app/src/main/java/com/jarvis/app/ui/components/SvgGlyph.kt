@@ -49,6 +49,16 @@ const val GLYPH_CHEVRON_RIGHT = "M9 6L15 12L9 18"
 
 const val GLYPH_BELL = "M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9M13.73 21a2 2 0 0 1-3.46 0"
 
+const val GLYPH_VOICE_WAVE = "M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"
+
+const val GLYPH_AVATAR_FRAME =
+    "M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2" +
+        "M12 11a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM8.5 17a3.5 3.5 0 0 1 7 0"
+
+const val GLYPH_CAPTIONS =
+    "M4 6h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1z" +
+        "M7 11h4M13 11h4M7 14.5h6M15 14.5h2"
+
 const val GLYPH_GEAR =
     "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z" +
         "M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06" +

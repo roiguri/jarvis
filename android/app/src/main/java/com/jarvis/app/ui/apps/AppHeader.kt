@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.sp
 import com.jarvis.app.ui.components.TopBar
 import com.jarvis.app.ui.components.UnreadBackButton
 import com.jarvis.app.ui.components.rememberReducedMotion
+import com.jarvis.app.ui.live.LiveCallChip
 import com.jarvis.app.ui.theme.LocalJarvisColors
 import kotlinx.coroutines.delay
 
@@ -127,6 +128,7 @@ fun AppHeader(
                     modifier = Modifier.heightIn(min = 16.dp),
                 )
             }
+            LiveCallChip()
             trailing()
         }
 

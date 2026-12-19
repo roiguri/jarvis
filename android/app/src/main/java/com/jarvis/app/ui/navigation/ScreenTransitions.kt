@@ -95,3 +95,6 @@ fun NavBackStackEntry.isSearch(): Boolean = destination.hasRoute<Search>()
 
 /** Settings covers the thread the way an app does, so it takes the same push (see JarvisNavHost). */
 fun NavBackStackEntry.isSettings(): Boolean = destination.hasRoute<Settings>()
+
+/** Live replaces the thread while active. */
+fun NavBackStackEntry.isLive(): Boolean = destination.hasRoute<Live>()
