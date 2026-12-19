@@ -42,6 +42,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -155,8 +156,6 @@ fun LiveScreen(
             permissionDenied = false
             if (!controller.uiState.value.isActive) {
                 controller.startSession()
-            } else {
-                controller.refreshAudioRoute()
             }
         } else {
             permissionDenied = true
@@ -168,22 +167,10 @@ fun LiveScreen(
             context,
             Manifest.permission.RECORD_AUDIO,
         ) == PackageManager.PERMISSION_GRANTED
-        val hasBt = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.BLUETOOTH_CONNECT,
-        ) == PackageManager.PERMISSION_GRANTED
         if (hasMic) {
             controller.startSession()
-            if (!hasBt) {
-                micPermLauncher.launch(arrayOf(Manifest.permission.BLUETOOTH_CONNECT))
-            }
         } else {
-            micPermLauncher.launch(
-                arrayOf(
-                    Manifest.permission.RECORD_AUDIO,
-                    Manifest.permission.BLUETOOTH_CONNECT,
-                ),
-            )
+            micPermLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
         }
     }
 
@@ -225,7 +212,7 @@ fun LiveScreen(
     }
 
     val stateDotColor = when {
-        ui.muted || ui.ringMuted -> colors.warning
+        ui.muted || ui.onHold -> colors.warning
         ui.state == LiveState.SPEAKING -> colors.warning
         ui.state == LiveState.THINKING -> MaterialTheme.colorScheme.primary
         ui.state == LiveState.LISTENING -> colors.success
@@ -233,10 +220,10 @@ fun LiveScreen(
         else -> colors.textTertiary
     }
 
-    val userSpeaking = !ui.muted && !ui.ringMuted && ui.micLevel > 0.08f
+    val userSpeaking = !ui.muted && !ui.onHold && ui.micLevel > 0.08f
     val stateLabel = when {
         permissionDenied -> "Microphone denied"
-        ui.ringMuted -> "Paused for incoming call"
+        ui.onHold -> "On hold · phone call"
         ui.muted -> "Muted"
         ui.state == LiveState.CONNECTING -> "Connecting…"
         ui.state == LiveState.RECONNECTING -> "Reconnecting…"
@@ -291,11 +278,18 @@ fun LiveScreen(
                         .background(stateDotColor),
                 )
                 Text(
-                    text = ui.attachmentNotice ?: stateLabel,
+                    text = ui.idleSecondsLeft?.let { "Silent for 5 min · ending in $it s" }
+                        ?: ui.attachmentNotice
+                        ?: stateLabel,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
+                if (ui.idleSecondsLeft != null) {
+                    TextButton(onClick = { controller.keepGoing() }) {
+                        Text(text = "Keep going", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
             }
 
             val avatarMode = when (ui.state) {
@@ -321,7 +315,7 @@ fun LiveScreen(
                     mode = avatarMode,
                     prosodyAnalyzer = controller.prosodyAnalyzer,
                     crop = avatarCrop,
-                    userMicLevel = if (ui.muted || ui.ringMuted) 0f else ui.micLevel,
+                    userMicLevel = if (ui.muted || ui.onHold) 0f else ui.micLevel,
                     gestureTrigger = gestureTrigger,
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -509,7 +503,6 @@ fun LiveScreen(
                     if (openTray == LiveTray.AUDIO_ROUTE) {
                         openTray = LiveTray.NONE
                     } else {
-                        controller.refreshAudioOptions()
                         openTray = LiveTray.AUDIO_ROUTE
                     }
                 },

@@ -8,6 +8,9 @@ activityCompose = "1.13.0"
 composeBom = "2026.06.01"
 lifecycle = "2.11.0"
 coreSplashscreen = "1.2.0"
+# Registers Live as a self-managed call so Android routes audio, holds it for a phone call and
+# keeps it running in the background.
+coreTelecom = "1.1.0"
 navigationCompose = "2.9.8"
 kotlinxSerialization = "1.11.0"
 okhttp = "5.4.0"
@@ -72,6 +75,7 @@ androidx-lifecycle-runtime-compose = { group = "androidx.lifecycle", name = "lif
 androidx-lifecycle-runtime-ktx = { group = "androidx.lifecycle", name = "lifecycle-runtime-ktx", version.ref = "lifecycle" }
 androidx-navigation-compose = { group = "androidx.navigation", name = "navigation-compose", version.ref = "navigationCompose" }
 androidx-core-splashscreen = { group = "androidx.core", name = "core-splashscreen", version.ref = "coreSplashscreen" }
+androidx-core-telecom = { group = "androidx.core", name = "core-telecom", version.ref = "coreTelecom" }
 kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "kotlinxSerialization" }
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
 kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "coroutines" }

@@ -11,16 +11,18 @@ enum class LiveState {
     ERROR,
 }
 
-/** Selected VoIP audio output route on Android 15+ (`setCommunicationDevice`). */
+/** Kind of audio output the Live call is using, as Telecom reports it. A wired headset shows
+ * as [EARPIECE]: Telecom swaps it in for the earpiece, and both are "at your ear". */
 enum class LiveAudioRoute {
     SPEAKER,
     EARPIECE,
     BLUETOOTH,
 }
 
-/** One selectable audio output entry in the Live audio output menu. */
+/** One selectable audio output entry in the Live audio output menu. [endpointId] is the
+ * Telecom endpoint's identifier; `null` only for the "Bluetooth · Not connected" placeholder. */
 data class LiveAudioOption(
-    val deviceId: Int?,
+    val endpointId: String?,
     val route: LiveAudioRoute,
     val label: String,
     val enabled: Boolean,
@@ -31,11 +33,15 @@ data class LiveAudioOption(
 data class LiveUiState(
     val state: LiveState = LiveState.IDLE,
     val muted: Boolean = false,
-    val ringMuted: Boolean = false,
+    /** Telecom put Live on hold for a phone call: mic and Jarvis's voice are off. */
+    val onHold: Boolean = false,
     val micLevel: Float = 0f,
     val audioRoute: LiveAudioRoute = LiveAudioRoute.SPEAKER,
-    val bluetoothAvailable: Boolean = false,
     val audioOptions: List<LiveAudioOption> = emptyList(),
+    /** Seconds until the idle watchdog hangs up; `null` when no warning is showing. */
+    val idleSecondsLeft: Int? = null,
+    /** Wall-clock start of the Telecom call, for the notification's timer; 0 before it starts. */
+    val callStartedAtMillis: Long = 0L,
     val userCaption: String = "",
     val assistantCaption: String = "",
     val activeToolName: String? = null,

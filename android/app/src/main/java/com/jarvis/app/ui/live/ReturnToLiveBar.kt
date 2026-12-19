@@ -44,13 +44,14 @@ fun ReturnToLiveBar(
     val colors = LocalJarvisColors.current
     val view = LocalView.current
     val dotColor = when {
-        ui.muted || ui.ringMuted -> colors.warning
+        ui.muted || ui.onHold -> colors.warning
         ui.state == LiveState.SPEAKING -> colors.warning
         ui.state == LiveState.THINKING -> MaterialTheme.colorScheme.primary
         else -> colors.success
     }
     val statusText = when {
-        ui.ringMuted -> "Paused"
+        ui.idleSecondsLeft != null -> "Ending in ${ui.idleSecondsLeft} s"
+        ui.onHold -> "On hold"
         ui.muted -> "Muted"
         ui.state == LiveState.SPEAKING -> "Speaking"
         ui.state == LiveState.THINKING -> "Thinking…"

@@ -167,6 +167,20 @@ fun JarvisNavHost(
         }
     }
 
+    // A tap on the Live call notification. Requires the signed-in Chat root, so a tap after
+    // sign-out cannot open Live past onboarding; Live sits above Chat, the same as the
+    // Return-to-Live bar's own navigate.
+    LaunchedEffect(navigationIntent) {
+        if (navigationIntent !is NavigationIntent.OpenLive) return@LaunchedEffect
+        navigationIntents.consume()
+        val hasChatRoot = runCatching { navController.getBackStackEntry<Chat>() }.isSuccess
+        if (!hasChatRoot) return@LaunchedEffect
+        navController.navigate(Live) {
+            popUpTo<Chat> { inclusive = false }
+            launchSingleTop = true
+        }
+    }
+
     // A share is delivered to whatever the app was last showing — the activity is singleTask, so
     // nothing about the intent moves the user off an app screen. Only the chat can compose it, so
     // a request waiting while an app is on top routes there.

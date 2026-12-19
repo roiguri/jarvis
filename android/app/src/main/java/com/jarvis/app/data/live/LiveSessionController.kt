@@ -1,7 +1,11 @@
 package com.jarvis.app.data.live
 
 import android.content.Context
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.net.Uri
+import android.os.SystemClock
+import androidx.core.telecom.CallEndpointCompat
 import com.jarvis.app.data.chat.MessagesApi
 import com.jarvis.app.data.events.EventStream
 import com.jarvis.app.data.network.AttachmentUploadSource
@@ -23,7 +27,8 @@ import okhttp3.OkHttpClient
  * App-scoped controller owning the single active Jarvis Live session.
  *
  * Lives in [com.jarvis.app.AppContainer] (never screen-scoped) so:
- * - Slice 5's Return-to-Live bar and Post-MVP PiP/ForegroundService drop right in.
+ * - The Return-to-Live bar can show it from any screen, and [LiveCallService] keeps it running
+ *   while the app is in the background.
  * - `EventStream` stays running and `Notifier` stays suppressed while Live is active.
  * - `SettingsViewModel.signOut()` can terminate any active session cleanly.
  */
@@ -43,6 +48,15 @@ class LiveSessionController(
     private var sseJob: Job? = null
     private var reconnectAttempts = 0
     private var manualStop = false
+    private var initialRouteChosen = false
+
+    private val telecom = LiveTelecom(context, scope)
+    private val idleWatchdog = LiveIdleWatchdog(
+        scope = scope,
+        now = SystemClock::elapsedRealtime,
+        onWarning = ::onIdleWarning,
+        onExpired = ::onIdleExpired,
+    )
 
     /** Causal 24 kHz prosody analyzer driving the native Compose `JarvisAvatar`. */
     val prosodyAnalyzer: PcmProsodyAnalyzer = PcmProsodyAnalyzer()
@@ -63,6 +77,7 @@ class LiveSessionController(
         reconnectAttempts = 0
         prosodyAnalyzer.reset(resetBaseline = true)
         _uiState.value = LiveUiState(state = LiveState.CONNECTING)
+        LiveCallNotifications.clearIdleEnded(context)
         scope.launch {
             val session = sessionRepository.currentSession()
             if (manualStop) return@launch
@@ -88,24 +103,18 @@ class LiveSessionController(
         _uiState.update { it.copy(muted = next) }
     }
 
-    fun cycleAudioRoute() {
-        val next = audioEngine?.cycleRoute() ?: return
-        _uiState.update { it.copy(audioRoute = next) }
-    }
-
     fun selectAudioOption(option: LiveAudioOption) {
-        audioEngine?.selectOption(option)
+        option.endpointId?.let(telecom::selectEndpoint)
     }
 
-    fun refreshAudioOptions() {
-        audioEngine?.refreshOptions()
-    }
-
-    fun refreshAudioRoute() {
-        audioEngine?.refreshRoute()
+    /** "Keep going" on the idle warning: restart the silence clock. */
+    fun keepGoing() {
+        idleWatchdog.touch()
+        _uiState.update { it.copy(idleSecondsLeft = null) }
     }
 
     fun sendImageAttachment(attachmentId: String): Boolean {
+        idleWatchdog.touch()
         return client.sendJson("""{"type":"image_attachment","attachment_id":"$attachmentId"}""")
     }
 
@@ -183,6 +192,7 @@ class LiveSessionController(
         eventStream.setLiveForeground(false)
         sseJob?.cancel()
         sseJob = null
+        endCall()
         _uiState.value = LiveUiState(state = LiveState.IDLE)
         // Offload WS close + AudioRecord/AudioTrack teardown to IO so the hang-up animation
         // runs at 120fps on the main thread with zero hitch.
@@ -206,21 +216,6 @@ class LiveSessionController(
                     }
                 }
             },
-            onRingMuteChanged = { ringMuted ->
-                _uiState.update { it.copy(ringMuted = ringMuted) }
-            },
-            onExternalCallAnswered = {
-                scope.launch { endSession() }
-            },
-            onRouteChanged = { route, btAvail, options ->
-                _uiState.update {
-                    it.copy(
-                        audioRoute = route,
-                        bluetoothAvailable = btAvail,
-                        audioOptions = options,
-                    )
-                }
-            },
         ).also { audioEngine = it }
 
         if (!engine.start()) {
@@ -231,6 +226,12 @@ class LiveSessionController(
             return
         }
 
+        // Both are no-ops on a reconnect: the call and its silence clock outlive the socket.
+        if (_uiState.value.callStartedAtMillis == 0L) {
+            telecom.start(telecomListener)
+            idleWatchdog.start()
+        }
+
         client.connect(
             baseUrl = baseUrl,
             token = token,
@@ -239,6 +240,7 @@ class LiveSessionController(
                 audioEngine?.writePlayback(pcm24k)
                 prosodyAnalyzer.feedPcm16(pcm24k)
                 onAudioOutListener?.invoke(pcm24k)
+                idleWatchdog.touch()
                 _uiState.update { cur ->
                     // Do not yank THINKING -> SPEAKING on trailing filler PCM while a tool is actively running
                     // (otherwise TurnComplete immediately yanks it right back to THINKING).
@@ -275,6 +277,7 @@ class LiveSessionController(
     }
 
     private fun handleControlEvent(event: LiveControlEvent) {
+        if (event !is LiveControlEvent.Unknown) idleWatchdog.touch()
         when (event) {
             is LiveControlEvent.Ready -> {
                 reconnectAttempts = 0
@@ -375,6 +378,93 @@ class LiveSessionController(
         eventStream.setLiveForeground(false)
         sseJob?.cancel()
         sseJob = null
+        endCall()
+        _uiState.update {
+            it.copy(onHold = false, idleSecondsLeft = null, callStartedAtMillis = 0L, audioOptions = emptyList())
+        }
+    }
+
+    /** Hangs up the Telecom call and drops the foreground service; safe to call twice. */
+    private fun endCall() {
+        idleWatchdog.stop()
+        telecom.stop()
+        LiveCallService.stop(context)
+        initialRouteChosen = false
+    }
+
+    private fun onCallRunning() {
+        _uiState.update { it.copy(callStartedAtMillis = System.currentTimeMillis()) }
+        LiveCallService.start(context)
+    }
+
+    private val telecomListener = object : LiveTelecom.Listener {
+        override fun onCallStarted() = onCallRunning()
+
+        // Without Telecom the call still runs and can still go to the background; only system
+        // routing and hold are lost.
+        override fun onCallUnavailable(error: Throwable) = onCallRunning()
+
+        override fun onHoldChanged(held: Boolean) {
+            audioEngine?.setHeld(held)
+            if (held) {
+                prosodyAnalyzer.reset()
+                idleWatchdog.pause()
+            } else {
+                idleWatchdog.resume()
+            }
+            _uiState.update { it.copy(onHold = held) }
+        }
+
+        override fun onRemoteDisconnect() {
+            if (_uiState.value.isActive) endSession()
+        }
+
+        override fun onEndpointsChanged(current: CallEndpointCompat?, available: List<CallEndpointCompat>) {
+            audioEngine?.setLocalEffects(current?.type != CallEndpointCompat.TYPE_BLUETOOTH)
+            _uiState.update {
+                it.copy(
+                    audioRoute = current?.let(::routeOf) ?: it.audioRoute,
+                    audioOptions = audioOptionsOf(current, available),
+                )
+            }
+            if (!initialRouteChosen && available.isNotEmpty()) {
+                initialRouteChosen = true
+                // A conversation, not a phone call held to the ear: start on a headset if one is
+                // connected, else the speaker — never Telecom's default earpiece.
+                val preferred = available.firstOrNull { it.type == CallEndpointCompat.TYPE_BLUETOOTH }
+                    ?: available.firstOrNull { it.type == CallEndpointCompat.TYPE_WIRED_HEADSET }
+                    ?: available.firstOrNull { it.type == CallEndpointCompat.TYPE_SPEAKER }
+                if (preferred != null && preferred.identifier != current?.identifier) {
+                    telecom.selectEndpoint(preferred.identifier.toString())
+                }
+            }
+        }
+
+        override fun onSystemMuteChanged(muted: Boolean) {
+            if (muted == _uiState.value.muted) return
+            audioEngine?.setMuted(muted)
+            _uiState.update { it.copy(muted = muted) }
+        }
+    }
+
+    private fun onIdleWarning(secondsLeft: Int?) {
+        val first = secondsLeft != null && _uiState.value.idleSecondsLeft == null
+        _uiState.update { it.copy(idleSecondsLeft = secondsLeft) }
+        if (first) playIdleChime()
+    }
+
+    private fun onIdleExpired() {
+        endSession()
+        LiveCallNotifications.postIdleEnded(context)
+    }
+
+    private fun playIdleChime() {
+        scope.launch(Dispatchers.IO) {
+            val tone = runCatching { ToneGenerator(AudioManager.STREAM_VOICE_CALL, 70) }.getOrNull() ?: return@launch
+            tone.startTone(ToneGenerator.TONE_PROP_ACK, 400)
+            delay(600)
+            tone.release()
+        }
     }
 
     fun dismissSharedPhoto() {
@@ -383,6 +473,49 @@ class LiveSessionController(
 
     companion object {
         const val DEFAULT_VOICE = "Charon"
+
+        internal fun routeOf(endpoint: CallEndpointCompat): LiveAudioRoute = when (endpoint.type) {
+            CallEndpointCompat.TYPE_BLUETOOTH -> LiveAudioRoute.BLUETOOTH
+            CallEndpointCompat.TYPE_EARPIECE, CallEndpointCompat.TYPE_WIRED_HEADSET -> LiveAudioRoute.EARPIECE
+            else -> LiveAudioRoute.SPEAKER
+        }
+
+        /** Headsets first, then speaker, then earpiece or wired — with a disabled Bluetooth row
+         * when none is connected, so the menu says where a headset would appear. */
+        internal fun audioOptionsOf(
+            current: CallEndpointCompat?,
+            available: List<CallEndpointCompat>,
+        ): List<LiveAudioOption> {
+            val rank = mapOf(
+                CallEndpointCompat.TYPE_BLUETOOTH to 0,
+                CallEndpointCompat.TYPE_SPEAKER to 1,
+                CallEndpointCompat.TYPE_WIRED_HEADSET to 2,
+                CallEndpointCompat.TYPE_EARPIECE to 3,
+            )
+            val options = available.sortedBy { rank[it.type] ?: 4 }.map { ep ->
+                LiveAudioOption(
+                    endpointId = ep.identifier.toString(),
+                    route = routeOf(ep),
+                    label = when (ep.type) {
+                        CallEndpointCompat.TYPE_SPEAKER -> "Speaker"
+                        CallEndpointCompat.TYPE_EARPIECE -> "Phone"
+                        CallEndpointCompat.TYPE_WIRED_HEADSET -> "Wired headset"
+                        else -> ep.name.toString().trim().ifEmpty { "Bluetooth" }
+                    },
+                    enabled = true,
+                    selected = ep.identifier == current?.identifier,
+                )
+            }
+            if (available.any { it.type == CallEndpointCompat.TYPE_BLUETOOTH }) return options
+            val placeholder = LiveAudioOption(
+                endpointId = null,
+                route = LiveAudioRoute.BLUETOOTH,
+                label = "Bluetooth",
+                enabled = false,
+                selected = false,
+            )
+            return listOf(placeholder) + options
+        }
 
         /**
          * Joins streaming ASR/TTS chunks without breaking mid-word tokens while inserting
