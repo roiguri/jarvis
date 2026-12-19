@@ -15,6 +15,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
 
 /**
@@ -27,7 +28,9 @@ import kotlinx.coroutines.launch
  */
 class LiveCallService : Service() {
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    // Not `Main.immediate`: an update must never run inside the controller's own state write,
+    // which is where hang-up stops this service — the post would land after foreground ended.
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var updates: Job? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -52,9 +55,19 @@ class LiveCallService : Service() {
             val manager = getSystemService(NotificationManager::class.java)
             updates = scope.launch {
                 controller.uiState
+                    .takeWhile { it.isActive }
                     .map { LiveCallNotifications.Model.from(it) }
                     .distinctUntilChanged()
-                    .collect { manager.notify(LIVE_CALL_NOTIFICATION_ID, LiveCallNotifications.ongoing(this@LiveCallService, it)) }
+                    .collect { model ->
+                        // A CallStyle post is refused once the service has left the foreground,
+                        // which a hang-up racing this update can still reach; the card is going
+                        // away anyway, so a refused post is not an error.
+                        try {
+                            manager.notify(LIVE_CALL_NOTIFICATION_ID, LiveCallNotifications.ongoing(this@LiveCallService, model))
+                        } catch (e: IllegalArgumentException) {
+                            Log.d(TAG, "Live call notification update refused after foreground ended", e)
+                        }
+                    }
             }
         }
         // A process death ends the call anyway; there is nothing for a restart to resume.
