@@ -33,7 +33,6 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_LIVE_MODEL = "gemini-4-live"
 DEFAULT_LIVE_VOICE = "Charon"
-DEFAULT_LIVE_LANGUAGES = ("en-US", "he-IL", "es-ES")
 
 FRAME_MIC_PCM_16K = 0x01
 FRAME_VOICE_PCM_24K = 0x02
@@ -104,14 +103,7 @@ def _ask_jarvis_tool() -> types.Tool:
     )
 
 
-def _live_language_codes() -> list[str]:
-    raw = os.getenv("JARVIS_LIVE_LANGUAGES", "")
-    codes = [c.strip() for c in raw.split(",") if c.strip()]
-    return codes or list(DEFAULT_LIVE_LANGUAGES)
-
-
 def _build_live_config(system_prompt: str, voice: str) -> types.LiveConnectConfig:
-    lang_codes = _live_language_codes()
     return types.LiveConnectConfig(
         response_modalities=[types.Modality.AUDIO],
         speech_config=types.SpeechConfig(
@@ -120,8 +112,8 @@ def _build_live_config(system_prompt: str, voice: str) -> types.LiveConnectConfi
             )
         ),
         system_instruction=types.Content(parts=[types.Part.from_text(text=system_prompt)]),
-        input_audio_transcription=types.AudioTranscriptionConfig(language_codes=lang_codes),
-        output_audio_transcription=types.AudioTranscriptionConfig(language_codes=lang_codes),
+        input_audio_transcription=types.AudioTranscriptionConfig(),
+        output_audio_transcription=types.AudioTranscriptionConfig(),
         realtime_input_config=types.RealtimeInputConfig(
             automatic_activity_detection=types.AutomaticActivityDetection(
                 start_of_speech_sensitivity=types.StartSensitivity.START_SENSITIVITY_LOW,
