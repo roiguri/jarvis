@@ -25,14 +25,16 @@ from fastapi import Request
 
 from ..config import load_config
 from ..errors import ApiException
+from .dependencies import bearer_token
 
 
 def require_agent(request: Request) -> None:
-    header = request.headers.get("authorization", "")
-    scheme, _, token = header.partition(" ")
-    if scheme.lower() != "bearer" or not token:
-        raise ApiException(401, "invalid_token", "Missing or malformed bearer token.")
+    check_agent_token(request.headers.get("authorization", ""))
 
+
+def check_agent_token(header: str) -> None:
+    """The one agent-token check, shared by `/bot/v1/*` and the bot Live WebSocket."""
+    token = bearer_token(header)
     configured = load_config().agent_token
     if not configured:
         # No token set ⇒ the surface is closed. Not a distinct code: to a caller

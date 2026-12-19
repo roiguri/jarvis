@@ -22,11 +22,10 @@ _log = logging.getLogger(__name__)
 
 async def notify_new_message(app, message: Message) -> None:
     """Best-effort (architecture §6b: "failure means late, never lost") —
-    nothing in here may propagate. The `role` guard is repeated here even
-    though the only call site is already agent-only, so a `role: "user"`
-    message never tickles its own sender's phone even if this helper is
-    ever reused from somewhere else."""
-    if message.role == "user":
+    nothing in here may propagate. Declines `role: "user"` and `meta.source: "live"`
+    messages so Live transcripts and user rows never trigger a push tickle."""
+    meta = getattr(message, "meta", None)
+    if message.role == "user" or getattr(meta, "source", None) == "live":
         return
     try:
 

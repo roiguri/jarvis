@@ -76,13 +76,14 @@ off-loop in a threadpool, and `message_updated` is published back on the loop.
 
 ## The bot write path
 
-**A bot-authored message is `role="assistant"`, and its `source` is narrowed so it cannot claim to
-be the user's.** `BotSendRequest.meta` uses a four-value source (`agent`/`heartbeat`/`reminder`/
-`notifier`), not the full `MessageMeta` — the incoherent `assistant` + `source: "user"` row is
-unrepresentable, not merely discouraged. Blocks are **strict** on both send and patch (an unknown
-kind is a 422, never a degraded render — A1's inbound invariant), and `attachment_ids` is *refused*,
-not carried: there is nowhere to store bytes yet, so `extra="forbid"` turns one into a 422. A bot
-send has no `client_msg_id` (the agent reconciles no optimistic local row) and is not idempotent.
+**A bot-authored message defaults to `role="assistant"`, and its `source` is narrowed so it cannot
+claim to be a typed `"user"` message.** `BotSendRequest.meta` uses a five-value source (`agent`/
+`heartbeat`/`reminder`/`notifier`/`live`), not the full `MessageMeta` — the incoherent
+`assistant` + `source: "user"` row is unrepresentable, not merely discouraged. `role="user"` is
+permitted **only** with `meta.source="live"` and no interactive blocks (for Live voice transcripts,
+which may also link unlinked device-owned uploads and are stamped `delivered_at` immediately).
+Blocks are **strict** on both send and patch (an unknown kind is a 422, never a degraded render —
+A1's inbound invariant). Live messages (`meta.source="live"`) never trigger a push tickle.
 
 **PATCH is scoped to assistant rows.** `update_message_blocks` runs `WHERE id=? AND role='assistant'`,
 so a patch aimed at a user message misses and becomes a 404 — the agent resolves the blocks it

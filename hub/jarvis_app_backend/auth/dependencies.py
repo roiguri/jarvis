@@ -37,15 +37,24 @@ def _unauthorized(code: str, message: str) -> ApiException:
     return ApiException(401, code, message)
 
 
+def bearer_token(header: str) -> str:
+    """The token from an `Authorization: Bearer <token>` header value."""
+    scheme, _, token = header.partition(" ")
+    if scheme.lower() != "bearer" or not token:
+        raise _unauthorized("invalid_token", "Missing or malformed bearer token.")
+    return token
+
+
 def require_device(
     request: Request,
     conn: sqlite3.Connection = Depends(auth_conn),
 ) -> AuthContext:
-    header = request.headers.get("authorization", "")
-    scheme, _, token = header.partition(" ")
-    if scheme.lower() != "bearer" or not token:
-        raise _unauthorized("invalid_token", "Missing or malformed bearer token.")
+    return resolve_device(conn, bearer_token(request.headers.get("authorization", "")))
 
+
+def resolve_device(conn: sqlite3.Connection, token: str) -> AuthContext:
+    """The one device-token check, shared by HTTP routes and the Live WebSocket; raises the
+    401 `ApiException` a route returns as-is."""
     row = auth_db.get_device_by_token_hash(conn, hash_token(token))
     # A missing row and a mismatched hash are the same answer to the caller.
     # The compare is redundant after an indexed lookup on the same value, but

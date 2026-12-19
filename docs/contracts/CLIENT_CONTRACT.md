@@ -8,7 +8,7 @@ and models under `hub/jarvis_app_backend`. Bot endpoints (`/bot/v1/*`) live in
 `docs/contracts/BOT_CONTRACT.md`. The structural hash excludes prose-only
 metadata (`description`, `title`, `examples`).
 
-`contract_version`: `a44d66a5bc4f1436`
+`contract_version`: `ccd5134a8f0eb92f`
 
 ## Endpoints
 
@@ -29,6 +29,7 @@ metadata (`description`, `title`, `examples`).
 - `POST /v1/messages` — Send Message
 - `POST /v1/push/register` — Register Push
 - `PUT /v1/signals/{kind}` — Put Signal
+- `WS /v1/live` — client_live_ws
 
 ## Models
 
@@ -1624,7 +1625,8 @@ metadata (`description`, `title`, `examples`).
             "agent",
             "heartbeat",
             "reminder",
-            "notifier"
+            "notifier",
+            "live"
           ],
           "title": "Source",
           "type": "string"
@@ -2038,7 +2040,8 @@ metadata (`description`, `title`, `examples`).
         "agent",
         "heartbeat",
         "reminder",
-        "notifier"
+        "notifier",
+        "live"
       ],
       "title": "Source",
       "type": "string"
@@ -2703,7 +2706,8 @@ metadata (`description`, `title`, `examples`).
             "agent",
             "heartbeat",
             "reminder",
-            "notifier"
+            "notifier",
+            "live"
           ],
           "title": "Source",
           "type": "string"
