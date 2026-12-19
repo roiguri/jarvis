@@ -357,6 +357,12 @@ private class FilamentAvatarController(
     private var smTorsoPitch: Float = 0f
     private var smBadgeGlow: Float = 0f
     private var smEarGlow: Float = 0f
+    private var smThinkW: Float = 0f
+    // Two-beat Listening state: smoothed user voice envelope + organic backchannel nod timer.
+    private var smUserVoice: Float = 0f
+    private var listenNodElapsed: Float = -1f
+    private var listenNodAmpDeg: Float = 5.0f
+    private var listenNodCooldown: Float = 1.4f
     // Hysteresis timer preventing brief LISTENING/SPEAKING blips between tool calls from popping out of Thinking.
     private var thinkingHoldRemainingSec: Float = 0f
 
@@ -428,8 +434,8 @@ private class FilamentAvatarController(
         currClipName = targetName
         currClipIdx = targetIdx
         currIsOneShot = isOneShot
-        // Thinking starts smoothly in the calm mid-pose hold rather than snapping to frame 0.
-        currClipTime = if (targetName == "Thinking_Loop") 0.85f else 0f
+        // Thinking starts smoothly into the calm chin-pose contemplation rather than snapping to frame 0.
+        currClipTime = if (targetName == "Thinking_Loop") 0.25f else 0f
     }
 
     fun setDebugOverride(
@@ -673,8 +679,8 @@ private class FilamentAvatarController(
         earRedREntity = findNode("Ear_Red_R")
         eyeNeutralLEntity = findNode("Eye_Neutral_L")
         eyeNeutralREntity = findNode("Eye_Neutral_R")
-        eyeHappyLEntity = findNode("Eye_Happy_L")
-        eyeHappyREntity = findNode("Eye_Happy_R")
+        eyeHappyLEntity = findNode("Eye_Happy_L", forceUnitScale = true)
+        eyeHappyREntity = findNode("Eye_Happy_R", forceUnitScale = true)
         mouthEntity = findNode("Mouth_LED", forceUnitScale = true)
 
         // Collect independent MaterialInstances: chest rings (Mat_BadgeRing), chest core (Mat_BadgeCore), ears (Mat_EarAccent).
@@ -861,14 +867,15 @@ private class FilamentAvatarController(
         // 2. Advance clip playback & apply native Filament Animator + smoothstep 420ms cross-fade.
         val dur = clipDurations[currClipName] ?: 2.4f
         if (currIsOneShot) {
-            currClipTime += dt
+            val speed = if (currClipName == "Wave_Hello") 0.72f else 1.0f
+            currClipTime += dt * speed
             if (currClipTime >= dur) {
                 currClipTime = dur
                 oneShotClipName = null
             }
         } else if (currClipName == "Thinking_Loop") {
-            // Gentle slow breathing drift around the calm hold pose (no repetitive cycle!).
-            currClipTime = (0.85f + 0.35f * sin(frame.timeSec * 0.9f)).coerceIn(0f, dur)
+            // Unhurried 0.55x contemplation cycle (~5.8s) so the chin-tap & weighing-ideas shift feel natural, never frozen.
+            currClipTime = (currClipTime + dt * 0.55f) % dur
         } else {
             currClipTime = (currClipTime + dt) % dur
         }
@@ -897,32 +904,75 @@ private class FilamentAvatarController(
             anim.updateBoneMatrices()
         }
 
-        // 2b. Layer live 120 Hz head-first conversational motion (attentive listening lean + speaking nods)
-        //     on top of the calm breathing base — damped smoothly so Thinking <-> Speaking never glitches.
+        // 2b. Layer live 120 Hz head-first conversational motion:
+        //     - Listening splits into two clear beats:
+        //         1) Waiting (silent): calm upright posture, gentle ear-turn (+5.5° yaw, +2.8° roll), soft ear glow.
+        //         2) Actively Hearing You (mic voice detected): leans in, turns glowing ear toward camera
+        //            (+13.5° yaw, +7.5° roll), locks warm eye contact, and gives organic acknowledgment nods.
+        //     - Speaking: prosody-driven head nods & tilts on top of the calm breathing base.
         val isOneShotActive = oneShot != null || (prevIsOneShot && crossFadeElapsed < CROSS_FADE_SEC)
         val tgtLiveMask = if (isOneShotActive || effectiveThinking) 0f else 1f
         smLiveMask = damp(smLiveMask, tgtLiveMask, 5.0f, dt)
-        val tgtListenW = if (frame.mode == AvatarMode.LISTENING) smLiveMask else 0f
-        val tgtSpeakW = if (frame.mode == AvatarMode.SPEAKING || frame.mouthOpen > 0.04f) smLiveMask else 0f
+        val isListeningNow = !effectiveThinking && frame.mode == AvatarMode.LISTENING
+        val tgtListenW = if (isListeningNow) smLiveMask else 0f
+        val tgtSpeakW = if (!effectiveThinking && (frame.mode == AvatarMode.SPEAKING || frame.mouthOpen > 0.04f)) smLiveMask else 0f
         smListenW = damp(smListenW, tgtListenW, 5.5f, dt)
         smSpeakW = damp(smSpeakW, tgtSpeakW, 6.5f, dt)
 
+        val mic = micLevelProvider().coerceIn(0f, 1f)
+        val voiceRaw = if (isListeningNow) ((mic - 0.07f) / 0.26f).coerceIn(0f, 1f) else 0f
+        val voiceRate = if (voiceRaw > smUserVoice) 10.0f else 1.6f
+        smUserVoice = damp(smUserVoice, voiceRaw, voiceRate, dt)
+
+        // Organic acknowledgment nods only while actively hearing the user speak.
+        if (isListeningNow && smUserVoice > 0.25f) {
+            listenNodCooldown = (listenNodCooldown - dt).coerceAtLeast(0f)
+            if (listenNodElapsed < 0f && listenNodCooldown <= 0f) {
+                listenNodElapsed = 0f
+                listenNodAmpDeg = 4.5f + 2.0f * (0.5f + 0.5f * sin(frame.timeSec * 3.7f))
+                listenNodCooldown = 2.4f + 1.0f * (0.5f + 0.5f * sin(frame.timeSec * 1.9f))
+            }
+        } else if (!isListeningNow) {
+            listenNodCooldown = 1.2f
+        }
+        val listenNodDeg = if (listenNodElapsed >= 0f) {
+            listenNodElapsed += dt
+            val nodDur = 0.55f
+            if (listenNodElapsed >= nodDur) {
+                listenNodElapsed = -1f
+                0f
+            } else {
+                listenNodAmpDeg * sin((listenNodElapsed / nodDur) * Math.PI.toFloat())
+            }
+        } else {
+            0f
+        }
+
         val mouth = frame.mouthOpen
-        val tgtTorsoPitch = (smListenW * 4.5f + smSpeakW * (1.8f + mouth * 2.2f)).coerceIn(-3f, 8f)
+        val listenTorsoPitch = 1.5f + 3.3f * smUserVoice
+        val listenHeadPitch = 1.0f + 1.8f * smUserVoice + listenNodDeg
+        val listenHeadYaw = 5.5f + 8.0f * smUserVoice
+        val listenHeadRoll = 2.8f + 4.7f * smUserVoice
+
+        val tgtTorsoPitch = (smListenW * listenTorsoPitch + smSpeakW * (1.8f + mouth * 2.2f)).coerceIn(-3f, 8f)
         val tgtHeadPitch = (
-            smListenW * (2.5f + frame.eyeOy * 0.6f) +
+            smListenW * listenHeadPitch +
                 smSpeakW * (mouth * 5.0f + sin(frame.timeSec * 3.6f) * mouth * 3.5f)
-            ).coerceIn(-10f, 12f)
-        val tgtHeadYaw = (smLiveMask * frame.eyeOx * 0.85f).coerceIn(-10f, 10f)
+            ).coerceIn(-10f, 14f)
+        val saccadeYawWeight = 1f - smListenW * (0.45f + 0.50f * smUserVoice)
+        val tgtHeadYaw = (
+            smListenW * listenHeadYaw +
+                smLiveMask * saccadeYawWeight * frame.eyeOx * 0.85f
+            ).coerceIn(-10f, 16f)
         val tgtHeadRoll = (
-            smListenW * 6.5f +
+            smListenW * listenHeadRoll +
                 smSpeakW * (-frame.headTiltRad * RAD_TO_DEG_3D * 1.1f)
-            ).coerceIn(-10f, 10f)
+            ).coerceIn(-10f, 11f)
 
         smTorsoPitch = damp(smTorsoPitch, tgtTorsoPitch, 6.0f, dt)
         smHeadPitch = damp(smHeadPitch, tgtHeadPitch, 7.5f, dt)
-        smHeadYaw = damp(smHeadYaw, tgtHeadYaw, 7.0f, dt)
-        smHeadRoll = damp(smHeadRoll, tgtHeadRoll, 6.5f, dt)
+        smHeadYaw = damp(smHeadYaw, tgtHeadYaw, 5.5f, dt)
+        smHeadRoll = damp(smHeadRoll, tgtHeadRoll, 5.8f, dt)
 
         if (kotlin.math.abs(smTorsoPitch) > 0.05f) {
             composeAdditiveLocalRot(tm, torsoEntity, rxDeg = smTorsoPitch, ryDeg = 0f, rzDeg = 0f)
@@ -932,29 +982,50 @@ private class FilamentAvatarController(
         }
 
         // 3. Layer live 120 Hz AvatarEngine eye saccades, gaze aversion, blinks, & Happy ^ ^ swaps on top!
-        val isWaveHappy = currClipName == "Wave_Hello" && currClipTime in 0.22f..1.88f
-        val showHappy = frame.happyW > 0.45f || isWaveHappy
+        //    - Listening (active voice): locks warm eye contact back on the user while turning an ear in.
+        //    - Thinking (Option B): focused narrowed eyes (~0.84x) + shifting "weighing ideas" gaze synced to Thinking_Loop.
+        smThinkW = damp(smThinkW, if (effectiveThinking) 1f else 0f, 5.5f, dt)
+        val isWaveHappy = currClipName == "Wave_Hello" && currClipTime in 0.20f..(dur - 0.35f)
+        val showHappy = !effectiveThinking && (frame.happyW > 0.45f || isWaveHappy)
         val isSpeaking = frame.mode == AvatarMode.SPEAKING || frame.mouthOpen > 0.03f
-        val speechEyePulse = 1f + (if (isSpeaking) frame.mouthOpen * 0.12f else 0f)
-        val blinkScaleY = (frame.eyeSy * speechEyePulse).coerceIn(0.06f, 1.24f)
-        val eyeScaleX = (frame.eyeSx * (1f + (if (isSpeaking) frame.mouthOpen * 0.05f else 0f))).coerceIn(0.85f, 1.22f)
-        val eyeShiftX = (frame.eyeOx * 0.0014f).coerceIn(-0.013f, 0.013f)
-        val eyeShiftY = (-frame.eyeOy * 0.0011f).coerceIn(-0.010f, 0.010f)
+        val listenEyeLock = smListenW * smUserVoice
+        // Subtle Pixar pondering asymmetry in Thinking (left eye squinted ~0.75x vs right ~0.94x) for instant "hmm!" read.
+        val thinkFocusScaleYL = 1f - 0.25f * smThinkW
+        val thinkFocusScaleYR = 1f - 0.06f * smThinkW
+        val thinkFocusScaleX = 1f + 0.04f * smThinkW
+        val speechEyePulse = 1f + (if (isSpeaking) frame.mouthOpen * 0.12f else 0f) + listenEyeLock * 0.07f
+        val blinkScaleYL = (frame.eyeSy * speechEyePulse * thinkFocusScaleYL).coerceIn(0.06f, 1.24f)
+        val blinkScaleYR = (frame.eyeSy * speechEyePulse * thinkFocusScaleYR).coerceIn(0.06f, 1.24f)
+        val eyeScaleX = (frame.eyeSx * thinkFocusScaleX * (1f + (if (isSpeaking) frame.mouthOpen * 0.05f else 0f) + listenEyeLock * 0.04f))
+            .coerceIn(0.85f, 1.24f)
+
+        val eyeWanderMask = 1f - 0.85f * listenEyeLock
+        val earTurnCounterGaze = -0.0045f * smListenW * (0.35f + 0.65f * smUserVoice)
+        val baseEyeShiftX = frame.eyeOx * 0.0014f * eyeWanderMask + earTurnCounterGaze
+        val baseEyeShiftY = -frame.eyeOy * 0.0011f * eyeWanderMask
+
+        // Sync Thinking eye gaze to the 5.8s contemplation phase: clear up-right pondering -> gentle drift -> return.
+        val thinkPhase = if (dur > 0.1f) (currClipTime / dur) * (2f * Math.PI.toFloat()) else 0f
+        val thinkGazeX = 0.0085f + 0.0032f * kotlin.math.cos(thinkPhase - 0.35f) + 0.0014f * sin(frame.timeSec * 2.7f)
+        val thinkGazeY = 0.0072f + 0.0018f * sin(thinkPhase * 2f)
+        val eyeShiftX = (baseEyeShiftX * (1f - smThinkW) + thinkGazeX * smThinkW).coerceIn(-0.013f, 0.013f)
+        val eyeShiftY = (baseEyeShiftY * (1f - smThinkW) + thinkGazeY * smThinkW).coerceIn(-0.010f, 0.010f)
 
         if (showHappy) {
             setNodeScaleZero(eyeNeutralLEntity)
             setNodeScaleZero(eyeNeutralREntity)
-            composeLocalDelta(tm, eyeHappyLEntity, eyeShiftX, eyeShiftY, 0f, eyeScaleX, blinkScaleY, 1f)
-            composeLocalDelta(tm, eyeHappyREntity, eyeShiftX, eyeShiftY, 0f, eyeScaleX, blinkScaleY, 1f)
+            composeLocalDelta(tm, eyeHappyLEntity, eyeShiftX, eyeShiftY, 0f, eyeScaleX, blinkScaleYL, 1f)
+            composeLocalDelta(tm, eyeHappyREntity, eyeShiftX, eyeShiftY, 0f, eyeScaleX, blinkScaleYR, 1f)
         } else {
             setNodeScaleZero(eyeHappyLEntity)
             setNodeScaleZero(eyeHappyREntity)
-            composeLocalDelta(tm, eyeNeutralLEntity, eyeShiftX, eyeShiftY, 0f, eyeScaleX, blinkScaleY, 1f)
-            composeLocalDelta(tm, eyeNeutralREntity, eyeShiftX, eyeShiftY, 0f, eyeScaleX, blinkScaleY, 1f)
+            composeLocalDelta(tm, eyeNeutralLEntity, eyeShiftX, eyeShiftY, 0f, eyeScaleX, blinkScaleYL, 1f)
+            composeLocalDelta(tm, eyeNeutralREntity, eyeShiftX, eyeShiftY, 0f, eyeScaleX, blinkScaleYR, 1f)
         }
 
-        // 4. Layer live 120 Hz smiling D-shape Mouth_LED driven by PcmProsodyAnalyzer (hidden when silent).
+        // 4. Layer live 120 Hz smiling D-shape Mouth_LED driven by PcmProsodyAnalyzer (hidden when silent or Thinking).
         val liveOpen = when {
+            effectiveThinking -> 0f
             frame.mouthOpen > 0.025f -> frame.mouthOpen
             frame.mode == AvatarMode.SPEAKING -> 0.16f + 0.32f * (sin(frame.timeSec * 10.5f) * 0.5f + 0.5f)
             else -> 0f
@@ -969,11 +1040,10 @@ private class FilamentAvatarController(
 
         // 5. Independent Deep-Ruby Highlights + Localized Point-Light Halo:
         //    - Thinking: Mat_BadgeCore & badge point-light pulse in deep ruby red (chest icon stays stationary).
-        //    - Listening: Mat_EarAccent & ear point-lights pulse in deep ruby red (mic-reactive).
+        //    - Listening: Mat_EarAccent & ear point-lights pulse calmly when waiting and surge bright when hearing you.
         //    - Idle / Speaking: both stay calm in their natural crimson material.
         val isThinking = effectiveThinking
         val isListening = !effectiveThinking && frame.mode == AvatarMode.LISTENING
-        val mic = micLevelProvider().coerceIn(0f, 1f)
 
         val tgtBadgeGlow = if (isThinking) {
             val pulse = 0.5f + 0.5f * sin(frame.timeSec * 4.8f)
@@ -982,8 +1052,9 @@ private class FilamentAvatarController(
             0f
         }
         val tgtEarGlow = if (isListening) {
-            val pulse = 0.5f + 0.5f * sin(frame.timeSec * 2.8f)
-            (0.45f + 0.30f * pulse + 0.40f * mic).coerceIn(0f, 1.15f)
+            val calmPulse = 0.28f + 0.14f * (0.5f + 0.5f * sin(frame.timeSec * 2.2f))
+            val activeBoost = 0.58f * smUserVoice + 0.28f * mic
+            (calmPulse + activeBoost).coerceIn(0f, 1.20f)
         } else {
             0f
         }

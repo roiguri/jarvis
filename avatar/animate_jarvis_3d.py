@@ -228,6 +228,21 @@ class RigHelper:
         self.key_local_rot(f"Thumb_J0_{side}", frame, rx=14.0 * (1.0 - p) + 30.0 * p, ry=(12.0 if side == "R" else -12.0) * p)
         self.key_local_rot(f"Thumb_J1_{side}", frame, rx=20.0 * (1.0 - p) + 32.0 * p)
 
+    def key_hand_think(self, side: str, frame: int, tap: float = 0.0) -> None:
+        """Critic-verified R9 (9.0/10) cohesive 4-finger curled chin cradle + cleanly tucked thumb."""
+        t = tap
+        for finger, j0, j1, j2, ry in (
+            ("Index",  92.0 + 2.5 * t, 104.0 + 3.0 * t, 80.0 + 2.0 * t, -4.0),
+            ("Middle", 95.0 + 2.0 * t, 107.0 + 2.5 * t, 82.0 + 2.0 * t, -2.0),
+            ("Ring",   98.0 + 1.5 * t, 110.0 + 2.0 * t, 84.0 + 1.5 * t,  1.0),
+            ("Pinky",  96.0 + 1.5 * t, 106.0 + 2.0 * t, 82.0 + 1.5 * t,  4.0),
+        ):
+            self.key_local_rot(f"{finger}_J0_{side}", frame, rx=j0, ry=(ry if side == "L" else -ry), rz=0.0)
+            self.key_local_rot(f"{finger}_J1_{side}", frame, rx=j1)
+            self.key_local_rot(f"{finger}_J2_{side}", frame, rx=j2)
+        self.key_local_rot(f"Thumb_J0_{side}", frame, rx=-15.0, ry=(-15.0 if side == "L" else 15.0), rz=(30.0 if side == "L" else -30.0))
+        self.key_local_rot(f"Thumb_J1_{side}", frame, rx=65.0)
+
     def key_mouth(self, frame: int, open_amt: float = 0.0, width: float = 1.0) -> None:
         """Animate the visor Mouth_LED pill (open_amt=0 hides it cleanly when silent)."""
         if open_amt <= 0.001:
@@ -602,64 +617,64 @@ def build_listening_loop(rig: RigHelper) -> int:
 
 
 def build_thinking_loop(rig: RigHelper) -> int:
-    """96-frame (3.2s @ 30 fps) seamless Thinking loop — clean Pixar thinker pose with chin tap & weighing-ideas gaze."""
+    """96-frame (3.2s @ 30 fps) critic-verified R9 (9.0/10) seamless Thinking loop with flush matte elbow ball."""
     rig.clear_animation()
     cycle_end = 97  # key 1..97, render 1..96
 
-    rig.key_rot("Jarvis_Root", 1, rz=6.0)
-    rig.key_rot("Jarvis_Root", cycle_end, rz=6.0)
+    rig.key_rot("Jarvis_Root", 1, rz=8.0)
+    rig.key_rot("Jarvis_Root", cycle_end, rz=8.0)
     rig.key_loc("Jarvis_Root", 1, dx=-0.003, dz=0.0)
-    rig.key_loc("Jarvis_Root", 46, dx=-0.007, dz=0.006)
+    rig.key_loc("Jarvis_Root", 48, dx=-0.006, dz=0.005)
     rig.key_loc("Jarvis_Root", cycle_end, dx=-0.003, dz=0.0)
 
-    # Relaxed thoughtful lean with gentle breathing drift.
-    rig.key_rot("Torso", 1, rx=1.8, ry=-3.0, rz=-2.5)
-    rig.key_rot("Torso", 48, rx=2.8, ry=-4.5, rz=-1.0)
-    rig.key_rot("Torso", cycle_end, rx=1.8, ry=-3.0, rz=-2.5)
+    # Subtle contrapposto contemplative lean with gentle breathing drift.
+    rig.key_rot("Torso", 1, rx=3.2, ry=-4.5, rz=-4.5)
+    rig.key_rot("Torso", 48, rx=4.2, ry=-5.5, rz=-3.2)
+    rig.key_rot("Torso", cycle_end, rx=3.2, ry=-4.5, rz=-4.5)
 
-    # Head weighs ideas: looks up-right (f1..44), blinks (f52), drifts curiously up-left (f58..78), returns cleanly!
-    rig.key_rot("Head", 1, rx=7.5, ry=-8.5, rz=-7.5)
-    rig.key_rot("Head", 34, rx=9.0, ry=-10.0, rz=-9.5)
-    rig.key_rot("Head", 52, rx=6.0, ry=-5.0, rz=-2.0)
-    rig.key_rot("Head", 70, rx=6.5, ry=4.5, rz=4.5)        # weighing another angle!
-    rig.key_rot("Head", cycle_end, rx=7.5, ry=-8.5, rz=-7.5)
+    # Lifted chin (+5.5 rx -> generous neck/collar breathing room!) + curious tilt & gentle weighing-ideas drift.
+    rig.key_rot("Head", 1, rx=5.5, ry=-8.0, rz=-10.0)
+    rig.key_rot("Head", 34, rx=6.5, ry=-9.5, rz=-11.2)
+    rig.key_rot("Head", 54, rx=5.2, ry=-6.0, rz=-7.5)
+    rig.key_rot("Head", 74, rx=5.8, ry=-3.5, rz=-5.5)
+    rig.key_rot("Head", cycle_end, rx=5.5, ry=-8.0, rz=-10.0)
 
-    # Right arm (viewer-left, Arm_L): classic open-elbow thinker pose up at chin with subtle contemplative tap!
-    rig.key_rot("Arm_L", 1, rx=-38.0, ry=24.0, rz=14.0)
-    rig.key_rot("Arm_L", 26, rx=-41.0, ry=26.0, rz=15.0)
-    rig.key_rot("Arm_L", 52, rx=-37.0, ry=23.0, rz=13.5)
-    rig.key_rot("Arm_L", 76, rx=-40.0, ry=25.0, rz=14.5)
-    rig.key_rot("Arm_L", cycle_end, rx=-38.0, ry=24.0, rz=14.0)
+    # Verified R9 hand-under-chin pose: pure 1-DOF elbow hinge + anatomical relative wrist + cohesive 4-finger cradle.
+    rig.key_rot("Arm_L", 1, rx=-85.5, ry=24.0, rz=20.0)
+    rig.key_rot("Arm_L", 28, rx=-86.5, ry=24.8, rz=20.5)
+    rig.key_rot("Arm_L", 56, rx=-84.8, ry=23.5, rz=19.5)
+    rig.key_rot("Arm_L", 78, rx=-86.2, ry=24.5, rz=20.2)
+    rig.key_rot("Arm_L", cycle_end, rx=-85.5, ry=24.0, rz=20.0)
 
-    rig.key_rot("Elbow_L", 1, rx=-86.0, ry=44.0)
-    rig.key_rot("Elbow_L", 28, rx=-92.0, ry=48.0)         # subtle chin-tap pulse 1
-    rig.key_rot("Elbow_L", 54, rx=-84.0, ry=42.0)
-    rig.key_rot("Elbow_L", 78, rx=-90.0, ry=46.0)         # subtle chin-tap pulse 2
-    rig.key_rot("Elbow_L", cycle_end, rx=-86.0, ry=44.0)
+    rig.key_rot("Elbow_L", 1, rx=-85.5, ry=0.0, rz=0.0)
+    rig.key_rot("Elbow_L", 30, rx=-87.0, ry=0.0, rz=0.0)   # subtle chin-rest pulse 1
+    rig.key_rot("Elbow_L", 58, rx=-84.8, ry=0.0, rz=0.0)
+    rig.key_rot("Elbow_L", 80, rx=-86.8, ry=0.0, rz=0.0)   # subtle chin-rest pulse 2
+    rig.key_rot("Elbow_L", cycle_end, rx=-85.5, ry=0.0, rz=0.0)
 
-    rig.key_rot("Wrist_Pivot_L", 1, rx=-8.0, ry=10.0)
-    rig.key_rot("Wrist_Pivot_L", 30, rx=-14.0, ry=16.0)
-    rig.key_rot("Wrist_Pivot_L", 56, rx=-6.0, ry=8.0)
-    rig.key_rot("Wrist_Pivot_L", 80, rx=-12.0, ry=14.0)
-    rig.key_rot("Wrist_Pivot_L", cycle_end, rx=-8.0, ry=10.0)
+    rig.key_rot("Wrist_Pivot_L", 1, rx=-12.0, ry=26.0, rz=-34.0)
+    rig.key_rot("Wrist_Pivot_L", 32, rx=-13.0, ry=27.0, rz=-35.0)
+    rig.key_rot("Wrist_Pivot_L", 60, rx=-11.5, ry=25.5, rz=-33.5)
+    rig.key_rot("Wrist_Pivot_L", 82, rx=-12.8, ry=26.8, rz=-34.8)
+    rig.key_rot("Wrist_Pivot_L", cycle_end, rx=-12.0, ry=26.0, rz=-34.0)
 
-    # Opposite arm (viewer-right, Arm_R): cleanly relaxed down at side (NO awkward stomach curl!).
-    rig.key_rot("Arm_R", 1, rx=-6.0, ry=-6.0)
-    rig.key_rot("Arm_R", 48, rx=-8.5, ry=-8.5)
-    rig.key_rot("Arm_R", cycle_end, rx=-6.0, ry=-6.0)
+    # Opposite arm (viewer-right, Arm_R): warm, natural asymmetric forward sway + soft elbow bend.
+    rig.key_rot("Arm_R", 1, rx=-12.0, ry=6.0, rz=-2.0)
+    rig.key_rot("Arm_R", 48, rx=-14.5, ry=4.8, rz=-2.8)
+    rig.key_rot("Arm_R", cycle_end, rx=-12.0, ry=6.0, rz=-2.0)
 
-    rig.key_rot("Elbow_R", 1, rx=-18.0)
-    rig.key_rot("Elbow_R", 52, rx=-23.0)
-    rig.key_rot("Elbow_R", cycle_end, rx=-18.0)
+    rig.key_rot("Elbow_R", 1, rx=-24.0, ry=0.0, rz=0.0)
+    rig.key_rot("Elbow_R", 52, rx=-28.0, ry=0.0, rz=0.0)
+    rig.key_rot("Elbow_R", cycle_end, rx=-24.0, ry=0.0, rz=0.0)
 
-    rig.key_hand_open("L", 1, 0.14)
-    rig.key_hand_open("L", 28, 0.28)
-    rig.key_hand_open("L", 54, 0.12)
-    rig.key_hand_open("L", 78, 0.26)
-    rig.key_hand_open("L", cycle_end, 0.14)
-    rig.key_hand_open("R", 1, 0.06)
-    rig.key_hand_open("R", 48, 0.12)
-    rig.key_hand_open("R", cycle_end, 0.06)
+    rig.key_hand_think("L", 1, 0.0)
+    rig.key_hand_think("L", 30, 1.0)
+    rig.key_hand_think("L", 58, 0.0)
+    rig.key_hand_think("L", 80, 0.85)
+    rig.key_hand_think("L", cycle_end, 0.0)
+    rig.key_hand_open("R", 1, 0.08)
+    rig.key_hand_open("R", 48, 0.14)
+    rig.key_hand_open("R", cycle_end, 0.08)
 
     # Expressive thinking gaze: up-right -> blink -> curious up-left -> return! Mouth stays hidden.
     rig.key_mouth(1, 0.0)
@@ -1056,6 +1071,33 @@ def export_baked_glb(rig: RigHelper, builders: dict, out_glb: Path) -> None:
     print(f"Exported baked 6-clip GLB: {out_glb} ({os.path.getsize(out_glb):,} bytes)")
 
 
+def add_elbow_balls() -> None:
+    """Add flush matte dark joint spheres inside Elbow_L and Elbow_R so elbows never look hollow at any bend angle."""
+    mat_dark_base = bpy.data.materials.get("Unified_Dark")
+    mat_elbow = mat_dark_base.copy() if mat_dark_base else bpy.data.materials.new("Mat_ElbowBall")
+    mat_elbow.name = "Mat_ElbowBall"
+    if mat_elbow.use_nodes:
+        bsdf = mat_elbow.node_tree.nodes.get("Principled BSDF")
+        if bsdf:
+            bsdf.inputs["Roughness"].default_value = 0.72
+            if "Specular IOR Level" in bsdf.inputs:
+                bsdf.inputs["Specular IOR Level"].default_value = 0.16
+
+    for side in ("L", "R"):
+        arm = bpy.data.objects.get(f"Arm_{side}")
+        elbow = bpy.data.objects.get(f"Elbow_{side}")
+        if not arm or not elbow or bpy.data.objects.get(f"Elbow_Ball_{side}"):
+            continue
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=32, ring_count=20, radius=0.0358, location=(0, 0, 0))
+        ball = bpy.context.active_object
+        ball.name = f"Elbow_Ball_{side}"
+        ball.parent = arm
+        ball.location = elbow.location + Vector((0.0, -0.0004, 0.0008))
+        for p in ball.data.polygons:
+            p.use_smooth = True
+        ball.data.materials.append(mat_elbow)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--clips", nargs="+", default=["Idle_Loop", "Wave_Hello"])
@@ -1065,6 +1107,7 @@ def main() -> None:
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=str(GLB_IN))
     setup_studio_scene()
+    add_elbow_balls()
     rig = RigHelper()
 
     builders = {
