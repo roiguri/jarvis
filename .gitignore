@@ -1,5 +1,6 @@
 # Root ignores shared across the monorepo (component-specific ignores stay in subtrees)
 .venv/
+.venv-3d/
 .venv-docs/
 .venv-integration/
 venv/

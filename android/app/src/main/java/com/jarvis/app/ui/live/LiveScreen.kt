@@ -88,7 +88,7 @@ import com.jarvis.app.ui.chat.attachments.newCameraCaptureFile
 import com.jarvis.app.ui.theme.LocalJarvisColors
 
 /**
- * Full-screen Jarvis Live Mode surface featuring the native 60/120 Hz Compose [JarvisAvatar].
+ * Full-screen Jarvis Live Mode surface featuring the 3D Filament [JarvisAvatar3D].
  *
  * Uses only theme tokens (`MaterialTheme.colorScheme` / `LocalJarvisColors`) so
  * `scripts/ci/check_android_theme.py` stays green across Light and Dark themes.
@@ -353,7 +353,7 @@ fun LiveScreen(
                     LiveAvatarFraming.BUST -> AvatarCrop.BUST_CHAT
                     LiveAvatarFraming.FULL -> AvatarCrop.FULL_BODY
                 }
-                JarvisAvatar(
+                JarvisAvatar3D(
                     mode = avatarMode,
                     prosodyAnalyzer = controller.prosodyAnalyzer,
                     crop = avatarCrop,
