@@ -1015,6 +1015,23 @@ def export_baked_glb(rig: RigHelper, builders: dict, out_glb: Path) -> None:
             strip.frame_end = float(end_f)
             track.mute = False
 
+    # Split Unified_Red into independent Mat_EarAccent (ears) and Mat_BadgeCore (chest atom core/dots)
+    # so Filament can highlight ears (Listening) and chest icon (Thinking) independently!
+    unified_red = bpy.data.materials.get("Unified_Red")
+    if unified_red is not None:
+        mat_ear = unified_red.copy()
+        mat_ear.name = "Mat_EarAccent"
+        mat_badge = unified_red.copy()
+        mat_badge.name = "Mat_BadgeCore"
+        for ear_name in ("Ear_Red_L", "Ear_Red_R"):
+            obj = bpy.data.objects.get(ear_name)
+            if obj and obj.type == "MESH" and obj.data.materials:
+                obj.data.materials[0] = mat_ear
+        for badge_name in ("Badge_Core", "Badge_Dot_0", "Badge_Dot_1"):
+            obj = bpy.data.objects.get(badge_name)
+            if obj and obj.type == "MESH" and obj.data.materials:
+                obj.data.materials[0] = mat_badge
+
     # Reset object rest transforms before export (glTF base pose = neutral rest, Mouth_LED hidden).
     for obj_name, obj in rig.objs.items():
         obj.location = rig.rest_loc[obj_name].copy()

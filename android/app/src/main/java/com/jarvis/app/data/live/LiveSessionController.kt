@@ -240,7 +240,11 @@ class LiveSessionController(
                 prosodyAnalyzer.feedPcm16(pcm24k)
                 onAudioOutListener?.invoke(pcm24k)
                 _uiState.update { cur ->
-                    if (cur.state == LiveState.LISTENING || cur.state == LiveState.THINKING) {
+                    // Do not yank THINKING -> SPEAKING on trailing filler PCM while a tool is actively running
+                    // (otherwise TurnComplete immediately yanks it right back to THINKING).
+                    if (cur.state == LiveState.LISTENING ||
+                        (cur.state == LiveState.THINKING && cur.activeToolName == null)
+                    ) {
                         cur.copy(state = LiveState.SPEAKING)
                     } else {
                         cur

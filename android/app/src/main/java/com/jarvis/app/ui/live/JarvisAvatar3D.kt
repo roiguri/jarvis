@@ -69,7 +69,8 @@ import kotlin.math.sin
 
 private const val TAG = "JarvisAvatar3D"
 private const val GLB_ASSET_PATH = "avatar3d/jarvis_3d.glb"
-private const val CROSS_FADE_SEC = 0.22f
+private const val CROSS_FADE_SEC = 0.42f
+private const val RAD_TO_DEG_3D = (180.0 / Math.PI).toFloat()
 
 private fun isSoftwareEmulator(): Boolean =
     Build.FINGERPRINT.contains("generic", ignoreCase = true) ||
@@ -309,28 +310,63 @@ private class FilamentAvatarController(
     private var indirectLight: IndirectLight? = null
     private val lightEntities = mutableListOf<Int>()
 
-    // Face node entities + rest-pose local 4x4 matrices for live 120 Hz eyes & Mouth_LED overlay.
+    // Face & head/torso entities + rest-pose local 4x4 matrices for live 120 Hz head-first prosody + face overlay.
+    private var torsoEntity: Int = 0
+    private var headEntity: Int = 0
+    private var orbitBadgeEntity: Int = 0
+    private var badgeCoreEntity: Int = 0
+    private var earRedLEntity: Int = 0
+    private var earRedREntity: Int = 0
     private var eyeNeutralLEntity: Int = 0
     private var eyeNeutralREntity: Int = 0
     private var eyeHappyLEntity: Int = 0
     private var eyeHappyREntity: Int = 0
     private var mouthEntity: Int = 0
 
-    // Native Filament glTF Animator state (6 baked Blender clips + smooth cross-fade).
+    // Independent MaterialInstances for chest-atom rings/core (Thinking) and ear disks (Listening).
+    private val badgeRingMaterials = mutableListOf<com.google.android.filament.MaterialInstance>()
+    private val badgeCoreMaterials = mutableListOf<com.google.android.filament.MaterialInstance>()
+    private val earMaterials = mutableListOf<com.google.android.filament.MaterialInstance>()
+
+    // Localized ruby-red point lights casting real crimson halo spill onto the matte-cream shell.
+    private var badgeLightEntity: Int = 0
+    private var earLightLEntity: Int = 0
+    private var earLightREntity: Int = 0
+
+    // Native Filament glTF Animator state (calm base + smooth hold for Thinking + one-shot Wave/Point).
     private var animator: com.google.android.filament.gltfio.Animator? = null
     private val clipIndices = mutableMapOf<String, Int>()
     private val clipDurations = mutableMapOf<String, Float>()
     private var currClipName: String = "Idle_Loop"
     private var currClipIdx: Int = -1
     private var currClipTime: Float = 0f
+    private var currIsOneShot: Boolean = false
     private var prevClipIdx: Int = -1
     private var prevClipTime: Float = 0f
+    private var prevIsOneShot: Boolean = false
     private var crossFadeElapsed: Float = 1f
     private var oneShotClipName: String? = null
 
+    // Smoothed live head-first prosody & posture weights (no repetitive 3s arm loops!).
+    private var smLiveMask: Float = 1f
+    private var smListenW: Float = 0f
+    private var smSpeakW: Float = 0f
+    private var smHeadPitch: Float = 0f
+    private var smHeadYaw: Float = 0f
+    private var smHeadRoll: Float = 0f
+    private var smTorsoPitch: Float = 0f
+    private var smBadgeGlow: Float = 0f
+    private var smEarGlow: Float = 0f
+    // Hysteresis timer preventing brief LISTENING/SPEAKING blips between tool calls from popping out of Thinking.
+    private var thinkingHoldRemainingSec: Float = 0f
+
     private val restMatrices = mutableMapOf<Int, FloatArray>()
+    private val scratchCurr = FloatArray(16)
     private val scratchDelta = FloatArray(16)
     private val scratchOut = FloatArray(16)
+
+    private fun damp(cur: Float, tgt: Float, rate: Float, dt: Float): Float =
+        cur + (tgt - cur) * (1f - kotlin.math.exp(-dt * rate))
 
     private var currentBgColor: Color = Color.Unspecified
     private var currentCrop: AvatarCrop = AvatarCrop.BUST_CHAT
@@ -349,11 +385,11 @@ private class FilamentAvatarController(
         when (gesture) {
             AvatarGesture.WAVE -> {
                 oneShotClipName = "Wave_Hello"
-                switchClip("Wave_Hello", forceRestart = true)
+                switchClip("Wave_Hello", isOneShot = true, forceRestart = true)
             }
             AvatarGesture.POINT -> {
                 oneShotClipName = "Point_Card"
-                switchClip("Point_Card", forceRestart = true)
+                switchClip("Point_Card", isOneShot = true, forceRestart = true)
             }
             AvatarGesture.NONE_CANCEL -> {
                 oneShotClipName = null
@@ -362,17 +398,38 @@ private class FilamentAvatarController(
         }
     }
 
-    private fun switchClip(targetName: String, forceRestart: Boolean = false) {
+    private fun switchClip(targetName: String, isOneShot: Boolean = false, forceRestart: Boolean = false) {
         val targetIdx = clipIndices[targetName] ?: return
         if (!forceRestart && targetName == currClipName && targetIdx == currClipIdx) return
+
+        // If reversing back to prevClipIdx mid-cross-fade, mirror crossFadeElapsed so the blend
+        // reverses smoothly from the EXACT current interpolated pose with zero visual teleport!
+        if (!forceRestart && targetIdx == prevClipIdx && crossFadeElapsed < CROSS_FADE_SEC) {
+            val oldCurrIdx = currClipIdx
+            val oldCurrTime = currClipTime
+            val oldCurrOneShot = currIsOneShot
+            currClipName = targetName
+            currClipIdx = targetIdx
+            currClipTime = prevClipTime
+            currIsOneShot = isOneShot
+            prevClipIdx = oldCurrIdx
+            prevClipTime = oldCurrTime
+            prevIsOneShot = oldCurrOneShot
+            crossFadeElapsed = (CROSS_FADE_SEC - crossFadeElapsed).coerceIn(0f, CROSS_FADE_SEC)
+            return
+        }
+
         if (currClipIdx >= 0) {
             prevClipIdx = currClipIdx
             prevClipTime = currClipTime
+            prevIsOneShot = currIsOneShot
             crossFadeElapsed = 0f
         }
         currClipName = targetName
         currClipIdx = targetIdx
-        currClipTime = 0f
+        currIsOneShot = isOneShot
+        // Thinking starts smoothly in the calm mid-pose hold rather than snapping to frame 0.
+        currClipTime = if (targetName == "Thinking_Loop") 0.85f else 0f
     }
 
     fun setDebugOverride(
@@ -441,7 +498,7 @@ private class FilamentAvatarController(
                 .build(eng)
             bloomOptions = View.BloomOptions().apply {
                 enabled = !softEmu
-                strength = 0.24f
+                strength = 0.34f
                 threshold = true
                 highlight = 1000f
             }
@@ -547,6 +604,25 @@ private class FilamentAvatarController(
             .build(eng, rim)
         sc.addEntity(rim)
         lightEntities += rim
+
+        // 4. Localized deep-ruby POINT lights for chest atom (Thinking) & ear disks (Listening).
+        //    Short falloff casts a saturated crimson halo onto the matte-cream shell without AgX washout.
+        fun createAccentPointLight(falloffMeters: Float): Int {
+            val e = EntityManager.get().create()
+            LightManager.Builder(LightManager.Type.POINT)
+                .color(1.0f, 0.015f, 0.01f)
+                .intensity(0f)
+                .position(0f, 0.7f, 0.25f)
+                .falloff(falloffMeters)
+                .castShadows(false)
+                .build(eng, e)
+            sc.addEntity(e)
+            lightEntities += e
+            return e
+        }
+        badgeLightEntity = createAccentPointLight(0.15f)
+        earLightLEntity = createAccentPointLight(0.12f)
+        earLightREntity = createAccentPointLight(0.12f)
     }
 
     private fun loadJarvisGlb(buffer: ByteBuffer, eng: Engine, sc: Scene) {
@@ -589,11 +665,37 @@ private class FilamentAvatarController(
             return e
         }
 
+        torsoEntity = findNode("Torso")
+        headEntity = findNode("Head")
+        orbitBadgeEntity = findNode("Orbit_Badge")
+        badgeCoreEntity = findNode("Badge_Core")
+        earRedLEntity = findNode("Ear_Red_L")
+        earRedREntity = findNode("Ear_Red_R")
         eyeNeutralLEntity = findNode("Eye_Neutral_L")
         eyeNeutralREntity = findNode("Eye_Neutral_R")
         eyeHappyLEntity = findNode("Eye_Happy_L")
         eyeHappyREntity = findNode("Eye_Happy_R")
         mouthEntity = findNode("Mouth_LED", forceUnitScale = true)
+
+        // Collect independent MaterialInstances: chest rings (Mat_BadgeRing), chest core (Mat_BadgeCore), ears (Mat_EarAccent).
+        val rm = eng.renderableManager
+        fun collectMaterials(names: List<String>, out: MutableList<com.google.android.filament.MaterialInstance>) {
+            out.clear()
+            for (name in names) {
+                val e = loaded.getFirstEntityByName(name)
+                if (e != 0 && rm.hasComponent(e)) {
+                    val ri = rm.getInstance(e)
+                    val count = rm.getPrimitiveCount(ri)
+                    for (p in 0 until count) {
+                        val mi = rm.getMaterialInstanceAt(ri, p)
+                        if (mi !in out) out.add(mi)
+                    }
+                }
+            }
+        }
+        collectMaterials(listOf("Badge_Arc_0", "Badge_Arc_1"), badgeRingMaterials)
+        collectMaterials(listOf("Badge_Core", "Badge_Dot_0", "Badge_Dot_1"), badgeCoreMaterials)
+        collectMaterials(listOf("Ear_Red_L", "Ear_Red_R"), earMaterials)
 
         // Index all baked glTF animations from Filament's native Animator.
         val anim = loaded.instance.animator
@@ -660,10 +762,10 @@ private class FilamentAvatarController(
                 )
             }
             AvatarCrop.BUST_CHAT -> {
-                // Friendly hip-up portrait framing with full headroom & lateral margin for wave/point clips.
+                // Warm, fuller hip-up portrait anchored cleanly above the subtitle tray (balanced headroom).
                 cam.lookAt(
-                    0.0, 0.88, 2.26,
-                    0.0, 0.84, 0.0,
+                    0.0, 0.79, 1.94,
+                    0.0, 0.76, 0.0,
                     0.0, 1.0, 0.0,
                 )
             }
@@ -735,47 +837,98 @@ private class FilamentAvatarController(
         val anim = animator ?: return
         val dt = dtSec.coerceIn(1f / 240f, 0.05f)
 
-        // 1. Select desired baked glTF clip (one-shot gesture takes priority over looping mode clip).
+        // 1. Select desired glTF clip with Thinking-exit hysteresis so brief blips between tool calls
+        //    (or before the spoken answer begins) never cause a Thinking -> Idle -> Thinking glitch.
+        if (frame.mode == AvatarMode.THINKING) {
+            thinkingHoldRemainingSec = 0.55f
+        } else if (thinkingHoldRemainingSec > 0f) {
+            // Exit Thinking faster once real audible speech starts, otherwise hold through brief blips.
+            val drainRate = if (frame.mode == AvatarMode.SPEAKING && frame.mouthOpen > 0.06f) 4.0f else 1.0f
+            thinkingHoldRemainingSec = (thinkingHoldRemainingSec - dt * drainRate).coerceAtLeast(0f)
+        }
+        val effectiveThinking = frame.mode == AvatarMode.THINKING || thinkingHoldRemainingSec > 0f
+
         val oneShot = oneShotClipName
-        val desiredClip = if (oneShot != null) {
-            oneShot
-        } else {
-            when (frame.mode) {
-                AvatarMode.IDLE -> "Idle_Loop"
-                AvatarMode.LISTENING -> "Listening_Loop"
-                AvatarMode.THINKING -> "Thinking_Loop"
-                AvatarMode.SPEAKING -> "Speaking_Loop"
-            }
+        val desiredClip = when {
+            oneShot != null -> oneShot
+            effectiveThinking -> "Thinking_Loop"
+            else -> "Idle_Loop"
         }
         if (desiredClip != currClipName) {
-            switchClip(desiredClip)
+            switchClip(desiredClip, isOneShot = (oneShot != null))
         }
 
-        // 2. Advance clip playback & apply native Filament Animator + smooth 220ms cross-fade.
+        // 2. Advance clip playback & apply native Filament Animator + smoothstep 420ms cross-fade.
         val dur = clipDurations[currClipName] ?: 2.4f
-        currClipTime += dt
-        if (oneShot != null) {
+        if (currIsOneShot) {
+            currClipTime += dt
             if (currClipTime >= dur) {
                 currClipTime = dur
                 oneShotClipName = null
             }
+        } else if (currClipName == "Thinking_Loop") {
+            // Gentle slow breathing drift around the calm hold pose (no repetitive cycle!).
+            currClipTime = (0.85f + 0.35f * sin(frame.timeSec * 0.9f)).coerceIn(0f, dur)
         } else {
-            currClipTime %= dur
+            currClipTime = (currClipTime + dt) % dur
         }
 
         if (currClipIdx >= 0) {
             anim.applyAnimation(currClipIdx, currClipTime)
             if (prevClipIdx >= 0 && crossFadeElapsed < CROSS_FADE_SEC) {
                 crossFadeElapsed += dt
-                val alpha = (1f - crossFadeElapsed / CROSS_FADE_SEC).coerceIn(0f, 1f)
+                val u = (crossFadeElapsed / CROSS_FADE_SEC).coerceIn(0f, 1f)
+                val smoothU = u * u * (3f - 2f * u)
+                // Filament Animator.applyCrossFade(prevIdx, prevTime, alpha):
+                // alpha=0.0 -> 100% previous clip, alpha=1.0 -> 100% current clip!
+                val alpha = smoothU
                 val prevDur = anim.getAnimationDuration(prevClipIdx).coerceAtLeast(0.1f)
-                prevClipTime = (prevClipTime + dt) % prevDur
+                // Clamp one-shot end time (never wrap back to t=0 mid-crossfade -> zero scenario jump!).
+                prevClipTime = if (prevIsOneShot) {
+                    (prevClipTime + dt).coerceAtMost(prevDur)
+                } else {
+                    (prevClipTime + dt) % prevDur
+                }
                 anim.applyCrossFade(prevClipIdx, prevClipTime, alpha)
                 if (crossFadeElapsed >= CROSS_FADE_SEC) {
                     prevClipIdx = -1
                 }
             }
             anim.updateBoneMatrices()
+        }
+
+        // 2b. Layer live 120 Hz head-first conversational motion (attentive listening lean + speaking nods)
+        //     on top of the calm breathing base — damped smoothly so Thinking <-> Speaking never glitches.
+        val isOneShotActive = oneShot != null || (prevIsOneShot && crossFadeElapsed < CROSS_FADE_SEC)
+        val tgtLiveMask = if (isOneShotActive || effectiveThinking) 0f else 1f
+        smLiveMask = damp(smLiveMask, tgtLiveMask, 5.0f, dt)
+        val tgtListenW = if (frame.mode == AvatarMode.LISTENING) smLiveMask else 0f
+        val tgtSpeakW = if (frame.mode == AvatarMode.SPEAKING || frame.mouthOpen > 0.04f) smLiveMask else 0f
+        smListenW = damp(smListenW, tgtListenW, 5.5f, dt)
+        smSpeakW = damp(smSpeakW, tgtSpeakW, 6.5f, dt)
+
+        val mouth = frame.mouthOpen
+        val tgtTorsoPitch = (smListenW * 4.5f + smSpeakW * (1.8f + mouth * 2.2f)).coerceIn(-3f, 8f)
+        val tgtHeadPitch = (
+            smListenW * (2.5f + frame.eyeOy * 0.6f) +
+                smSpeakW * (mouth * 5.0f + sin(frame.timeSec * 3.6f) * mouth * 3.5f)
+            ).coerceIn(-10f, 12f)
+        val tgtHeadYaw = (smLiveMask * frame.eyeOx * 0.85f).coerceIn(-10f, 10f)
+        val tgtHeadRoll = (
+            smListenW * 6.5f +
+                smSpeakW * (-frame.headTiltRad * RAD_TO_DEG_3D * 1.1f)
+            ).coerceIn(-10f, 10f)
+
+        smTorsoPitch = damp(smTorsoPitch, tgtTorsoPitch, 6.0f, dt)
+        smHeadPitch = damp(smHeadPitch, tgtHeadPitch, 7.5f, dt)
+        smHeadYaw = damp(smHeadYaw, tgtHeadYaw, 7.0f, dt)
+        smHeadRoll = damp(smHeadRoll, tgtHeadRoll, 6.5f, dt)
+
+        if (kotlin.math.abs(smTorsoPitch) > 0.05f) {
+            composeAdditiveLocalRot(tm, torsoEntity, rxDeg = smTorsoPitch, ryDeg = 0f, rzDeg = 0f)
+        }
+        if (kotlin.math.abs(smHeadPitch) > 0.05f || kotlin.math.abs(smHeadYaw) > 0.05f || kotlin.math.abs(smHeadRoll) > 0.05f) {
+            composeAdditiveLocalRot(tm, headEntity, rxDeg = smHeadPitch, ryDeg = smHeadYaw, rzDeg = smHeadRoll)
         }
 
         // 3. Layer live 120 Hz AvatarEngine eye saccades, gaze aversion, blinks, & Happy ^ ^ swaps on top!
@@ -813,6 +966,112 @@ private class FilamentAvatarController(
         } else {
             setNodeScaleZero(mouthEntity)
         }
+
+        // 5. Independent Deep-Ruby Highlights + Localized Point-Light Halo:
+        //    - Thinking: Mat_BadgeCore & badge point-light pulse in deep ruby red (chest icon stays stationary).
+        //    - Listening: Mat_EarAccent & ear point-lights pulse in deep ruby red (mic-reactive).
+        //    - Idle / Speaking: both stay calm in their natural crimson material.
+        val isThinking = effectiveThinking
+        val isListening = !effectiveThinking && frame.mode == AvatarMode.LISTENING
+        val mic = micLevelProvider().coerceIn(0f, 1f)
+
+        val tgtBadgeGlow = if (isThinking) {
+            val pulse = 0.5f + 0.5f * sin(frame.timeSec * 4.8f)
+            0.55f + 0.45f * pulse
+        } else {
+            0f
+        }
+        val tgtEarGlow = if (isListening) {
+            val pulse = 0.5f + 0.5f * sin(frame.timeSec * 2.8f)
+            (0.45f + 0.30f * pulse + 0.40f * mic).coerceIn(0f, 1.15f)
+        } else {
+            0f
+        }
+        smBadgeGlow = damp(smBadgeGlow, tgtBadgeGlow, 8.0f, dt)
+        smEarGlow = damp(smEarGlow, tgtEarGlow, 9.0f, dt)
+
+        // High-saturation deep-ruby emissive (near-zero G/B preserves rich red under AgX while driving bloom).
+        val coreR = 4.5f * smBadgeGlow
+        val coreG = 0.02f * smBadgeGlow
+        val coreB = 0.01f * smBadgeGlow
+        for (mi in badgeCoreMaterials) {
+            runCatching { mi.setParameter("emissiveFactor", coreR, coreG, coreB) }
+        }
+        val ringR = 2.4f * smBadgeGlow
+        val ringG = 0.02f * smBadgeGlow
+        val ringB = 0.01f * smBadgeGlow
+        for (mi in badgeRingMaterials) {
+            runCatching { mi.setParameter("emissiveFactor", ringR, ringG, ringB) }
+        }
+        val earR = 4.5f * smEarGlow
+        val earG = 0.02f * smEarGlow
+        val earB = 0.01f * smEarGlow
+        for (mi in earMaterials) {
+            runCatching { mi.setParameter("emissiveFactor", earR, earG, earB) }
+        }
+
+        // Update localized ruby-red point lights (scaled to compete with the 164k lux studio key+IBL).
+        val lm = eng.lightManager
+        if (badgeLightEntity != 0 && lm.hasComponent(badgeLightEntity)) {
+            val li = lm.getInstance(badgeLightEntity)
+            lm.setIntensity(li, 14_000f * smBadgeGlow)
+            if (smBadgeGlow > 0.005f && badgeCoreEntity != 0 && torsoEntity != 0 &&
+                tm.hasComponent(badgeCoreEntity) && tm.hasComponent(torsoEntity)
+            ) {
+                tm.getWorldTransform(tm.getInstance(badgeCoreEntity), scratchCurr)
+                val bx = scratchCurr[12]
+                val by = scratchCurr[13]
+                val bz = scratchCurr[14]
+                tm.getWorldTransform(tm.getInstance(torsoEntity), scratchDelta)
+                var fx = scratchDelta[8]
+                var fy = scratchDelta[9]
+                var fz = scratchDelta[10]
+                val fLen = kotlin.math.sqrt(fx * fx + fy * fy + fz * fz).coerceAtLeast(1e-4f)
+                fx /= fLen; fy /= fLen; fz /= fLen
+                lm.setPosition(li, bx + fx * 0.038f, by + fy * 0.038f, bz + fz * 0.038f)
+            }
+        }
+        fun updateEarLight(lightEntity: Int, earEntity: Int) {
+            if (lightEntity == 0 || !lm.hasComponent(lightEntity)) return
+            val li = lm.getInstance(lightEntity)
+            lm.setIntensity(li, 11_000f * smEarGlow)
+            if (smEarGlow > 0.005f && earEntity != 0 && headEntity != 0 &&
+                tm.hasComponent(earEntity) && tm.hasComponent(headEntity)
+            ) {
+                tm.getWorldTransform(tm.getInstance(earEntity), scratchCurr)
+                val ex = scratchCurr[12]
+                val ey = scratchCurr[13]
+                val ez = scratchCurr[14]
+                tm.getWorldTransform(tm.getInstance(headEntity), scratchDelta)
+                var dx = ex - scratchDelta[12]
+                var dy = ey - scratchDelta[13]
+                var dz = ez - scratchDelta[14]
+                val dLen = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(1e-4f)
+                dx /= dLen; dy /= dLen; dz /= dLen
+                lm.setPosition(li, ex + dx * 0.035f, ey + dy * 0.035f, ez + dz * 0.035f)
+            }
+        }
+        updateEarLight(earLightLEntity, earRedLEntity)
+        updateEarLight(earLightREntity, earRedREntity)
+    }
+
+    /** Multiplies a small additive local rotation on top of the Animator's current transform for [entity]. */
+    private fun composeAdditiveLocalRot(
+        tm: com.google.android.filament.TransformManager,
+        entity: Int,
+        rxDeg: Float,
+        ryDeg: Float,
+        rzDeg: Float,
+    ) {
+        if (entity == 0 || !tm.hasComponent(entity)) return
+        val inst = tm.getInstance(entity)
+        tm.getTransform(inst, scratchCurr)
+        GlMatrix.setIdentityM(scratchDelta, 0)
+        if (ryDeg != 0f) GlMatrix.rotateM(scratchDelta, 0, ryDeg, 0f, 1f, 0f)
+        if (rxDeg != 0f) GlMatrix.rotateM(scratchDelta, 0, rxDeg, 1f, 0f, 0f)
+        if (rzDeg != 0f) GlMatrix.rotateM(scratchDelta, 0, rzDeg, 0f, 0f, 1f)
+        GlMatrix.multiplyMM(scratchOut, 0, scratchCurr, 0, scratchDelta, 0)
+        tm.setTransform(inst, scratchOut)
     }
 
     private fun setNodeScaleZero(entity: Int) {
@@ -907,5 +1166,8 @@ private class FilamentAvatarController(
         eng.destroy()
         engine = null
         restMatrices.clear()
+        badgeRingMaterials.clear()
+        badgeCoreMaterials.clear()
+        earMaterials.clear()
     }
 }

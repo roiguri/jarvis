@@ -315,9 +315,9 @@ fun LiveScreen(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(88.dp)
-                .padding(horizontal = 24.dp),
-            contentAlignment = Alignment.TopCenter,
+                .height(116.dp)
+                .padding(horizontal = 28.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center,
         ) {
             if (ui.state == LiveState.ERROR || permissionDenied) {
                 Column(
@@ -359,7 +359,7 @@ fun LiveScreen(
                         .fillMaxSize()
                         .verticalScroll(subtitleScroll),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
                 ) {
                     if (ui.userCaption.isNotBlank()) {
                         Text(
@@ -375,8 +375,8 @@ fun LiveScreen(
                     if (ui.assistantCaption.isNotBlank()) {
                         Text(
                             text = ui.assistantCaption.trim(),
-                            fontSize = 15.sp,
-                            lineHeight = 21.sp,
+                            fontSize = 16.sp,
+                            lineHeight = 22.sp,
                             fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.onBackground,
                             textAlign = TextAlign.Center,
