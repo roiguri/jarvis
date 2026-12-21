@@ -38,4 +38,14 @@ PYTHONPATH=avatar avatar/.venv/bin/python -m jarvis_avatar render \
   ```
 
 ## Native Android Integration
-See [`NATIVE_PORT.md`](./NATIVE_PORT.md) for the exact asset bundle, Jetpack Compose `Canvas` rig spec, hardware AEC voice pipeline, and Gemini Live + Jarvis Agent wiring plan.
+See [`docs/system/live.md`](../docs/system/live.md) for the full cross-component Live Mode architecture.
+
+### 3D Blender (`bpy`) Pipeline
+The production Android Live screen renders `android/app/src/main/assets/avatar3d/jarvis_3d.glb` on Google Filament (`JarvisAvatar3D.kt`), built procedurally in Blender 4.5:
+
+1. **Part builders:** `part_head.py`, `part_torso.py`, `part_hands.py`, `part_legs.py`
+2. **Assembly:** `assemble_jarvis_3d.py` (combines parts into a rigged `.blend`)
+3. **Animation & GLB export:** `animate_jarvis_3d.py` (bakes `Idle_Loop`, `Thinking_Loop`, `Wave_Hello`, `Point_Card`, etc. into `jarvis_3d.glb`)
+4. **Visual scoring helper:** `score_component.py`
+
+All intermediate `.blend` files and renders are written to the gitignored `avatar/out/` directory (overridable via `JARVIS_AVATAR_WORK`).

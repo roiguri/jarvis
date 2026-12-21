@@ -496,6 +496,10 @@ class Outbox:
 
 The single seam for owner-addressed sends (see Plane 2). `default_outbox()` in `gateway/factory.py` is how domain code reaches it; `LogSink` is injected by the host (`async_append_notification_log`) so the gateway stays free of tools-layer imports. `SaveFile` is injected the same way (`files.attachments.save_sent`): once media is delivered, the Outbox hands it over in the attachment shape (source `jarvis`), and the log entry is the caption plus the saved file's marker, with the id in its `media` field. A save that fails still logs the delivered send, without a marker.
 
+### `LiveCallbacks` (`gateway/base.py`) & `JarvisLiveBridge`
+
+Real-time Live voice sessions follow the same decoupling rule: `gateway/channels/jarvis_app/live.py` never imports `agent.py` or `live_session.py`. `main.py` injects `LiveCallbacks` (`build_prompt`, `run_turn`, `record_turns`) through `gateway/factory.py` into `JarvisLiveBridge`, and `JarvisAppChannel.set_proactive_hook()` / `notify_live()` fires post-delivery voice injection into any active call without swallowing send failures. See [Live Voice](../../system/live.md) for the full cross-component design.
+
 ### `Confirmation` ABC (`gateway/confirmation/base.py`)
 
 ```python

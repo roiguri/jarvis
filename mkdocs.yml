@@ -93,6 +93,7 @@ nav:
       - Blocks & Actions: system/blocks.md
       - Mini-Apps: system/apps.md
       - Attachments & Voice: system/attachments.md
+      - Live Voice: system/live.md
       - Push & Notifications: system/push.md
   - Agent:
       - Gateway: agent/architecture/GATEWAY.md
