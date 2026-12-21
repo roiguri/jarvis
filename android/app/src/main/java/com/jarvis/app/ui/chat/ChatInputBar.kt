@@ -752,7 +752,11 @@ private fun TrailingComposerControl(
             }
         }
 
-        val liveAlpha = if (isHoldingVoice && !hasContent) 0f else 1f
+        val liveAlpha by animateFloatAsState(
+            targetValue = if (isHoldingVoice && !hasContent) 0.25f else 1f,
+            animationSpec = tween(durationMillis = 150),
+            label = "live-btn-hold-dim",
+        )
         Box(
             modifier = Modifier
                 .size(48.dp)
