@@ -33,3 +33,15 @@ Single source of truth: [`DebugRoute.kt`](../../android/app/src/main/java/com/ja
 - `<name>_ui.xml` — accessibility / Compose node hierarchy (`uiautomator dump`)
 - `<name>_strictmode.txt` — `StrictMode:W` + `AndroidRuntime:E` logcat slice (command exits non-zero on any `StrictMode policy violation`)
 - `<name>_hub_health.json` — local Hub `/v1/health` snapshot
+
+## Live 3D Avatar Debug Broadcast (`BuildConfig.DEBUG`)
+
+While `LiveScreen` is open on a debug build, you can drive `JarvisAvatar3D` states directly via ADB without a live audio stream:
+
+```bash
+adb shell am broadcast -a com.jarvis.app.debug.AVATAR_TEST \
+  --es mode THINKING --es crop BUST_CHAT --es gesture WAVE
+adb shell am broadcast -a com.jarvis.app.debug.AVATAR_TEST --ez reset true
+```
+
+See [Live Voice](../system/live.md) for the full Live call architecture.
