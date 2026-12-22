@@ -405,6 +405,8 @@ private class FilamentAvatarController(
     private var smBadgeGlow: Float = 0f
     private var smEarGlow: Float = 0f
     private var smThinkW: Float = 0f
+    private var smThinkAway: Float = 0f
+    private var smCardGaze: Float = 0f
     // Two-beat Listening state: smoothed user voice envelope + organic backchannel nod timer.
     private var smUserVoice: Float = 0f
     private var listenNodElapsed: Float = -1f
@@ -1069,20 +1071,17 @@ private class FilamentAvatarController(
 
         // 3. Layer live 120 Hz AvatarEngine eye saccades, gaze aversion, blinks, & Happy ^ ^ swaps on top!
         //    - Listening (active voice): locks warm eye contact back on the user while turning an ear in.
-        //    - Thinking (Option B): focused narrowed eyes (~0.84x) + shifting "weighing ideas" gaze synced to Thinking_Loop.
+        //    - Thinking: slightly narrowed eyes + a glance up and away, synced to Thinking_Loop.
         smThinkW = damp(smThinkW, if (effectiveThinking) 1f else 0f, 5.5f, dt)
         val isWaveHappy = currClipName == "Wave_Hello" && currClipTime in 0.25f..(dur - 0.60f)
         val showHappy = !effectiveThinking && (frame.happyW > 0.45f || isWaveHappy)
         val isSpeaking = frame.mode == AvatarMode.SPEAKING || frame.mouthOpen > 0.03f
         val listenEyeLock = smListenW * smUserVoice
-        // Subtle Pixar pondering asymmetry in Thinking (left eye squinted ~0.75x vs right ~0.94x) for instant "hmm!" read.
-        val thinkFocusScaleYL = 1f - 0.25f * smThinkW
-        val thinkFocusScaleYR = 1f - 0.06f * smThinkW
-        val thinkFocusScaleX = 1f + 0.04f * smThinkW
+        // Both eyes narrow together in Thinking: LED eyes of different heights read as a broken display.
+        val thinkFocusScaleY = 1f - 0.10f * smThinkW
         val speechEyePulse = 1f + (if (isSpeaking) frame.mouthOpen * 0.12f else 0f) + listenEyeLock * 0.07f
-        val blinkScaleYL = (frame.eyeSy * speechEyePulse * thinkFocusScaleYL).coerceIn(0.06f, 1.24f)
-        val blinkScaleYR = (frame.eyeSy * speechEyePulse * thinkFocusScaleYR).coerceIn(0.06f, 1.24f)
-        val eyeScaleX = (frame.eyeSx * thinkFocusScaleX * (1f + (if (isSpeaking) frame.mouthOpen * 0.05f else 0f) + listenEyeLock * 0.04f))
+        val blinkScaleY = (frame.eyeSy * speechEyePulse * thinkFocusScaleY).coerceIn(0.06f, 1.24f)
+        val eyeScaleX = (frame.eyeSx * (1f + (if (isSpeaking) frame.mouthOpen * 0.05f else 0f) + listenEyeLock * 0.04f))
             .coerceIn(0.85f, 1.24f)
 
         val eyeWanderMask = 1f - 0.85f * listenEyeLock
@@ -1090,12 +1089,20 @@ private class FilamentAvatarController(
         val baseEyeShiftX = frame.eyeOx * 0.0014f * eyeWanderMask + earTurnCounterGaze
         val baseEyeShiftY = -frame.eyeOy * 0.0011f * eyeWanderMask
 
-        // Sync Thinking eye gaze to the contemplation loop: clear up-right pondering -> gentle drift -> return.
+        // Thinking glances up and away, holds, then comes back to the user, twice per loop. The eyes stay
+        // well inside the visor.
         val thinkPhase = if (dur > 0.1f) (currClipTime / dur) * (2f * Math.PI.toFloat()) else 0f
-        val thinkGazeX = 0.0085f + 0.0032f * kotlin.math.cos(thinkPhase - 0.35f) + 0.0014f * sin(frame.timeSec * 2.7f)
-        val thinkGazeY = 0.0072f + 0.0018f * sin(thinkPhase * 2f)
-        val eyeShiftX = (baseEyeShiftX * (1f - smThinkW) + thinkGazeX * smThinkW).coerceIn(-0.013f, 0.013f)
-        val eyeShiftY = (baseEyeShiftY * (1f - smThinkW) + thinkGazeY * smThinkW).coerceIn(-0.010f, 0.010f)
+        smThinkAway = damp(smThinkAway, if (sin(thinkPhase * 2f) > -0.45f) 1f else 0f, 7.0f, dt)
+        val thinkGazeX = 0.0045f * smThinkAway
+        val thinkGazeY = 0.0010f + 0.0040f * smThinkAway
+        // Point_Card opens with a glance at the cards below: the eyes get there before the head does,
+        // then return to the user while the hand still points.
+        val looksAtCard = currClipName == "Point_Card" && currClipTime < 1.4f
+        smCardGaze = damp(smCardGaze, if (looksAtCard) 1f else 0f, 9.0f, dt)
+        val restGazeX = baseEyeShiftX * (1f - smCardGaze) - 0.0060f * smCardGaze
+        val restGazeY = baseEyeShiftY * (1f - smCardGaze) - 0.0075f * smCardGaze
+        val eyeShiftX = (restGazeX * (1f - smThinkW) + thinkGazeX * smThinkW).coerceIn(-0.013f, 0.013f)
+        val eyeShiftY = (restGazeY * (1f - smThinkW) + thinkGazeY * smThinkW).coerceIn(-0.010f, 0.010f)
 
         // Slide along the curved visor instead of a flat plane, so neither eye sinks in or pokes through the glass.
         val eyeDepth = eyeShiftX * VISOR_SLOPE_AT_EYE
@@ -1103,13 +1110,13 @@ private class FilamentAvatarController(
         if (showHappy) {
             setNodeScaleZero(eyeNeutralLEntity)
             setNodeScaleZero(eyeNeutralREntity)
-            composeLocalDelta(tm, eyeHappyLEntity, eyeShiftX, eyeShiftY, eyeDepth, eyeScaleX, blinkScaleYL, 1f)
-            composeLocalDelta(tm, eyeHappyREntity, eyeShiftX, eyeShiftY, -eyeDepth, eyeScaleX, blinkScaleYR, 1f)
+            composeLocalDelta(tm, eyeHappyLEntity, eyeShiftX, eyeShiftY, eyeDepth, eyeScaleX, blinkScaleY, 1f)
+            composeLocalDelta(tm, eyeHappyREntity, eyeShiftX, eyeShiftY, -eyeDepth, eyeScaleX, blinkScaleY, 1f)
         } else {
             setNodeScaleZero(eyeHappyLEntity)
             setNodeScaleZero(eyeHappyREntity)
-            composeLocalDelta(tm, eyeNeutralLEntity, eyeShiftX, eyeShiftY, eyeDepth, eyeScaleX, blinkScaleYL, 1f)
-            composeLocalDelta(tm, eyeNeutralREntity, eyeShiftX, eyeShiftY, -eyeDepth, eyeScaleX, blinkScaleYR, 1f)
+            composeLocalDelta(tm, eyeNeutralLEntity, eyeShiftX, eyeShiftY, eyeDepth, eyeScaleX, blinkScaleY, 1f)
+            composeLocalDelta(tm, eyeNeutralREntity, eyeShiftX, eyeShiftY, -eyeDepth, eyeScaleX, blinkScaleY, 1f)
         }
 
         // 4. Layer live 120 Hz smiling D-shape Mouth_LED driven by PcmProsodyAnalyzer (hidden when silent or Thinking).
