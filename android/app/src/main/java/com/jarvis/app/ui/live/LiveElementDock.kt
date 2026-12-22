@@ -30,6 +30,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,6 +47,7 @@ import coil3.compose.AsyncImage
 import com.jarvis.app.data.actions.BlockActionCoordinator
 import com.jarvis.app.data.cache.CachedMessage
 import com.jarvis.app.data.cache.MessageCache
+import com.jarvis.app.data.live.LiveCallCards
 import com.jarvis.app.data.model.ConfirmationBlock
 import com.jarvis.app.data.model.FormBlock
 import com.jarvis.app.ui.chat.blocks.BlockTapState
@@ -54,28 +56,75 @@ import com.jarvis.app.ui.chat.blocks.FormBlockCard
 import com.jarvis.app.ui.theme.LocalJarvisColors
 import kotlinx.coroutines.delay
 
-private enum class LiveElementKind {
+internal enum class LiveElementKind {
     CONFIRM,
     FORM,
     REMINDER,
     MEDIA,
 }
 
-private data class LiveElementChipItem(
+internal data class LiveElementChipItem(
     val serverId: Int,
     val message: CachedMessage,
     val kind: LiveElementKind,
     val label: String,
     val isResolved: Boolean = false,
-)
+) {
+    val needsAnswer: Boolean
+        get() = !isResolved && (kind == LiveElementKind.CONFIRM || kind == LiveElementKind.FORM)
+}
+
+/** The chips for this call. A card from before it stays answerable in the chat thread. */
+internal fun liveElementItems(
+    messages: List<CachedMessage>,
+    cards: LiveCallCards,
+    tapStates: Map<Int, BlockTapState>,
+): List<LiveElementChipItem> = messages.mapNotNull { msg ->
+    val sid = msg.serverId ?: return@mapNotNull null
+    if (sid in cards.closedIds || !cards.belongsToCall(msg)) return@mapNotNull null
+
+    val confirm = msg.blocks.filterIsInstance<ConfirmationBlock>().firstOrNull()
+    val form = msg.blocks.filterIsInstance<FormBlock>().firstOrNull()
+    val tap = tapStates[sid]
+
+    when {
+        confirm != null -> LiveElementChipItem(
+            serverId = sid,
+            message = msg,
+            kind = LiveElementKind.CONFIRM,
+            label = confirm.payload.title?.takeIf { it.isNotBlank() } ?: "Confirm action",
+            isResolved = confirm.state != null || tap is BlockTapState.ResolvedElsewhere,
+        )
+        form != null -> LiveElementChipItem(
+            serverId = sid,
+            message = msg,
+            kind = LiveElementKind.FORM,
+            label = form.payload.title.ifBlank { "Form" },
+            isResolved = form.state != null || tap is BlockTapState.ResolvedElsewhere,
+        )
+        msg.role == "assistant" && msg.source in PROACTIVE_SOURCES -> LiveElementChipItem(
+            serverId = sid,
+            message = msg,
+            kind = LiveElementKind.REMINDER,
+            label = msg.text.trim().lineSequence().firstOrNull()?.take(34) ?: "Update",
+        )
+        msg.role == "assistant" && msg.attachments.isNotEmpty() -> LiveElementChipItem(
+            serverId = sid,
+            message = msg,
+            kind = LiveElementKind.MEDIA,
+            label = msg.attachments.firstOrNull()?.filename ?: "Attachment",
+        )
+        else -> null
+    }
+}
 
 /**
  * Unified interactive element dock for Live Mode.
  *
  * Observes [MessageCache.recentSyncedFlow] and surfaces compact chips for:
- * - Unresolved `ConfirmationBlock` / `FormBlock` items (plus any resolved during this session)
- * - Proactive reminders / heartbeats arriving during the session (`source` in `reminder|heartbeat|notifier`)
- * - New assistant media attachments arriving during the session
+ * - `ConfirmationBlock` / `FormBlock` items sent during the call, answered or not
+ * - Proactive reminders / heartbeats arriving during the call (`source` in `reminder|heartbeat|notifier`)
+ * - New assistant media attachments arriving during the call
  *
  * Tapping a chip opens a [ModalBottomSheet] reusing the exact existing [ConfirmationBlockCard]
  * and [FormBlockCard] composables wired through the app-scoped [BlockActionCoordinator].
@@ -84,100 +133,38 @@ private data class LiveElementChipItem(
 @Composable
 fun LiveElementDock(
     messageCache: MessageCache,
+    cards: LiveCallCards,
     actionCoordinator: BlockActionCoordinator,
     imageLoader: ImageLoader,
     attachmentBaseUrl: String?,
     jarvisSpeaking: Boolean,
     onPointAtCard: () -> Unit,
+    onCloseCard: (Int) -> Unit,
+    onCardsPointed: (Set<Int>) -> Unit,
     onOpenInChat: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val recentMessagesOrNull by messageCache.recentSyncedFlow(limit = 20)
-        .collectAsStateWithLifecycle(initialValue = null)
-    val recentMessages = recentMessagesOrNull.orEmpty()
+    val recentMessages by messageCache.recentSyncedFlow(limit = 20)
+        .collectAsStateWithLifecycle(initialValue = emptyList())
     val tapStates by actionCoordinator.tapStates.collectAsStateWithLifecycle()
     val colors = LocalJarvisColors.current
 
-    // Baseline serverId captured on the first Room emission (0 if empty) so historical messages
-    // stay quiet while the very first message on an empty cache is never swallowed.
-    var baselineServerId by remember { mutableStateOf<Int?>(null) }
-    LaunchedEffect(recentMessagesOrNull) {
-        val loaded = recentMessagesOrNull ?: return@LaunchedEffect
-        if (baselineServerId == null) {
-            baselineServerId = loaded.mapNotNull { it.serverId }.maxOrNull() ?: 0
-        }
-    }
-
-    var dismissedIds by remember { mutableStateOf<Set<Int>>(emptySet()) }
-    var seenIds by remember { mutableStateOf<Set<Int>>(emptySet()) }
-    var retainedIds by remember { mutableStateOf<Set<Int>>(emptySet()) }
     var activeItemServerId by remember { mutableStateOf<Int?>(null) }
-    var unpointedIds by remember { mutableStateOf<Set<Int>>(emptySet()) }
 
-    val items = remember(recentMessages, baselineServerId, dismissedIds, retainedIds, tapStates) {
-        val base = baselineServerId ?: Int.MAX_VALUE
-        recentMessages.mapNotNull { msg ->
-            val sid = msg.serverId ?: return@mapNotNull null
-            if (sid in dismissedIds) return@mapNotNull null
-
-            val confirm = msg.blocks.filterIsInstance<ConfirmationBlock>().firstOrNull()
-            val form = msg.blocks.filterIsInstance<FormBlock>().firstOrNull()
-            val tap = tapStates[sid]
-            val isNewThisSession = sid > base
-            val isRetained = sid in retainedIds
-
-            when {
-                confirm != null && (confirm.state == null || isNewThisSession || isRetained) -> LiveElementChipItem(
-                    serverId = sid,
-                    message = msg,
-                    kind = LiveElementKind.CONFIRM,
-                    label = confirm.payload.title?.takeIf { it.isNotBlank() } ?: "Confirm action",
-                    isResolved = confirm.state != null || tap is BlockTapState.ResolvedElsewhere,
-                )
-                form != null && (form.state == null || isNewThisSession || isRetained) -> LiveElementChipItem(
-                    serverId = sid,
-                    message = msg,
-                    kind = LiveElementKind.FORM,
-                    label = form.payload.title.ifBlank { "Form" },
-                    isResolved = form.state != null || tap is BlockTapState.ResolvedElsewhere,
-                )
-                isNewThisSession && msg.role == "assistant" && msg.source in PROACTIVE_SOURCES -> LiveElementChipItem(
-                    serverId = sid,
-                    message = msg,
-                    kind = LiveElementKind.REMINDER,
-                    label = msg.text.trim().lineSequence().firstOrNull()?.take(34) ?: "Update",
-                )
-                isNewThisSession && msg.role == "assistant" && msg.attachments.isNotEmpty() -> LiveElementChipItem(
-                    serverId = sid,
-                    message = msg,
-                    kind = LiveElementKind.MEDIA,
-                    label = msg.attachments.firstOrNull()?.filename ?: "Attachment",
-                )
-                else -> null
-            }
-        }
-    }
-
-    LaunchedEffect(items) {
-        val fresh = items.map { it.serverId }.filter { it !in seenIds }
-        if (fresh.isNotEmpty()) {
-            seenIds = seenIds + fresh
-            val base = baselineServerId ?: Int.MAX_VALUE
-            unpointedIds = unpointedIds + items
-                .filter { it.serverId in fresh && it.serverId > base }
-                .filter { it.kind == LiveElementKind.CONFIRM || it.kind == LiveElementKind.FORM }
-                .map { it.serverId }
-        }
+    val items = remember(recentMessages, cards, tapStates) {
+        liveElementItems(recentMessages, cards, tapStates)
     }
 
     // Cards are often posted while the tool still runs, so the gesture waits for Jarvis's voice. One
     // that was answered, opened or dismissed in the meantime needs no pointing out.
-    val pointPending = activeItemServerId == null &&
-        items.any { it.serverId in unpointedIds && !it.isResolved }
+    val awaitingPoint = items.filter { it.needsAnswer && it.serverId !in cards.pointedIds }
+        .mapTo(mutableSetOf()) { it.serverId }
+    val pointPending = activeItemServerId == null && awaitingPoint.isNotEmpty()
+    val currentAwaitingPoint by rememberUpdatedState(awaitingPoint)
     LaunchedEffect(pointPending, jarvisSpeaking) {
         if (pointPending && jarvisSpeaking) {
             delay(POINT_AFTER_SPEECH_MS)
-            unpointedIds = emptySet()
+            onCardsPointed(currentAwaitingPoint)
             onPointAtCard()
         }
     }
@@ -212,8 +199,7 @@ fun LiveElementDock(
                             RoundedCornerShape(999.dp),
                         )
                         .clickable {
-                            retainedIds = retainedIds + item.serverId
-                            unpointedIds = unpointedIds - item.serverId
+                            onCardsPointed(setOf(item.serverId))
                             activeItemServerId = item.serverId
                         }
                         .padding(start = 12.dp, end = 4.dp),
@@ -249,7 +235,7 @@ fun LiveElementDock(
                         modifier = Modifier
                             .size(48.dp)
                             .clip(CircleShape)
-                            .clickable { dismissedIds = dismissedIds + item.serverId },
+                            .clickable { onCloseCard(item.serverId) },
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(

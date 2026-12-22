@@ -89,6 +89,7 @@ Owning code: [`android/app/src/main/java/com/jarvis/app/data/live/`](../../andro
 - **UI & navigation (`LiveScreen`, `LiveActionBar`, `LiveElementDock`, `LiveCallChip`):**
   - `LiveActionBar` + full-bleed `AttachSheet`/`AudioRouteSheet` overlay the subtitle slot at `BottomCenter` so opening menus never resizes Jarvis.
   - `LiveElementDock` surfaces mid-call confirmations, forms, proactive updates, and media attachments reusing `ConfirmationBlockCard`/`FormBlockCard` via `BlockActionCoordinator`.
+  - **Cards belong to one call:** the dock shows only what was sent since the call started. Forms never expire, so an unanswered one would otherwise return in every later call; it stays answerable in the chat thread. `LiveSessionController.cards` holds the call's starting point and the closed and pointed-at cards, so they survive leaving and returning to the screen.
   - `LiveCallChip` projects only header-relevant fields (`LiveCallChipModel`) so root `JarvisNavHost` never recomposes on mic-level or caption ticks.
 - **3D Filament Avatar (`JarvisAvatar3D`):**
   - Renders `assets/avatar3d/jarvis_3d.glb` (~4 MB, cached in memory in `FilamentRuntime`) on a Compose-composited `TextureView` driven by `AvatarEngine` + `PcmProsodyAnalyzer`, honoring `rememberReducedMotion()`, with automatic fallback to the 2D `JarvisAvatar` on preview or native init failure.
