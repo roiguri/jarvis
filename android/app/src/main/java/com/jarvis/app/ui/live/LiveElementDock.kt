@@ -52,6 +52,7 @@ import com.jarvis.app.ui.chat.blocks.BlockTapState
 import com.jarvis.app.ui.chat.blocks.ConfirmationBlockCard
 import com.jarvis.app.ui.chat.blocks.FormBlockCard
 import com.jarvis.app.ui.theme.LocalJarvisColors
+import kotlinx.coroutines.delay
 
 private enum class LiveElementKind {
     CONFIRM,
@@ -86,7 +87,8 @@ fun LiveElementDock(
     actionCoordinator: BlockActionCoordinator,
     imageLoader: ImageLoader,
     attachmentBaseUrl: String?,
-    onElementArrived: () -> Unit,
+    jarvisSpeaking: Boolean,
+    onPointAtCard: () -> Unit,
     onOpenInChat: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -110,6 +112,7 @@ fun LiveElementDock(
     var seenIds by remember { mutableStateOf<Set<Int>>(emptySet()) }
     var retainedIds by remember { mutableStateOf<Set<Int>>(emptySet()) }
     var activeItemServerId by remember { mutableStateOf<Int?>(null) }
+    var unpointedIds by remember { mutableStateOf<Set<Int>>(emptySet()) }
 
     val items = remember(recentMessages, baselineServerId, dismissedIds, retainedIds, tapStates) {
         val base = baselineServerId ?: Int.MAX_VALUE
@@ -159,9 +162,23 @@ fun LiveElementDock(
         val fresh = items.map { it.serverId }.filter { it !in seenIds }
         if (fresh.isNotEmpty()) {
             seenIds = seenIds + fresh
-            if (items.any { it.serverId in fresh && (it.kind == LiveElementKind.CONFIRM || it.kind == LiveElementKind.FORM) }) {
-                onElementArrived()
-            }
+            val base = baselineServerId ?: Int.MAX_VALUE
+            unpointedIds = unpointedIds + items
+                .filter { it.serverId in fresh && it.serverId > base }
+                .filter { it.kind == LiveElementKind.CONFIRM || it.kind == LiveElementKind.FORM }
+                .map { it.serverId }
+        }
+    }
+
+    // Cards are often posted while the tool still runs, so the gesture waits for Jarvis's voice. One
+    // that was answered, opened or dismissed in the meantime needs no pointing out.
+    val pointPending = activeItemServerId == null &&
+        items.any { it.serverId in unpointedIds && !it.isResolved }
+    LaunchedEffect(pointPending, jarvisSpeaking) {
+        if (pointPending && jarvisSpeaking) {
+            delay(POINT_AFTER_SPEECH_MS)
+            unpointedIds = emptySet()
+            onPointAtCard()
         }
     }
 
@@ -196,6 +213,7 @@ fun LiveElementDock(
                         )
                         .clickable {
                             retainedIds = retainedIds + item.serverId
+                            unpointedIds = unpointedIds - item.serverId
                             activeItemServerId = item.serverId
                         }
                         .padding(start = 12.dp, end = 4.dp),
@@ -336,5 +354,8 @@ fun LiveElementDock(
         }
     }
 }
+
+/** Lets the hand come down from the chin and the first words land before the card is shown. */
+private const val POINT_AFTER_SPEECH_MS = 600L
 
 private val PROACTIVE_SOURCES = setOf("heartbeat", "reminder", "notifier")

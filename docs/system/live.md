@@ -92,4 +92,7 @@ Owning code: [`android/app/src/main/java/com/jarvis/app/data/live/`](../../andro
   - `LiveCallChip` projects only header-relevant fields (`LiveCallChipModel`) so root `JarvisNavHost` never recomposes on mic-level or caption ticks.
 - **3D Filament Avatar (`JarvisAvatar3D`):**
   - Renders `assets/avatar3d/jarvis_3d.glb` (~4 MB, cached in memory in `FilamentRuntime`) on a Compose-composited `TextureView` driven by `AvatarEngine` + `PcmProsodyAnalyzer`, honoring `rememberReducedMotion()`, with automatic fallback to the 2D `JarvisAvatar` on preview or native init failure.
+  - **Thinking covers any wait, not only tools:** Gemini Live sends nothing between the end of the user's turn and its first word, so `LiveReplyWait` infers the pause from a quiet mic after a user transcript, a shared photo or a finished tool. It backs off when the user speaks again and gives up after 12 s, since Gemini may leave a remark unanswered.
+  - **One wave per call:** the call outlives the Live screen, so `LiveSessionController.takeGreeting()` grants the greeting wave once, to the screen that started the call. Returning to the call or reconnecting does not repeat it.
+  - **Pointing follows the voice:** cards are often posted while the tool still runs, so `LiveElementDock` holds the point gesture until Jarvis speaks, and drops it if the card was answered, opened or dismissed first.
   - Asset source and Blender (`bpy`) build/animation pipeline live under [`avatar/`](../../avatar/) (see [`avatar/README.md`](../../avatar/README.md)).

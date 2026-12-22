@@ -65,6 +65,7 @@ class LiveSessionController(
     private var pendingStopJob: Job? = null
     private var sessionGen: Long = 0L
     private var reconnectAttempts = 0
+    private var greetingDue = false
     private var manualStop = false
     private var initialRouteChosen = false
     private var currentEndpointType: Int? = null
@@ -79,6 +80,11 @@ class LiveSessionController(
         now = SystemClock::elapsedRealtime,
         onWarning = ::onIdleWarning,
         onExpired = ::onIdleExpired,
+    )
+    private val replyWait = LiveReplyWait(
+        scope = main,
+        now = SystemClock::elapsedRealtime,
+        onWaiting = ::onReplyWaiting,
     )
 
     /** Causal 24 kHz prosody analyzer driving the native Compose `JarvisAvatar`. */
@@ -98,6 +104,7 @@ class LiveSessionController(
         if (_uiState.value.isActive) return
         manualStop = false
         reconnectAttempts = 0
+        greetingDue = true
         startJob?.cancel()
         reconnectJob?.cancel()
         uploadJob?.cancel()
@@ -127,6 +134,13 @@ class LiveSessionController(
             connectInternal(session.connection.baseUrl, session.token, resolvedVoice)
         }
     }
+
+    /**
+     * True once per call. The call outlives the Live screen, so the screen cannot tell a new call
+     * from one it is returning to, or from a reconnect. A screen that closes takes the greeting with
+     * it, so a call left while connecting does not wave when reopened later.
+     */
+    fun takeGreeting(): Boolean = greetingDue.also { greetingDue = false }
 
     fun toggleMute() {
         val next = !_uiState.value.muted
@@ -205,6 +219,7 @@ class LiveSessionController(
             when (outcome) {
                 is NetworkOutcome.Success -> {
                     val sent = sendImageAttachment(outcome.body.id)
+                    if (sent) main.launch { expectReply() }
                     val notice = if (sent) "Photo shared with Jarvis" else "Live session not ready"
                     _uiState.update {
                         it.copy(
@@ -263,6 +278,7 @@ class LiveSessionController(
             context = context,
             onMicChunk = { pcm -> client.sendMicPcm(pcm) },
             onMicLevel = { level ->
+                if (level > VOICE_LEVEL) replyWait.heardVoice()
                 _uiState.update { cur ->
                     val smoothed = cur.micLevel * 0.55f + level * 0.45f
                     if (kotlin.math.abs(smoothed - cur.micLevel) > 0.015f || (level == 0f && cur.micLevel != 0f)) {
@@ -367,24 +383,28 @@ class LiveSessionController(
                 }
             }
             is LiveControlEvent.Transcript -> {
-                _uiState.update { cur ->
-                    if (event.role == "user") {
-                        val freshTurn = turnCompleted || lastTranscriptRole == "assistant"
-                        turnCompleted = false
-                        lastTranscriptRole = "user"
-                        val nextUser = if (freshTurn) {
+                // Decided before the updates below, which re-run when a mic-level update races them.
+                val fromUser = event.role == "user"
+                val freshUser = turnCompleted || lastTranscriptRole == "assistant"
+                val freshAssistant = lastTranscriptRole == "user"
+                turnCompleted = false
+                lastTranscriptRole = if (fromUser) "user" else "assistant"
+                if (fromUser) {
+                    _uiState.update { cur ->
+                        val nextUser = if (freshUser) {
                             event.text.trimStart()
                         } else {
                             appendTranscriptChunk(cur.userCaption, event.text)
                         }
                         cur.copy(
                             userCaption = nextUser.takeLast(600),
-                            assistantCaption = if (freshTurn) "" else cur.assistantCaption,
+                            assistantCaption = if (freshUser) "" else cur.assistantCaption,
                         )
-                    } else {
-                        val freshAssistant = lastTranscriptRole == "user"
-                        turnCompleted = false
-                        lastTranscriptRole = "assistant"
+                    }
+                    expectReply()
+                } else {
+                    replyWait.cancel()
+                    _uiState.update { cur ->
                         val nextAssistant = if (freshAssistant) {
                             event.text.trimStart()
                         } else {
@@ -402,8 +422,11 @@ class LiveSessionController(
                         interruptSeq = it.interruptSeq + 1,
                     )
                 }
+                // The words that cut Jarvis off can be transcribed before the interruption lands.
+                if (lastTranscriptRole == "user") expectReply()
             }
             LiveControlEvent.TurnComplete -> {
+                replyWait.cancel()
                 turnCompleted = true
                 _uiState.update {
                     it.copy(
@@ -413,6 +436,7 @@ class LiveSessionController(
             }
             is LiveControlEvent.ToolStatus -> {
                 if (event.state == "running") {
+                    replyWait.cancel()
                     _uiState.update { it.copy(state = LiveState.THINKING, activeToolName = event.name) }
                 } else {
                     _uiState.update {
@@ -421,9 +445,29 @@ class LiveSessionController(
                             state = if (it.state == LiveState.THINKING) LiveState.LISTENING else it.state,
                         )
                     }
+                    expectReply()
                 }
             }
             is LiveControlEvent.Unknown -> Unit
+        }
+    }
+
+    /** Speech already playing is the reply, and a late transcript must not start another wait. */
+    private fun expectReply() {
+        if (_uiState.value.state == LiveState.LISTENING || replyPending()) replyWait.expect()
+    }
+
+    private fun replyPending(): Boolean =
+        _uiState.value.let { it.state == LiveState.THINKING && it.activeToolName == null }
+
+    private fun onReplyWaiting(waiting: Boolean) {
+        _uiState.update { cur ->
+            when {
+                waiting && cur.state == LiveState.LISTENING && !cur.onHold -> cur.copy(state = LiveState.THINKING)
+                !waiting && cur.state == LiveState.THINKING && cur.activeToolName == null ->
+                    cur.copy(state = LiveState.LISTENING)
+                else -> cur
+            }
         }
     }
 
@@ -436,6 +480,7 @@ class LiveSessionController(
             return
         }
         reconnectAttempts += 1
+        replyWait.cancel()
         val gen = sessionGen
         _uiState.update { it.copy(state = LiveState.RECONNECTING) }
         reconnectJob?.cancel()
@@ -475,6 +520,7 @@ class LiveSessionController(
     /** Hangs up the Telecom call and drops the foreground service; safe to call twice. */
     private fun endCall() {
         idleWatchdog.stop()
+        replyWait.cancel()
         telecom.stop()
         LiveCallService.stop(context)
         initialRouteChosen = false
@@ -524,6 +570,8 @@ class LiveSessionController(
         override fun onHoldChanged(held: Boolean) {
             audioEngine?.setHeld(held)
             if (held) {
+                replyWait.cancel()
+                onReplyWaiting(false)
                 prosodyAnalyzer.reset()
                 idleWatchdog.pause()
             } else {
@@ -588,6 +636,9 @@ class LiveSessionController(
 
     companion object {
         const val DEFAULT_VOICE = "Charon"
+
+        /** Mic level above which the user counts as speaking. */
+        const val VOICE_LEVEL = 0.08f
         private const val PROXIMITY_LOCK_TAG = "jarvis:live-earpiece-proximity"
         private const val PROXIMITY_LOCK_TIMEOUT_MS = 60 * 60 * 1_000L
 

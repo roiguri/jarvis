@@ -305,25 +305,31 @@ def wave_hello(t: float, _: float) -> Pose:
 
 
 def point_card(t: float, _: float) -> Pose:
-    """Look at the card, present it, check back with the user, then relax."""
-    p = stand(0.75 - 1.55 * ease(t, 0.0, 0.7) + 1.55 * ease(t, 2.0, 2.8))
-    look, out = pulse(t, 0.0, 0.42, 1.05, 1.55), pulse(t, 0.16, 0.80, 1.85, 2.6)
+    """Glance down at the card, point at it twice, look back up while still pointing, then relax.
+
+    Cards line up from the left edge of the screen under Jarvis, so the viewer-left hand points down.
+    """
+    p = stand(0.75 - 1.45 * ease(t, 0.0, 0.7) + 1.45 * ease(t, 2.45, 3.25))
+    look, out = pulse(t, 0.0, 0.45, 1.45, 1.95), pulse(t, 0.14, 0.80, 2.3, 3.05)
+    back = out - min(look, out)
     p.hips.z -= 0.0040 * pulse(t, 0.0, 0.2, 0.2, 0.5)
-    turn(p, "Hips", spine(yaw=4 * out))
-    turn(p, "Torso", spine(yaw=4 * out))
-    turn(p, "Chest", spine(pitch=1.5 * out, yaw=5 * out))
-    turn(p, "Neck", spine(yaw=6 * look - 4 * (out - look), pitch=1.5 * look))
-    turn(p, "Head", spine(yaw=12 * look - 7 * (out - look), pitch=3 * look - 1.5 * (out - look), roll=3.5 * (out - look)))
-    settle = pulse(t, 0.95, 1.15, 1.20, 1.50)
+    turn(p, "Hips", spine(yaw=-2 * out))
+    turn(p, "Torso", spine(pitch=2.0 * out, yaw=-3 * out))
+    turn(p, "Chest", spine(pitch=2.5 * out, roll=-1.5 * out, yaw=-3 * out))
+    turn(p, "Neck", spine(pitch=5 * look - 1.5 * back, yaw=-4 * look + 3 * back))
+    turn(p, "Head", spine(pitch=11 * look - 2.5 * back, yaw=-8 * look + 5 * back, roll=-1.5 * look - 3.5 * back))
+    # Two small dips of the hand, "this one here", the second softer than the first.
+    dip = pulse(t, 0.82, 0.98, 1.00, 1.18) + 0.6 * pulse(t, 1.22, 1.38, 1.40, 1.60)
+    wrist = Vector((-0.196, -0.215, 0.052 - 0.030 * dip))
     target = {
-        **arm_reach("R", Vector((0.156, 0.002, 0.137)), Vector((0.182 + 0.010 * settle, -0.150, 0.082)),
-                    Vector((0.55, 0.25, -1)), Vector((0.76, -0.58, 0.20)), Vector((0.10, -0.40, -0.90))),
-        **hand_pose("R", (4, 5, 4), (58, 66, 34), (64, 70, 36), (68, 72, 38), thumb=(12, 24)),
+        **arm_reach("L", Vector((-0.156, 0.002, 0.137)), wrist, Vector((-0.80, 0.35, -0.75)),
+                    Vector((-0.12, -0.20 + 0.10 * dip, -0.96)), Vector((0.55, 0.80, -0.22))),
+        **hand_pose("L", (4, 5, 4), (58, 66, 34), (64, 70, 36), (68, 72, 38), thumb=(12, 24)),
     }
     p = move(p, target, t, 0.14, 0.82)
-    p = move(p, {j: q for j, q in stand(0.75).items() if j.endswith("_R")}, t, 1.85, 2.6)
-    p["Arm_L"] = rot(Y, 2.5 * out) @ p["Arm_L"]
-    breathe(p, t + 0.4, 3.2)
+    p = move(p, {j: q for j, q in stand(0.75).items() if j.endswith("_L")}, t, 2.3, 3.05)
+    p["Arm_R"] = rot(Y, -2.5 * out) @ p["Arm_R"]
+    breathe(p, t + 0.4, 3.4)
     return p
 
 
@@ -332,7 +338,7 @@ CLIPS = {
     "Idle_Loop": (idle, 14.0, True),
     "Wave_Hello": (wave_hello, 3.3, False),
     "Thinking_Loop": (thinking, 10.0, True),
-    "Point_Card": (point_card, 2.9, False),
+    "Point_Card": (point_card, 3.4, False),
 }
 
 

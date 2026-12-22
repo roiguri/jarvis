@@ -116,7 +116,6 @@ fun LiveScreen(
     var cameraDeniedNotice by remember { mutableStateOf<String?>(null) }
     var openTray by remember { mutableStateOf(LiveTray.NONE) }
     var pendingCameraUri by rememberSaveable { mutableStateOf<Uri?>(null) }
-    var lastWavedReadySeq by rememberSaveable { mutableIntStateOf(0) }
     var gestureSeq by remember { mutableIntStateOf(0) }
     var gestureTrigger by remember { mutableStateOf<Pair<Int, AvatarGesture>?>(null) }
 
@@ -214,14 +213,17 @@ fun LiveScreen(
         }
     }
 
-    // Subtle haptic tick + greeting wave when Gemini Live signals `ready` and the mic goes hot.
+    // Subtle haptic tick + greeting wave when a new call connects and the mic goes hot.
     LaunchedEffect(ui.readySeq) {
-        if (ui.readySeq > lastWavedReadySeq) {
-            lastWavedReadySeq = ui.readySeq
+        if (ui.readySeq > 0 && controller.takeGreeting()) {
             view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
             gestureSeq += 1
             gestureTrigger = gestureSeq to AvatarGesture.WAVE
         }
+    }
+
+    DisposableEffect(controller) {
+        onDispose { controller.takeGreeting() }
     }
 
     // Cancel any active avatar gesture immediately on user barge-in.
@@ -261,7 +263,7 @@ fun LiveScreen(
         else -> colors.textTertiary
     }
 
-    val userSpeaking = !ui.muted && !ui.onHold && ui.micLevel > 0.08f
+    val userSpeaking = !ui.muted && !ui.onHold && ui.micLevel > LiveSessionController.VOICE_LEVEL
     val stateLabel = when {
         permissionDenied -> "Microphone denied"
         ui.onHold -> "On hold · phone call"
@@ -533,7 +535,8 @@ fun LiveScreen(
                     actionCoordinator = actionCoordinator,
                     imageLoader = imageLoader,
                     attachmentBaseUrl = attachmentBaseUrl,
-                    onElementArrived = {
+                    jarvisSpeaking = ui.state == LiveState.SPEAKING,
+                    onPointAtCard = {
                         gestureSeq += 1
                         gestureTrigger = gestureSeq to AvatarGesture.POINT
                     },
