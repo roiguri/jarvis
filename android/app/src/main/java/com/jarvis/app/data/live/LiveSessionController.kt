@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.PowerManager
 import android.os.SystemClock
 import androidx.core.telecom.CallEndpointCompat
+import com.jarvis.app.data.cache.MessageCache
 import com.jarvis.app.data.chat.MessagesApi
 import com.jarvis.app.data.events.EventStream
 import com.jarvis.app.data.network.AttachmentUploadSource
@@ -27,6 +28,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import okhttp3.OkHttpClient
+import java.time.Instant
 
 /**
  * App-scoped controller owning the single active Jarvis Live session.
@@ -48,6 +50,7 @@ class LiveSessionController(
     private val scope: CoroutineScope,
     private val sessionRepository: SessionRepository,
     private val eventStream: EventStream,
+    private val messageCache: MessageCache,
     httpClient: OkHttpClient,
     private val messagesApi: MessagesApi? = null,
     private val attachmentSource: AttachmentUploadSource? = null,
@@ -97,6 +100,11 @@ class LiveSessionController(
     private val _uiState = MutableStateFlow(LiveUiState())
     val uiState: StateFlow<LiveUiState> = _uiState.asStateFlow()
 
+    private val _cards = MutableStateFlow(LiveCallCards())
+
+    /** Kept apart from [uiState], which changes with every mic level. */
+    val cards: StateFlow<LiveCallCards> = _cards.asStateFlow()
+
     private var lastTranscriptRole: String? = null
     private var turnCompleted = false
 
@@ -112,8 +120,12 @@ class LiveSessionController(
         prosodyAnalyzer.reset(resetBaseline = true)
         callId = "c_" + java.util.UUID.randomUUID().toString().replace("-", "")
         _uiState.value = LiveUiState(state = LiveState.CONNECTING)
+        _cards.value = LiveCallCards(startedAt = Instant.now())
         LiveCallNotifications.clearIdleEnded(context)
         startJob = main.launch {
+            val newestHeld = messageCache.syncAnchor() ?: 0
+            if (manualStop || gen != sessionGen) return@launch
+            _cards.update { it.copy(afterServerId = newestHeld) }
             val session = sessionRepository.currentSession()
             if (manualStop || gen != sessionGen) return@launch
             if (session == null) {
@@ -141,6 +153,11 @@ class LiveSessionController(
      * it, so a call left while connecting does not wave when reopened later.
      */
     fun takeGreeting(): Boolean = greetingDue.also { greetingDue = false }
+
+    fun closeCard(serverId: Int) = _cards.update { it.copy(closedIds = it.closedIds + serverId) }
+
+    /** Jarvis pointed at these cards, or the user opened one before Jarvis got to it. */
+    fun markPointed(serverIds: Set<Int>) = _cards.update { it.copy(pointedIds = it.pointedIds + serverIds) }
 
     fun toggleMute() {
         val next = !_uiState.value.muted

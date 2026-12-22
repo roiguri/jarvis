@@ -359,6 +359,7 @@ class AppContainer(context: Context) {
             scope = appScope,
             sessionRepository = sessionRepository,
             eventStream = eventStream,
+            messageCache = messageCache,
             httpClient = httpClient,
             messagesApi = messagesApi,
             attachmentSource = attachmentUploadSource,

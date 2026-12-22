@@ -107,6 +107,7 @@ fun LiveScreen(
     livePrefs: LivePreferences = LivePreferences(),
 ) {
     val ui by controller.uiState.collectAsStateWithLifecycle()
+    val cards by controller.cards.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val view = LocalView.current
     val colors = LocalJarvisColors.current
@@ -532,6 +533,7 @@ fun LiveScreen(
                 }
                 LiveElementDock(
                     messageCache = messageCache,
+                    cards = cards,
                     actionCoordinator = actionCoordinator,
                     imageLoader = imageLoader,
                     attachmentBaseUrl = attachmentBaseUrl,
@@ -540,6 +542,8 @@ fun LiveScreen(
                         gestureSeq += 1
                         gestureTrigger = gestureSeq to AvatarGesture.POINT
                     },
+                    onCloseCard = controller::closeCard,
+                    onCardsPointed = controller::markPointed,
                     onOpenInChat = onOpenInChat,
                     modifier = Modifier.weight(1f, fill = false),
                 )
