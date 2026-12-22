@@ -71,7 +71,16 @@ import kotlin.math.sin
 
 private const val TAG = "JarvisAvatar3D"
 private const val GLB_ASSET_PATH = "avatar3d/jarvis_3d.glb"
-private const val CROSS_FADE_SEC = 0.42f
+private const val CROSS_FADE_SEC = 0.45f
+
+/** Bringing a hand to the chin (or lowering it) is a longer reach than any other clip change. */
+private const val THINKING_CROSS_FADE_SEC = 0.75f
+
+/** Share of live head motion carried by the neck; the rest turns at the skull, as in a real cervical spine. */
+private const val NECK_SHARE = 0.35f
+
+/** Depth lost per metre of sideways gaze: the slope of the curved visor where the eyes sit. */
+private const val VISOR_SLOPE_AT_EYE = 0.378f
 private const val RAD_TO_DEG_3D = (180.0 / Math.PI).toFloat()
 
 private fun isSoftwareEmulator(): Boolean =
@@ -348,6 +357,7 @@ private class FilamentAvatarController(
 
     // Face & head/torso entities + rest-pose local 4x4 matrices for live 120 Hz head-first prosody + face overlay.
     private var torsoEntity: Int = 0
+    private var neckEntity: Int = 0
     private var headEntity: Int = 0
     private var orbitBadgeEntity: Int = 0
     private var badgeCoreEntity: Int = 0
@@ -381,6 +391,7 @@ private class FilamentAvatarController(
     private var prevClipTime: Float = 0f
     private var prevIsOneShot: Boolean = false
     private var crossFadeElapsed: Float = 1f
+    private var crossFadeSec: Float = CROSS_FADE_SEC
     private var oneShotClipName: String? = null
 
     // Smoothed live head-first prosody & posture weights (no repetitive 3s arm loops!).
@@ -448,7 +459,7 @@ private class FilamentAvatarController(
 
         // If reversing back to prevClipIdx mid-cross-fade, mirror crossFadeElapsed so the blend
         // reverses smoothly from the EXACT current interpolated pose with zero visual teleport!
-        if (!forceRestart && targetIdx == prevClipIdx && crossFadeElapsed < CROSS_FADE_SEC) {
+        if (!forceRestart && targetIdx == prevClipIdx && crossFadeElapsed < crossFadeSec) {
             val oldCurrIdx = currClipIdx
             val oldCurrTime = currClipTime
             val oldCurrOneShot = currIsOneShot
@@ -459,7 +470,7 @@ private class FilamentAvatarController(
             prevClipIdx = oldCurrIdx
             prevClipTime = oldCurrTime
             prevIsOneShot = oldCurrOneShot
-            crossFadeElapsed = (CROSS_FADE_SEC - crossFadeElapsed).coerceIn(0f, CROSS_FADE_SEC)
+            crossFadeElapsed = (crossFadeSec - crossFadeElapsed).coerceIn(0f, crossFadeSec)
             return
         }
 
@@ -468,12 +479,13 @@ private class FilamentAvatarController(
             prevClipTime = currClipTime
             prevIsOneShot = currIsOneShot
             crossFadeElapsed = 0f
+            val touchesThinking = targetName == "Thinking_Loop" || currClipName == "Thinking_Loop"
+            crossFadeSec = if (touchesThinking) THINKING_CROSS_FADE_SEC else CROSS_FADE_SEC
         }
         currClipName = targetName
         currClipIdx = targetIdx
         currIsOneShot = isOneShot
-        // Thinking starts smoothly into the calm chin-pose contemplation rather than snapping to frame 0.
-        currClipTime = if (targetName == "Thinking_Loop") 0.25f else 0f
+        currClipTime = 0f
     }
 
     fun setDebugOverride(
@@ -726,6 +738,7 @@ private class FilamentAvatarController(
         }
 
         torsoEntity = findNode("Torso")
+        neckEntity = findNode("Neck")
         headEntity = findNode("Head")
         orbitBadgeEntity = findNode("Orbit_Badge")
         badgeCoreEntity = findNode("Badge_Core")
@@ -932,27 +945,24 @@ private class FilamentAvatarController(
             switchClip(desiredClip, isOneShot = (oneShot != null))
         }
 
-        // 2. Advance clip playback & apply native Filament Animator + smoothstep 420ms cross-fade.
+        // 2. Advance clip playback & apply native Filament Animator + smoothstep cross-fade.
+        //    Clips are authored at natural human speed, so all of them play at 1x.
         val dur = clipDurations[currClipName] ?: 2.4f
         if (currIsOneShot) {
-            val speed = if (currClipName == "Wave_Hello") 0.72f else 1.0f
-            currClipTime += dt * speed
+            currClipTime += dt
             if (currClipTime >= dur) {
                 currClipTime = dur
                 oneShotClipName = null
             }
-        } else if (currClipName == "Thinking_Loop") {
-            // Unhurried 0.55x contemplation cycle (~5.8s) so the chin-tap & weighing-ideas shift feel natural, never frozen.
-            currClipTime = (currClipTime + dt * 0.55f) % dur
         } else {
             currClipTime = (currClipTime + dt) % dur
         }
 
         if (currClipIdx >= 0) {
             anim.applyAnimation(currClipIdx, currClipTime)
-            if (prevClipIdx >= 0 && crossFadeElapsed < CROSS_FADE_SEC) {
+            if (prevClipIdx >= 0 && crossFadeElapsed < crossFadeSec) {
                 crossFadeElapsed += dt
-                val u = (crossFadeElapsed / CROSS_FADE_SEC).coerceIn(0f, 1f)
+                val u = (crossFadeElapsed / crossFadeSec).coerceIn(0f, 1f)
                 val smoothU = u * u * (3f - 2f * u)
                 // Filament Animator.applyCrossFade(prevIdx, prevTime, alpha):
                 // alpha=0.0 -> 100% previous clip, alpha=1.0 -> 100% current clip!
@@ -965,7 +975,7 @@ private class FilamentAvatarController(
                     (prevClipTime + dt) % prevDur
                 }
                 anim.applyCrossFade(prevClipIdx, prevClipTime, alpha)
-                if (crossFadeElapsed >= CROSS_FADE_SEC) {
+                if (crossFadeElapsed >= crossFadeSec) {
                     prevClipIdx = -1
                 }
             }
@@ -978,7 +988,7 @@ private class FilamentAvatarController(
         //         2) Actively Hearing You (mic voice detected): leans in, turns glowing ear toward camera
         //            (+13.5° yaw, +7.5° roll), locks warm eye contact, and gives organic acknowledgment nods.
         //     - Speaking: prosody-driven head nods & tilts on top of the calm breathing base.
-        val isOneShotActive = oneShot != null || (prevIsOneShot && crossFadeElapsed < CROSS_FADE_SEC)
+        val isOneShotActive = oneShot != null || (prevIsOneShot && crossFadeElapsed < crossFadeSec)
         val tgtLiveMask = if (isOneShotActive || effectiveThinking) 0f else 1f
         smLiveMask = damp(smLiveMask, tgtLiveMask, 5.0f, dt)
         val isListeningNow = !effectiveThinking && frame.mode == AvatarMode.LISTENING
@@ -1046,14 +1056,22 @@ private class FilamentAvatarController(
             composeAdditiveLocalRot(tm, torsoEntity, rxDeg = smTorsoPitch, ryDeg = 0f, rzDeg = 0f)
         }
         if (kotlin.math.abs(smHeadPitch) > 0.05f || kotlin.math.abs(smHeadYaw) > 0.05f || kotlin.math.abs(smHeadRoll) > 0.05f) {
-            composeAdditiveLocalRot(tm, headEntity, rxDeg = smHeadPitch, ryDeg = smHeadYaw, rzDeg = smHeadRoll)
+            composeAdditiveLocalRot(
+                tm,
+                neckEntity,
+                rxDeg = smHeadPitch * NECK_SHARE,
+                ryDeg = smHeadYaw * NECK_SHARE,
+                rzDeg = smHeadRoll * NECK_SHARE,
+            )
+            val skull = 1f - NECK_SHARE
+            composeAdditiveLocalRot(tm, headEntity, rxDeg = smHeadPitch * skull, ryDeg = smHeadYaw * skull, rzDeg = smHeadRoll * skull)
         }
 
         // 3. Layer live 120 Hz AvatarEngine eye saccades, gaze aversion, blinks, & Happy ^ ^ swaps on top!
         //    - Listening (active voice): locks warm eye contact back on the user while turning an ear in.
         //    - Thinking (Option B): focused narrowed eyes (~0.84x) + shifting "weighing ideas" gaze synced to Thinking_Loop.
         smThinkW = damp(smThinkW, if (effectiveThinking) 1f else 0f, 5.5f, dt)
-        val isWaveHappy = currClipName == "Wave_Hello" && currClipTime in 0.20f..(dur - 0.35f)
+        val isWaveHappy = currClipName == "Wave_Hello" && currClipTime in 0.25f..(dur - 0.60f)
         val showHappy = !effectiveThinking && (frame.happyW > 0.45f || isWaveHappy)
         val isSpeaking = frame.mode == AvatarMode.SPEAKING || frame.mouthOpen > 0.03f
         val listenEyeLock = smListenW * smUserVoice
@@ -1072,23 +1090,26 @@ private class FilamentAvatarController(
         val baseEyeShiftX = frame.eyeOx * 0.0014f * eyeWanderMask + earTurnCounterGaze
         val baseEyeShiftY = -frame.eyeOy * 0.0011f * eyeWanderMask
 
-        // Sync Thinking eye gaze to the 5.8s contemplation phase: clear up-right pondering -> gentle drift -> return.
+        // Sync Thinking eye gaze to the contemplation loop: clear up-right pondering -> gentle drift -> return.
         val thinkPhase = if (dur > 0.1f) (currClipTime / dur) * (2f * Math.PI.toFloat()) else 0f
         val thinkGazeX = 0.0085f + 0.0032f * kotlin.math.cos(thinkPhase - 0.35f) + 0.0014f * sin(frame.timeSec * 2.7f)
         val thinkGazeY = 0.0072f + 0.0018f * sin(thinkPhase * 2f)
         val eyeShiftX = (baseEyeShiftX * (1f - smThinkW) + thinkGazeX * smThinkW).coerceIn(-0.013f, 0.013f)
         val eyeShiftY = (baseEyeShiftY * (1f - smThinkW) + thinkGazeY * smThinkW).coerceIn(-0.010f, 0.010f)
 
+        // Slide along the curved visor instead of a flat plane, so neither eye sinks in or pokes through the glass.
+        val eyeDepth = eyeShiftX * VISOR_SLOPE_AT_EYE
+
         if (showHappy) {
             setNodeScaleZero(eyeNeutralLEntity)
             setNodeScaleZero(eyeNeutralREntity)
-            composeLocalDelta(tm, eyeHappyLEntity, eyeShiftX, eyeShiftY, 0f, eyeScaleX, blinkScaleYL, 1f)
-            composeLocalDelta(tm, eyeHappyREntity, eyeShiftX, eyeShiftY, 0f, eyeScaleX, blinkScaleYR, 1f)
+            composeLocalDelta(tm, eyeHappyLEntity, eyeShiftX, eyeShiftY, eyeDepth, eyeScaleX, blinkScaleYL, 1f)
+            composeLocalDelta(tm, eyeHappyREntity, eyeShiftX, eyeShiftY, -eyeDepth, eyeScaleX, blinkScaleYR, 1f)
         } else {
             setNodeScaleZero(eyeHappyLEntity)
             setNodeScaleZero(eyeHappyREntity)
-            composeLocalDelta(tm, eyeNeutralLEntity, eyeShiftX, eyeShiftY, 0f, eyeScaleX, blinkScaleYL, 1f)
-            composeLocalDelta(tm, eyeNeutralREntity, eyeShiftX, eyeShiftY, 0f, eyeScaleX, blinkScaleYR, 1f)
+            composeLocalDelta(tm, eyeNeutralLEntity, eyeShiftX, eyeShiftY, eyeDepth, eyeScaleX, blinkScaleYL, 1f)
+            composeLocalDelta(tm, eyeNeutralREntity, eyeShiftX, eyeShiftY, -eyeDepth, eyeScaleX, blinkScaleYR, 1f)
         }
 
         // 4. Layer live 120 Hz smiling D-shape Mouth_LED driven by PcmProsodyAnalyzer (hidden when silent or Thinking).
