@@ -46,8 +46,10 @@ from triggers.scheduler import (
 logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s", level=logging.INFO
 )
-# Suppress noisy polling and ASGI request logs
+# Suppress noisy polling and ASGI request logs. google-genai sends its requests through
+# httpx2, everything else through httpx.
 logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpx2").setLevel(logging.WARNING)
 logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
 logger = logging.getLogger(__name__)
 
