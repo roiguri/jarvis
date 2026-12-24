@@ -11,6 +11,7 @@ truth, reached through Gemini's single NON_BLOCKING tool, `ask_jarvis`.
   assembled, and the tool tasks in flight.
 - `TurnRecorder` writes every finished turn exactly once, in order, to both the Hub timeline
   and Jarvis's thread, so memory never lags the call.
+- `MoodReader` (`live_mood.py`) picks the face that goes with the words being spoken.
 
 Gateway boundary rule: this module NEVER imports `agent.py`, `episodes`, or `main.py`. Host
 callbacks (`LiveCallbacks`) are injected from `agent/main.py` via `gateway.factory.build_stack()`.
@@ -43,6 +44,7 @@ except ImportError:
 
 from gateway.base import LiveCallbacks as LiveCallbacks
 from gateway.channels.jarvis_app.client import HubClient
+from gateway.channels.jarvis_app.live_mood import MoodReader
 
 logger = logging.getLogger(__name__)
 
@@ -376,6 +378,7 @@ class LiveCall:
         self._connection_no = 0
         self._sent = 0
         self._turn = _Turn()
+        self._mood = MoodReader(genai_client, self._send_mood)
         self._tools: set[asyncio.Task[None]] = set()
         self._running_tools = 0
         self._deliver_lock = asyncio.Lock()
@@ -401,6 +404,7 @@ class LiveCall:
             await self._finish()
 
     async def _finish(self) -> None:
+        await self._mood.close()
         # A hang-up mid-sentence (before `turn_complete`) still keeps what was said.
         partial = self._turn.take()
         if not partial.used_tool:
@@ -645,6 +649,7 @@ class LiveCall:
         self._turn.used_tool = False
         if cleaned:
             self._turn.user = f"{self._turn.user} {cleaned}".strip()
+            self._mood.heard(f" {cleaned}")
         self._turn.file_ids.extend(saved_ids)
         self._turn.file_markers.extend(saved_markers)
         if not had_prior_user:
@@ -697,17 +702,21 @@ class LiveCall:
         if in_tx is not None and getattr(in_tx, "text", None):
             if not _has_unexpected_script(in_tx.text):
                 self._turn.user += in_tx.text
+                self._mood.heard(in_tx.text)
                 await self._send_json({"type": "transcript", "role": "user", "text": in_tx.text})
 
         out_tx = getattr(sc, "output_transcription", None)
         if out_tx is not None and getattr(out_tx, "text", None):
             self._turn.assistant += out_tx.text
             await self._send_json({"type": "transcript", "role": "assistant", "text": out_tx.text})
+            self._mood.spoke(out_tx.text)
 
         if getattr(sc, "interrupted", False):
+            self._mood.end_reply()
             await self._send_json({"type": "interrupted"})
 
         if getattr(sc, "turn_complete", False):
+            self._mood.end_reply()
             await self._send_json({"type": "turn_complete"})
             done = self._turn.take()
             # A preamble emitted on the tool-call turn itself is skipped; the spoken answer
@@ -910,6 +919,11 @@ class LiveCall:
             with contextlib.suppress(ValueError):
                 self._unprompted.remove(entry)
         return sent
+
+    async def _send_mood(self, mood: str) -> None:
+        """The phone plays frames in order, so the face changes with the words around it, and
+        returns to neutral on its own at `turn_complete` or `interrupted`."""
+        await self._send_json({"type": "mood", "mood": mood})
 
     async def _send_json(self, payload: dict[str, Any]) -> None:
         if self.closed.is_set():

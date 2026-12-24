@@ -1173,3 +1173,35 @@ async def test_tool_answer_after_swap_posts_spoken_reply_when_voiced_on_new_conn
             "text": "Friday looks sunny and around twenty-two.",
         }
     ]
+
+
+@pytest.mark.asyncio
+async def test_mood_reaches_the_phone_before_its_reply_ends() -> None:
+    hangup = asyncio.Event()
+    hub_ws = _FakeHubWS([], hangup)
+    session = _FakeGeminiSession(
+        [_content(user="Is my flight on time?", assistant="I'm sorry, it was cancelled.")]
+    )
+    genai_factory, _ = _make_fake_genai(session)
+    answer = SimpleNamespace(choice="concerned", confidence=0.95)
+    genai_factory("").aio.decisions = SimpleNamespace(
+        create=AsyncMock(return_value=SimpleNamespace(answers={"mood": answer}))
+    )
+    bridge = _bridge(_hub_client(), _callbacks(), _connector(hub_ws), genai_factory)
+
+    task = asyncio.create_task(bridge.run_session("live_mood"))
+    for _ in range(100):
+        if "mood" in hub_ws.json_types():
+            break
+        await asyncio.sleep(0.01)
+    session._responses.append(_content(turn_complete=True))
+    for _ in range(100):
+        if "turn_complete" in hub_ws.json_types():
+            break
+        await asyncio.sleep(0.01)
+    hangup.set()
+    await task
+
+    assert json.dumps({"type": "mood", "mood": "concerned"}) in hub_ws.sent
+    types_sent = hub_ws.json_types()
+    assert types_sent.index("mood") < types_sent.index("turn_complete")
