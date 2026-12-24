@@ -24,6 +24,7 @@ sealed interface LiveControlEvent {
     data object Interrupted : LiveControlEvent
     data object TurnComplete : LiveControlEvent
     data class ToolStatus(val state: String, val name: String) : LiveControlEvent
+    data class Mood(val mood: LiveMood) : LiveControlEvent
     data class Unknown(val type: String) : LiveControlEvent
 }
 
@@ -166,6 +167,7 @@ class LiveSessionClient(
                     state = obj["state"]?.jsonPrimitive?.contentOrNull ?: "",
                     name = obj["name"]?.jsonPrimitive?.contentOrNull ?: "",
                 )
+                "mood" -> LiveControlEvent.Mood(LiveMood.fromWire(obj["mood"]?.jsonPrimitive?.contentOrNull))
                 else -> LiveControlEvent.Unknown(type)
             }
         }

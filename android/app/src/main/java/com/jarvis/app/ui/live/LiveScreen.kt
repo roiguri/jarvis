@@ -81,6 +81,7 @@ import com.jarvis.app.data.cache.MessageCache
 import com.jarvis.app.data.live.LiveAvatarFraming
 import com.jarvis.app.data.live.LivePreferences
 import com.jarvis.app.data.live.LiveSessionController
+import com.jarvis.app.data.live.LiveMood
 import com.jarvis.app.data.live.LiveState
 import com.jarvis.app.ui.chat.attachments.AttachSheet
 import com.jarvis.app.ui.chat.attachments.attachmentFileProviderUri
@@ -344,6 +345,14 @@ fun LiveScreen(
                 else -> AvatarMode.IDLE
             }
 
+            val avatarExpression = when (ui.mood) {
+                LiveMood.NEUTRAL -> AvatarExpression.NEUTRAL
+                LiveMood.HAPPY -> AvatarExpression.HAPPY
+                LiveMood.CONCERNED -> AvatarExpression.EMPATHETIC
+                LiveMood.SURPRISED -> AvatarExpression.SURPRISED
+                LiveMood.UNSURE -> AvatarExpression.UNSURE
+            }
+
             // Fixed-position full-width center stage: waving/pointing hands never clip horizontally,
             // and Jarvis stays anchored regardless of subtitle height or open bottom trays.
             Box(
@@ -359,6 +368,7 @@ fun LiveScreen(
                 JarvisAvatar3D(
                     mode = avatarMode,
                     prosodyAnalyzer = controller.prosodyAnalyzer,
+                    expression = avatarExpression,
                     crop = avatarCrop,
                     userMicLevel = if (ui.muted || ui.onHold) 0f else ui.micLevel,
                     gestureTrigger = gestureTrigger,

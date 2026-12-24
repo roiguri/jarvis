@@ -11,6 +11,22 @@ enum class LiveState {
     ERROR,
 }
 
+/** How Jarvis's current reply should look on his face, as the agent reads it. */
+enum class LiveMood {
+    NEUTRAL,
+    HAPPY,
+    CONCERNED,
+    SURPRISED,
+    UNSURE,
+    ;
+
+    companion object {
+        /** A mood this version does not know shows as [NEUTRAL]. */
+        fun fromWire(value: String?): LiveMood =
+            entries.firstOrNull { it.name.equals(value, ignoreCase = true) } ?: NEUTRAL
+    }
+}
+
 /** Kind of audio output the Live call is using, as Telecom reports it. A wired headset shows
  * as [EARPIECE]: Telecom swaps it in for the earpiece, and both are "at your ear". */
 enum class LiveAudioRoute {
@@ -45,6 +61,8 @@ data class LiveUiState(
     val userCaption: String = "",
     val assistantCaption: String = "",
     val activeToolName: String? = null,
+    /** Belongs to the reply being spoken; [LiveMood.NEUTRAL] again once it ends. */
+    val mood: LiveMood = LiveMood.NEUTRAL,
     val errorMessage: String? = null,
     val readySeq: Int = 0,
     val interruptSeq: Int = 0,
