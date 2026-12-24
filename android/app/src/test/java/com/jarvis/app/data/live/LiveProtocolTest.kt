@@ -48,6 +48,14 @@ class LiveProtocolTest {
             LiveSessionClient.parseControlEvent("""{"type":"tool_status","state":"running","name":"ask_jarvis"}"""),
         )
         assertEquals(
+            LiveControlEvent.Mood(LiveMood.CONCERNED),
+            LiveSessionClient.parseControlEvent("""{"type":"mood","mood":"concerned"}"""),
+        )
+        assertEquals(
+            LiveControlEvent.Mood(LiveMood.NEUTRAL),
+            LiveSessionClient.parseControlEvent("""{"type":"mood","mood":"a_later_mood"}"""),
+        )
+        assertEquals(
             LiveControlEvent.Unknown("future_event"),
             LiveSessionClient.parseControlEvent("""{"type":"future_event"}"""),
         )

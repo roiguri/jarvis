@@ -684,6 +684,16 @@ private fun DrawScope.drawSingleEye(
 
     if (frame.eyeSy <= 0.35f) return
 
+    if (frame.unsureW > 0.05f) {
+        val lid = h * 0.22f * frame.unsureW
+        drawRect(
+            color = eyeColor,
+            topLeft = Offset(cx - w * 0.65f, cy - h * 0.55f),
+            size = Size(w * 1.3f, h * 0.05f + lid),
+            blendMode = BlendMode.DstOut,
+        )
+    }
+
     // Carve Happy ^ ^, Focused \ /, and Empathetic / \ masks transparently using DstOut.
     if (frame.happyW > 0.05f) {
         val rx = w * 0.72f

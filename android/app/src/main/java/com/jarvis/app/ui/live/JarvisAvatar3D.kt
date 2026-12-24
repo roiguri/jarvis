@@ -363,11 +363,7 @@ private class FilamentAvatarController(
     private var badgeCoreEntity: Int = 0
     private var earRedLEntity: Int = 0
     private var earRedREntity: Int = 0
-    private var eyeNeutralLEntity: Int = 0
-    private var eyeNeutralREntity: Int = 0
-    private var eyeHappyLEntity: Int = 0
-    private var eyeHappyREntity: Int = 0
-    private var mouthEntity: Int = 0
+    private val faces = java.util.EnumMap<Face, FaceNodes>(Face::class.java)
 
     // Independent MaterialInstances for chest-atom rings/core (Thinking) and ear disks (Listening).
     private val badgeRingMaterials = mutableListOf<com.google.android.filament.MaterialInstance>()
@@ -717,7 +713,7 @@ private class FilamentAvatarController(
         loaded.releaseSourceData()
         sc.addEntities(loaded.entities)
 
-        // Cache face node entities & rest local transforms for live 120 Hz eyes + Mouth_LED overlay.
+        // Cache face node entities & rest local transforms for live 120 Hz eyes + mouth overlay.
         val tm = eng.transformManager
         fun findNode(name: String, forceUnitScale: Boolean = false): Int {
             val e = loaded.getFirstEntityByName(name)
@@ -725,7 +721,7 @@ private class FilamentAvatarController(
                 val m = FloatArray(16)
                 tm.getTransform(tm.getInstance(e), m)
                 if (forceUnitScale) {
-                    // Mouth_LED is exported with scale=(0,0,0) when silent; restore unit basis while keeping rest translation.
+                    // Hidden faces are exported with scale=(0,0,0); restore unit basis while keeping rest translation.
                     val tx = m[12]
                     val ty = m[13]
                     val tz = m[14]
@@ -746,11 +742,14 @@ private class FilamentAvatarController(
         badgeCoreEntity = findNode("Badge_Core")
         earRedLEntity = findNode("Ear_Red_L")
         earRedREntity = findNode("Ear_Red_R")
-        eyeNeutralLEntity = findNode("Eye_Neutral_L")
-        eyeNeutralREntity = findNode("Eye_Neutral_R")
-        eyeHappyLEntity = findNode("Eye_Happy_L", forceUnitScale = true)
-        eyeHappyREntity = findNode("Eye_Happy_R", forceUnitScale = true)
-        mouthEntity = findNode("Mouth_LED", forceUnitScale = true)
+        faces.clear()
+        for (face in Face.entries) {
+            faces[face] = FaceNodes(
+                eyeL = findNode("Eye_${face.node}_L", forceUnitScale = true),
+                eyeR = findNode("Eye_${face.node}_R", forceUnitScale = true),
+                mouth = findNode("Mouth_${face.node}", forceUnitScale = true),
+            )
+        }
 
         // Collect independent MaterialInstances: chest rings (Mat_BadgeRing), chest core (Mat_BadgeCore), ears (Mat_EarAccent).
         val rm = eng.renderableManager
@@ -789,14 +788,18 @@ private class FilamentAvatarController(
         prevClipIdx = -1
         crossFadeElapsed = 1f
 
-        // Hide happy eyes & mouth at startup (neutral eyes visible by default).
-        setNodeScaleZero(eyeHappyLEntity)
-        setNodeScaleZero(eyeHappyREntity)
-        setNodeScaleZero(mouthEntity)
+        // Only the neutral eyes show until the first frame.
+        for ((face, nodes) in faces) {
+            if (face != Face.NEUTRAL) {
+                setNodeScaleZero(nodes.eyeL)
+                setNodeScaleZero(nodes.eyeR)
+            }
+            setNodeScaleZero(nodes.mouth)
+        }
 
         Log.i(
             TAG,
-            "Rig loaded: clips=${clipIndices.keys} eyes=[$eyeNeutralLEntity,$eyeNeutralREntity,$eyeHappyLEntity,$eyeHappyREntity] mouth=$mouthEntity",
+            "Rig loaded: clips=${clipIndices.keys} faces=$faces",
         )
         return true
     }
@@ -1035,9 +1038,10 @@ private class FilamentAvatarController(
         val listenHeadRoll = 2.8f + 4.7f * smUserVoice
 
         val tgtTorsoPitch = (smListenW * listenTorsoPitch + smSpeakW * (1.8f + mouth * 2.2f)).coerceIn(-3f, 8f)
+        val moodPitch = 4.5f * frame.empatheticW - 3.0f * frame.surprisedW - 1.5f * frame.happyW
         val tgtHeadPitch = (
             smListenW * listenHeadPitch +
-                smSpeakW * (mouth * 5.0f + sin(frame.timeSec * 3.6f) * mouth * 3.5f)
+                smSpeakW * (mouth * 5.0f + sin(frame.timeSec * 3.6f) * mouth * 3.5f + moodPitch)
             ).coerceIn(-10f, 14f)
         val saccadeYawWeight = 1f - smListenW * (0.45f + 0.50f * smUserVoice)
         val tgtHeadYaw = (
@@ -1074,7 +1078,11 @@ private class FilamentAvatarController(
         //    - Thinking: slightly narrowed eyes + a glance up and away, synced to Thinking_Loop.
         smThinkW = damp(smThinkW, if (effectiveThinking) 1f else 0f, 5.5f, dt)
         val isWaveHappy = currClipName == "Wave_Hello" && currClipTime in 0.25f..(dur - 0.60f)
-        val showHappy = !effectiveThinking && (frame.happyW > 0.45f || isWaveHappy)
+        val face = when {
+            effectiveThinking -> Face.NEUTRAL
+            isWaveHappy -> Face.HAPPY
+            else -> Face.of(frame.face)
+        }
         val isSpeaking = frame.mode == AvatarMode.SPEAKING || frame.mouthOpen > 0.03f
         val listenEyeLock = smListenW * smUserVoice
         // Both eyes narrow together in Thinking: LED eyes of different heights read as a broken display.
@@ -1099,39 +1107,43 @@ private class FilamentAvatarController(
         // then return to the user while the hand still points.
         val looksAtCard = currClipName == "Point_Card" && currClipTime < 1.4f
         smCardGaze = damp(smCardGaze, if (looksAtCard) 1f else 0f, 9.0f, dt)
-        val restGazeX = baseEyeShiftX * (1f - smCardGaze) - 0.0060f * smCardGaze
-        val restGazeY = baseEyeShiftY * (1f - smCardGaze) - 0.0075f * smCardGaze
+        // Unsure looks aside and up a little; concerned looks down.
+        val moodGazeX = 0.0060f * frame.unsureW
+        val moodGazeY = 0.0035f * frame.unsureW - 0.0020f * frame.empatheticW
+        val restGazeX = (baseEyeShiftX + moodGazeX) * (1f - smCardGaze) - 0.0060f * smCardGaze
+        val restGazeY = (baseEyeShiftY + moodGazeY) * (1f - smCardGaze) - 0.0075f * smCardGaze
         val eyeShiftX = (restGazeX * (1f - smThinkW) + thinkGazeX * smThinkW).coerceIn(-0.013f, 0.013f)
         val eyeShiftY = (restGazeY * (1f - smThinkW) + thinkGazeY * smThinkW).coerceIn(-0.010f, 0.010f)
 
         // Slide along the curved visor instead of a flat plane, so neither eye sinks in or pokes through the glass.
         val eyeDepth = eyeShiftX * VISOR_SLOPE_AT_EYE
 
-        if (showHappy) {
-            setNodeScaleZero(eyeNeutralLEntity)
-            setNodeScaleZero(eyeNeutralREntity)
-            composeLocalDelta(tm, eyeHappyLEntity, eyeShiftX, eyeShiftY, eyeDepth, eyeScaleX, blinkScaleY, 1f)
-            composeLocalDelta(tm, eyeHappyREntity, eyeShiftX, eyeShiftY, -eyeDepth, eyeScaleX, blinkScaleY, 1f)
-        } else {
-            setNodeScaleZero(eyeHappyLEntity)
-            setNodeScaleZero(eyeHappyREntity)
-            composeLocalDelta(tm, eyeNeutralLEntity, eyeShiftX, eyeShiftY, eyeDepth, eyeScaleX, blinkScaleY, 1f)
-            composeLocalDelta(tm, eyeNeutralREntity, eyeShiftX, eyeShiftY, -eyeDepth, eyeScaleX, blinkScaleY, 1f)
+        for ((candidate, nodes) in faces) {
+            if (candidate == face) {
+                composeLocalDelta(tm, nodes.eyeL, eyeShiftX, eyeShiftY, eyeDepth, eyeScaleX, blinkScaleY, 1f)
+                composeLocalDelta(tm, nodes.eyeR, eyeShiftX, eyeShiftY, -eyeDepth, eyeScaleX, blinkScaleY, 1f)
+            } else {
+                setNodeScaleZero(nodes.eyeL)
+                setNodeScaleZero(nodes.eyeR)
+            }
         }
 
-        // 4. Layer live 120 Hz smiling D-shape Mouth_LED driven by PcmProsodyAnalyzer (hidden when silent or Thinking).
+        // 4. Layer the face's live 120 Hz mouth driven by PcmProsodyAnalyzer (hidden when silent or Thinking).
         val liveOpen = when {
             effectiveThinking -> 0f
             frame.mouthOpen > 0.025f -> frame.mouthOpen
             frame.mode == AvatarMode.SPEAKING -> 0.16f + 0.32f * (sin(frame.timeSec * 10.5f) * 0.5f + 0.5f)
             else -> 0f
         }
-        if (liveOpen > 0.02f) {
-            val sx = (0.68f + 0.46f * frame.mouthWide).coerceIn(0.55f, 1.25f)
-            val sy = (0.20f + 0.95f * liveOpen).coerceIn(0.18f, 1.20f)
-            composeLocalDelta(tm, mouthEntity, eyeShiftX * 0.7f, eyeShiftY * 0.4f, 0f, sx, sy, 1f)
-        } else {
-            setNodeScaleZero(mouthEntity)
+        for ((candidate, nodes) in faces) {
+            if (candidate == face && liveOpen > 0.02f) {
+                val sx = (0.68f + 0.46f * frame.mouthWide).coerceIn(0.55f, 1.25f)
+                // A closed frown or wavy line squashed flat would read as the neutral mouth.
+                val sy = (face.restingMouth + (1.15f - face.restingMouth) * liveOpen).coerceIn(0.18f, 1.20f)
+                composeLocalDelta(tm, nodes.mouth, eyeShiftX * 0.7f, eyeShiftY * 0.4f, 0f, sx, sy, 1f)
+            } else {
+                setNodeScaleZero(nodes.mouth)
+            }
         }
 
         // 5. Independent Deep-Ruby Highlights + Localized Point-Light Halo:
@@ -1344,3 +1356,26 @@ private class FilamentAvatarController(
         earMaterials.clear()
     }
 }
+
+/** One set of eyes and mouth in `jarvis_3d.glb`: `Eye_<node>_L`, `Eye_<node>_R` and `Mouth_<node>`.
+ * [restingMouth] is the mouth's height while barely open, as a share of its full height. */
+private enum class Face(val node: String, val restingMouth: Float) {
+    NEUTRAL("Neutral", 0.20f),
+    HAPPY("Happy", 0.30f),
+    CONCERNED("Concerned", 0.65f),
+    SURPRISED("Surprised", 0.45f),
+    UNSURE("Unsure", 0.75f),
+    ;
+
+    companion object {
+        fun of(expression: AvatarExpression): Face = when (expression) {
+            AvatarExpression.HAPPY -> HAPPY
+            AvatarExpression.EMPATHETIC -> CONCERNED
+            AvatarExpression.SURPRISED -> SURPRISED
+            AvatarExpression.UNSURE -> UNSURE
+            AvatarExpression.NEUTRAL, AvatarExpression.CURIOUS, AvatarExpression.FOCUSED -> NEUTRAL
+        }
+    }
+}
+
+private data class FaceNodes(val eyeL: Int, val eyeR: Int, val mouth: Int)

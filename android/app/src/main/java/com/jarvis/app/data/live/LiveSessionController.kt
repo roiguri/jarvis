@@ -394,6 +394,7 @@ class LiveSessionController(
                 _uiState.update {
                     it.copy(
                         state = LiveState.LISTENING,
+                        mood = LiveMood.NEUTRAL,
                         errorMessage = null,
                         readySeq = it.readySeq + 1,
                     )
@@ -436,6 +437,7 @@ class LiveSessionController(
                 _uiState.update {
                     it.copy(
                         state = LiveState.LISTENING,
+                        mood = LiveMood.NEUTRAL,
                         interruptSeq = it.interruptSeq + 1,
                     )
                 }
@@ -448,6 +450,7 @@ class LiveSessionController(
                 _uiState.update {
                     it.copy(
                         state = if (it.activeToolName != null) LiveState.THINKING else LiveState.LISTENING,
+                        mood = LiveMood.NEUTRAL,
                     )
                 }
             }
@@ -465,6 +468,7 @@ class LiveSessionController(
                     expectReply()
                 }
             }
+            is LiveControlEvent.Mood -> _uiState.update { it.copy(mood = event.mood) }
             is LiveControlEvent.Unknown -> Unit
         }
     }
@@ -499,7 +503,7 @@ class LiveSessionController(
         reconnectAttempts += 1
         replyWait.cancel()
         val gen = sessionGen
-        _uiState.update { it.copy(state = LiveState.RECONNECTING) }
+        _uiState.update { it.copy(state = LiveState.RECONNECTING, mood = LiveMood.NEUTRAL) }
         reconnectJob?.cancel()
         reconnectJob = main.launch {
             delay(1_200L)
@@ -526,7 +530,7 @@ class LiveSessionController(
         sseJob = null
         endCall()
         _uiState.update {
-            it.copy(onHold = false, idleSecondsLeft = null, callStartedAtMillis = 0L, audioOptions = emptyList())
+            it.copy(mood = LiveMood.NEUTRAL, onHold = false, idleSecondsLeft = null, callStartedAtMillis = 0L, audioOptions = emptyList())
         }
         pendingStopJob = scope.launch(Dispatchers.IO) {
             wsToClose?.close(1000, "client_closed")

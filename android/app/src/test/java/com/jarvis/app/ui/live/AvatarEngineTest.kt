@@ -86,4 +86,24 @@ class AvatarEngineTest {
         val loud = engineLoud.step(0.016f, AvatarMode.LISTENING, userMicLevel = 0.8f)
         assertTrue("Expected earGlow to boost on user mic speech", loud.earGlow > quiet.earGlow + 0.2f)
     }
+
+    @Test
+    fun faceChangesOnlyWhileTheEyesAreShutAndReturnsToNeutral() {
+        val engine = AvatarEngine(Random(3))
+        repeat(10) { engine.step(0.016f, AvatarMode.SPEAKING) }
+        for (next in listOf(AvatarExpression.HAPPY, AvatarExpression.UNSURE, AvatarExpression.NEUTRAL)) {
+            var previous = engine.step(0.016f, AvatarMode.SPEAKING, next)
+            var changedAt = -1
+            for (i in 0 until 60) {
+                val frame = engine.step(0.016f, AvatarMode.SPEAKING, next)
+                if (frame.face != previous.face) {
+                    changedAt = i
+                    assertTrue("Expected shut eyes at the change, got ${frame.eyeSy}", frame.eyeSy < 0.35f)
+                }
+                previous = frame
+            }
+            assertTrue("Expected the change within 0.3 s, got frame $changedAt", changedAt in 0..18)
+            assertTrue("Expected $next, got ${previous.face}", previous.face == next)
+        }
+    }
 }

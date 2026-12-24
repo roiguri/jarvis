@@ -52,6 +52,6 @@ avatar/.venv-3d/bin/python avatar/build_jarvis_3d.py
 avatar/.venv-3d/bin/python avatar/animate_jarvis_3d.py --export-glb
 ```
 
-Node names are a contract with `JarvisAvatar3D.kt`, which looks up the joints, eyes and badge by name. Gestures must also keep both hands inside the `BUST_CHAT` camera frame on a phone.
+Node names are a contract with `JarvisAvatar3D.kt`, which looks up the joints, badge, and each mood's eyes and mouth (`Eye_<Face>_L/R`, `Mouth_<Face>`) by name. Gestures must also keep both hands inside the `BUST_CHAT` camera frame on a phone.
 
 All intermediate `.blend` files and renders are written to the gitignored `avatar/out/` directory (overridable via `JARVIS_AVATAR_WORK`).

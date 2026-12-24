@@ -27,7 +27,9 @@ sequenceDiagram
     Brain-->>Agent: authoritative tool result (written to thread & episodes)
     Agent->>Gemini: FunctionResponse(result, scheduling=WHEN_IDLE)
     Agent-->>Phone: {"type":"tool_status","state":"done","name":"ask_jarvis"}
-    Gemini-->>Agent: spoken answer (turn_complete)
+    Gemini-->>Agent: spoken answer (transcript, audio)
+    Agent-->>Phone: {"type":"mood","mood":...} (when not neutral)
+    Gemini-->>Agent: turn_complete
     Agent->>Hub: POST /bot/v1/messages (spoken assistant reply, meta.source="live")
 ```
 
@@ -61,6 +63,10 @@ Owning code: [`agent/gateway/channels/jarvis_app/live.py`](../../agent/gateway/c
 - **Artifact-First Single-Ingress for Live photos:**
   - Every photo entering a Live call — whether via in-call WS `image_attachment` or typed Chat `inject_typed()` — is persisted immediately into Jarvis's canonical `file_store` through `LiveCallbacks.save_attachment` (`file_attachments.save_attachments` + `file_worker.kick()`, idempotent on `(jarvis-app, origin_id)`) before fanning out to Gemini Live vision.
   - Same-turn `ask_jarvis` calls receive the saved `file_ids` directly via `run_owner_turn(..., files=records)` so LangGraph inspects the full-resolution image inline; voice-only turns (including silent photo shares) flush the canonical `[file:…]` marker into `threads.sqlite` and `episodes.sqlite` before any follow-up `ask_jarvis` drains `TurnRecorder`, keeping Live and text attachments on one shared store.
+- **Moods ([`live_mood.py`](../../agent/gateway/channels/jarvis_app/live_mood.py)):**
+  - While Jarvis speaks, `MoodReader` sends the reply's transcript so far, plus the owner's last words as context, to a Gemini Decision model (`client.aio.decisions`), and emits `{"type":"mood","mood":"happy|concerned|surprised|unsure"}`. Neutral is never sent.
+  - It reads the words actually spoken, not the `ask_jarvis` answer, so a mood can only appear on its own reply. Gemini sends speech about a second ahead of real time and the phone plays frames in order, so the face changes with the words around it.
+  - The first mood holds for the whole reply, and only `concerned` can replace it, so mixed news ends up concerned. A slow, failed or low-confidence check stays neutral, and speech never waits.
 - **ASR guardrails:**
   - `gateway/channels/jarvis_app/live.py` drops non-target scripts (`_has_unexpected_script`: CJK, kana, Hangul, Cyrillic, Arabic) from Live subtitles, Hub timeline posts, and memory persistence when Gemini hallucinates on background noise.
 
@@ -93,6 +99,10 @@ Owning code: [`android/app/src/main/java/com/jarvis/app/data/live/`](../../andro
   - `LiveCallChip` projects only header-relevant fields (`LiveCallChipModel`) so root `JarvisNavHost` never recomposes on mic-level or caption ticks.
 - **3D Filament Avatar (`JarvisAvatar3D`):**
   - Renders `assets/avatar3d/jarvis_3d.glb` (~4 MB, cached in memory in `FilamentRuntime`) on a Compose-composited `TextureView` driven by `AvatarEngine` + `PcmProsodyAnalyzer`, honoring `rememberReducedMotion()`, with automatic fallback to the 2D `JarvisAvatar` on preview or native init failure.
+  - **Faces:** the model carries a pair of eyes and a mouth per mood (`Eye_<Face>_L/R`, `Mouth_<Face>`); the app shows one set and swaps it mid-blink. `turn_complete`, `interrupted` and a reconnect return him to neutral. Thinking always shows the neutral eyes, and an unknown mood shows as neutral.
+
+    ![Neutral, happy, concerned, surprised and unsure faces](assets/live-moods.png)
+
   - **Thinking covers any wait, not only tools:** Gemini Live sends nothing between the end of the user's turn and its first word, so `LiveReplyWait` infers the pause from a quiet mic after a user transcript, a shared photo or a finished tool. It backs off when the user speaks again and gives up after 12 s, since Gemini may leave a remark unanswered.
   - **One wave per call:** the call outlives the Live screen, so `LiveSessionController.takeGreeting()` grants the greeting wave once, to the screen that started the call. Returning to the call or reconnecting does not repeat it.
   - **Pointing follows the voice:** cards are often posted while the tool still runs, so `LiveElementDock` holds the point gesture until Jarvis speaks, and drops it if the card was answered, opened or dismissed first.

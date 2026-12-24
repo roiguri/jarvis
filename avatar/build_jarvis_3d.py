@@ -342,6 +342,97 @@ def arch(n: int = 18, cap: int = 7) -> tuple[list[tuple[float, float]], list[tup
     return rim, spine
 
 
+def lidded(hw: float, hh: float, corner: float, top: float, slope: float = 0.0, n: int = 48) -> list[tuple[float, float]]:
+    """`stadium` with its top lowered to the line `top + slope * x`, keeping every corner round."""
+    k = 0.011
+
+    def field(x, y):
+        qx, qy = abs(x) - hw + corner, abs(y) - hh + corner
+        body = math.hypot(max(qx, 0.0), max(qy, 0.0)) + min(max(qx, qy), 0.0) - corner
+        lid = (y - top - slope * x) / math.hypot(1.0, slope)
+        h = max(k - abs(body - lid), 0.0) / k
+        return max(body, lid) + h * h * k / 4
+
+    out = []
+    for i in range(n):
+        a = 2 * math.pi * (i + 0.5) / n
+        c, s = math.cos(a), math.sin(a)
+        near, far = 0.0, hw + hh
+        for _ in range(40):
+            mid = (near + far) / 2
+            near, far = (mid, far) if field(mid * c, mid * s) < 0 else (near, mid)
+        out.append((near * c, near * s))
+    return out
+
+
+def eye_shapes(sgn: float) -> dict[str, tuple]:
+    """kind: (rim, spine, half size). `sgn` is +1 for the eye on +X, so +x * sgn points away from the nose."""
+    rest = stadium(0.0165, 0.0275, 0.0160)
+    return {
+        "Neutral": (rest, None, (0.0165, 0.0275)),
+        "Happy": (*arch(), (0.0260, 0.0165)),
+        "Concerned": (lidded(0.0175, 0.0275, 0.0165, top=0.0150, slope=-0.55 * sgn), None, (0.0165, 0.0275)),
+        "Surprised": (stadium(0.0205, 0.0310, 0.0200), None, (0.0205, 0.0310)),
+        "Unsure": (lidded(0.0165, 0.0275, 0.0160, top=0.0190, slope=-0.18 * sgn), None, (0.0165, 0.0275)),
+    }
+
+
+def curved_mouth(hw: float, bend: float, thick: float, wave: float = 0.0, n: int = 24, cap: int = 6):
+    """Rounded stroke; `bend` > 0 turns the corners down, `wave` makes it an S. Returns rim and spine."""
+    def centre(t):
+        return np.array([hw * t, bend * (0.5 - t * t) + wave * math.sin(math.pi * t)])
+
+    def normal(t):
+        d = np.array([hw, -2 * bend * t + wave * math.pi * math.cos(math.pi * t)])
+        return np.array([-d[1], d[0]]) / np.linalg.norm(d)
+
+    rim, spine = [], []
+    for t in np.linspace(1, -1, n):
+        rim.append(tuple(centre(t) + thick * normal(t)))
+        spine.append(tuple(centre(t)))
+    for end, first in ((-1.0, normal(-1.0)), (1.0, -normal(1.0))):
+        if end > 0:
+            for t in np.linspace(-1, 1, n):
+                rim.append(tuple(centre(t) - thick * normal(t)))
+                spine.append(tuple(centre(t)))
+        for k in range(1, cap):
+            a = math.pi * k / cap
+            c, s = math.cos(a), math.sin(a)
+            rim.append(tuple(centre(end) + thick * np.array([c * first[0] - s * first[1], s * first[0] + c * first[1]])))
+            spine.append(tuple(centre(end)))
+    return rim, spine
+
+
+def mouth_shapes() -> dict[str, tuple]:
+    """kind: (rim, spine, half size) of each mouth fully open."""
+    smile = [(0.0175 * math.cos(a), 0.0025 * math.cos(2 * a) + (0.0125 * math.sin(a) if math.sin(a) < 0 else 0.0))
+             for a in np.linspace(0, 2 * math.pi, 41)[:-1]]
+    return {
+        "Neutral": (stadium(0.0150, 0.0080, 0.0078), None, (0.0150, 0.0080)),
+        "Happy": (smile, None, (0.0175, 0.013)),
+        "Concerned": (*curved_mouth(0.0120, 0.0060, 0.0046), (0.0170, 0.0100)),
+        "Surprised": (stadium(0.0100, 0.0115, 0.0099), None, (0.0100, 0.0115)),
+        "Unsure": (*curved_mouth(0.0135, 0.0, 0.0038, wave=0.0036), (0.0175, 0.0080)),
+    }
+
+
+def build_face(m: dict, head: bpy.types.Object) -> None:
+    """One pair of eyes and one mouth per mood; the app shows one of each and hides the rest at zero scale."""
+    for side, sgn in SIDES:
+        at = (sgn * 0.0535, VISOR_Z + 0.002)
+        for kind, (rim, spine, half) in eye_shapes(sgn).items():
+            eye = face_patch(f"Eye_{kind}_{side}", m["Mat_EyeScanline"], head, at, rim, 0.0105, 4, half, slab=0.002, spine=spine)
+            glow = [(math.cos(a) * half[0] * 2.1, math.sin(a) * half[1] * 1.7) for a in np.linspace(0, 2 * math.pi, 33)[:-1]]
+            halo = face_patch("halo", m["Mat_EyeHalo"], head, at, glow, 0.0088, 5, (half[0] * 2.1, half[1] * 1.7))
+            join_into(eye, halo)
+            if kind != "Neutral":
+                eye.scale = (0, 0, 0)
+
+    for kind, (rim, spine, half) in mouth_shapes().items():
+        mouth = face_patch(f"Mouth_{kind}", m["Mat_EyeScanline"], head, (0.0, VISOR_Z - 0.026), rim, 0.0105, 3, half, slab=0.002, spine=spine)
+        mouth.scale = (0, 0, 0)
+
+
 def build_head(m: dict, neck: bpy.types.Object) -> None:
     head = pivot("Head", HEAD, neck)
     box = 0.175
@@ -355,23 +446,7 @@ def build_head(m: dict, neck: bpy.types.Object) -> None:
     glass = [(a, b - math.copysign(0.005 * (a / VISOR_HALF[0]) ** 2, b)) for a, b in stadium(*(h + 0.0025 for h in VISOR_HALF), VISOR_CORNER + 0.0025, 72)]
     face_patch("Visor_Glass", m["Mat_VisorGlass"], head, (0.0, VISOR_Z), glass, 0.0046, 14, VISOR_HALF)
 
-    for side, sgn in SIDES:
-        at = (sgn * 0.0535, VISOR_Z + 0.002)
-        for kind, (rim, spine), half in (
-            ("Neutral", (stadium(0.0165, 0.0275, 0.0160), None), (0.0165, 0.0275)),
-            ("Happy", arch(), (0.0260, 0.0165)),
-        ):
-            eye = face_patch(f"Eye_{kind}_{side}", m["Mat_EyeScanline"], head, at, rim, 0.0105, 4, half, slab=0.002, spine=spine)
-            glow = [(math.cos(a) * half[0] * 2.1, math.sin(a) * half[1] * 1.7) for a in np.linspace(0, 2 * math.pi, 33)[:-1]]
-            halo = face_patch("halo", m["Mat_EyeHalo"], head, at, glow, 0.0088, 5, (half[0] * 2.1, half[1] * 1.7))
-            join_into(eye, halo)
-            if kind == "Happy":
-                eye.scale = (0, 0, 0)
-
-    lips = [(0.0175 * math.cos(a), 0.0025 * math.cos(2 * a) + (0.0125 * math.sin(a) if math.sin(a) < 0 else 0.0))
-            for a in np.linspace(0, 2 * math.pi, 41)[:-1]]
-    mouth = face_patch("Mouth_LED", m["Mat_EyeScanline"], head, (0.0, VISOR_Z - 0.026), lips, 0.0105, 3, (0.0175, 0.013), slab=0.002)
-    mouth.scale = (0, 0, 0)
+    build_face(m, head)
 
     ax = (1, 0, 0)
     for side, sgn in SIDES:

@@ -17,7 +17,7 @@ enum class AvatarMode {
     SPEAKING,
 }
 
-/** Facial expression matching `avatar/contract.json` (`v2.1.0`). */
+/** Facial expression: `avatar/contract.json` (`v2.1.0`), plus [UNSURE]. */
 enum class AvatarExpression {
     NEUTRAL,
     HAPPY,
@@ -25,6 +25,7 @@ enum class AvatarExpression {
     FOCUSED,
     EMPATHETIC,
     SURPRISED,
+    UNSURE,
 }
 
 /** One-shot preemptive gesture triggers matching `avatar/contract.json` (`v2.1.0`). */
@@ -73,6 +74,9 @@ data class AvatarFrame(
     val focusedW: Float,
     val empatheticW: Float,
     val surprisedW: Float,
+    val unsureW: Float,
+    /** The face to draw; it follows the expression, changing only while the eyes are shut. */
+    val face: AvatarExpression,
     val earGlow: Float,
 )
 
@@ -135,6 +139,8 @@ class AvatarEngine(
     private var focusedW = 0f
     private var empatheticW = 0f
     private var surprisedW = 0f
+    private var unsureW = 0f
+    private var face = AvatarExpression.NEUTRAL
 
     private var waveT = -1f
     private var pointT = -1f
@@ -242,6 +248,7 @@ class AvatarEngine(
         focusedW = damp(focusedW, if (expression == AvatarExpression.FOCUSED) 1f else 0f, 8f, dt)
         empatheticW = damp(empatheticW, if (expression == AvatarExpression.EMPATHETIC) 1f else 0f, 6.5f, dt)
         surprisedW = damp(surprisedW, if (expression == AvatarExpression.SURPRISED) 1f else 0f, 14f, dt)
+        unsureW = damp(unsureW, if (expression == AvatarExpression.UNSURE) 1f else 0f, 6.5f, dt)
 
         // Reactive Listening backchannel acknowledgment micro-nod (slightly faster when user is speaking).
         if (mode == AvatarMode.LISTENING && t >= nextListenNodAt) {
@@ -334,9 +341,11 @@ class AvatarEngine(
             blinkTimer = blinkDur
             nextBlinkAt = t + (if (empatheticW > 0.4f) 3.8f else 3.0f) + random.nextFloat() * 1.8f
         }
+        if (expression != face && blinkTimer <= 0f) triggerBlink()
         if (blinkTimer > 0f) {
             blinkTimer = max(0f, blinkTimer - dt)
             val progress = 1f - blinkTimer / max(0.08f, blinkDur)
+            if (progress >= 0.5f) face = expression
             eyeScaleY = 1f - 0.92f * sin(progress * PI.toFloat())
         } else {
             eyeScaleY = 1f
@@ -459,7 +468,7 @@ class AvatarEngine(
         }
         val listenNod = if (listenNodT >= 0f) 0.055f * sin((listenNodT / 0.52f) * PI.toFloat()) else 0f
         val thinkTilt = if (mode == AvatarMode.THINKING) 0.12f else 0f
-        val moodTilt = 0.075f * empatheticW - 0.03f * focusedW - 0.04f * surprisedW
+        val moodTilt = 0.075f * empatheticW + 0.10f * unsureW - 0.03f * focusedW - 0.04f * surprisedW
         val tgtHeadTilt = 0.08f * headTurn + 0.09f * curiousW + 0.075f * pitchSmooth +
             thinkTilt + moodTilt - 0.045f * mouthOpen + beatNod + listenNod
         val headTiltRad = spHead.step(tgtHeadTilt, dt)
@@ -515,6 +524,8 @@ class AvatarEngine(
             focusedW = focusedW,
             empatheticW = empatheticW,
             surprisedW = surprisedW,
+            unsureW = unsureW,
+            face = face,
             earGlow = earGlow,
         )
     }
