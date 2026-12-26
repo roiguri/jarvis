@@ -22,8 +22,14 @@ def make_tool(name):
 def fake_registry(monkeypatch):
     """An empty private registry, and SKILL.md metadata from a dict; returns the dict."""
     monkeypatch.setattr(registry, "_REGISTRY", {})
+    monkeypatch.setattr(registry, "_DYNAMIC_SKILL_META", {})
+    monkeypatch.setattr(registry, "_DYNAMIC_LOADERS", {})
     meta = {}
-    monkeypatch.setattr(registry, "_skill_meta", lambda ns: meta.get(ns, ("", "")))
+    monkeypatch.setattr(
+        registry,
+        "_skill_meta",
+        lambda ns: registry._DYNAMIC_SKILL_META.get(ns) or meta.get(ns, ("", "")),
+    )
     reg = registry.tool_register
     reg(namespace="core")(make_tool("core_tool"))
     reg(namespace="core", scopes=("heartbeat",))(make_tool("tick_only"))
@@ -163,3 +169,242 @@ def test_every_skill_has_a_description(ns):
 def test_every_tool_has_a_docstring():
     bare = [n for n, e in registry._REGISTRY.items() if not (e.tool.description or "").strip()]
     assert bare == []
+
+
+# --- dynamic skills -------------------------------------------------------------
+
+
+def test_dynamic_skill_visible_without_tools(fake_registry):
+    registry.register_dynamic_skill(
+        "home_assistant", "Smart home control.", "Check state before toggling."
+    )
+    assert "home_assistant" in registry.skill_namespaces()
+    idle = registry.compact_skill_list("user", set())
+    assert "- home_assistant: Smart home control." in idle
+    assert "Check state before toggling." not in idle
+    assert "- Smart home control." in registry.capability_lines()
+    active = registry.compact_skill_list("user", {"home_assistant"})
+    assert "## home_assistant — rules\nCheck state before toggling." in active
+
+
+def test_replace_namespace_tools_swaps_atomically(fake_registry):
+    t1 = registry.RegisteredTool(make_tool("ha_a"), "home_assistant", False, ("user",))
+    t2 = registry.RegisteredTool(make_tool("ha_b"), "home_assistant", True, ("user",))
+    registry.replace_namespace_tools("home_assistant", [t1, t2])
+    assert names(registry.get_tools("user", {"home_assistant"})) == ["core_tool", "ha_a", "ha_b"]
+    assert registry.has_namespace_tools("home_assistant")
+
+    t3 = registry.RegisteredTool(make_tool("ha_c"), "home_assistant", False, ("user",))
+    registry.replace_namespace_tools("home_assistant", [t3])
+    assert names(registry.get_tools("user", {"home_assistant"})) == ["core_tool", "ha_c"]
+    assert registry.namespace_of("ha_a") is None
+
+    with pytest.raises(ValueError, match="expected 'home_assistant'"):
+        registry.replace_namespace_tools(
+            "home_assistant",
+            [registry.RegisteredTool(make_tool("wrong"), "other", False)],
+        )
+
+
+def test_ensure_loaded_static_skill_always_true(fake_registry):
+    assert not registry.is_dynamic_skill("travel")
+    assert registry.ensure_loaded("travel") is True
+
+
+def test_ensure_loaded_lazy_caches_within_ttl_and_refreshes_on_expiry(fake_registry, monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(registry.time, "monotonic", lambda: now[0])
+
+    batches = [
+        [registry.RegisteredTool(make_tool("ha_a"), "home_assistant", False, ("user",))],
+        [registry.RegisteredTool(make_tool("ha_b"), "home_assistant", False, ("user",))],
+    ]
+    calls = 0
+
+    def loader():
+        nonlocal calls
+        calls += 1
+        return batches[calls - 1]
+
+    registry.register_dynamic_skill(
+        "home_assistant",
+        "Smart home.",
+        loader=loader,
+        refresh_ttl_s=60.0,
+        retry_backoff_s=10.0,
+    )
+    assert registry.is_dynamic_skill("home_assistant")
+    assert calls == 0
+
+    # First ensure_loaded triggers lazy load
+    assert registry.ensure_loaded("home_assistant") is True
+    assert calls == 1
+    assert names(registry.get_tools("user", {"home_assistant"})) == ["core_tool", "ha_a"]
+
+    # Within TTL: cached hit, loader not called again
+    now[0] += 30.0
+    assert registry.ensure_loaded("home_assistant") is True
+    assert calls == 1
+
+    # Past TTL: re-fetches and atomically swaps tools (removes stale ha_a, adds ha_b)
+    now[0] += 31.0
+    assert registry.ensure_loaded("home_assistant") is True
+    assert calls == 2
+    assert names(registry.get_tools("user", {"home_assistant"})) == ["core_tool", "ha_b"]
+    assert registry.namespace_of("ha_a") is None
+
+
+def test_ensure_loaded_stale_while_error_and_retry_backoff(fake_registry, monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(registry.time, "monotonic", lambda: now[0])
+
+    should_fail = [False]
+    calls = 0
+
+    def loader():
+        nonlocal calls
+        calls += 1
+        if should_fail[0]:
+            raise ConnectionError("HA down")
+        return [registry.RegisteredTool(make_tool("ha_a"), "home_assistant", False, ("user",))]
+
+    registry.register_dynamic_skill(
+        "home_assistant",
+        "Smart home.",
+        loader=loader,
+        refresh_ttl_s=60.0,
+        retry_backoff_s=15.0,
+    )
+    assert registry.ensure_loaded("home_assistant") is True
+    assert calls == 1
+
+    # Expire TTL and fail refresh: keeps existing cached tools and returns True
+    now[0] += 61.0
+    should_fail[0] = True
+    assert registry.ensure_loaded("home_assistant") is True
+    assert calls == 2
+    assert names(registry.get_tools("user", {"home_assistant"})) == ["core_tool", "ha_a"]
+
+    # Within retry_backoff_s: does not re-invoke loader
+    now[0] += 5.0
+    assert registry.ensure_loaded("home_assistant") is True
+    assert calls == 2
+
+    # Past retry_backoff_s and server back up: refreshes cleanly
+    now[0] += 11.0
+    should_fail[0] = False
+    assert registry.ensure_loaded("home_assistant") is True
+    assert calls == 3
+
+
+def test_ensure_loaded_initial_failure_and_recovery(fake_registry, monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(registry.time, "monotonic", lambda: now[0])
+
+    should_fail = [True]
+    calls = 0
+
+    def loader():
+        nonlocal calls
+        calls += 1
+        if should_fail[0]:
+            raise ConnectionError("offline")
+        return [registry.RegisteredTool(make_tool("ha_a"), "home_assistant", False, ("user",))]
+
+    registry.register_dynamic_skill(
+        "home_assistant",
+        "Smart home.",
+        loader=loader,
+        refresh_ttl_s=60.0,
+        retry_backoff_s=20.0,
+    )
+
+    # Initial load fails -> False
+    assert registry.ensure_loaded("home_assistant") is False
+    assert calls == 1
+    assert not registry.has_namespace_tools("home_assistant")
+
+    # Within backoff -> skips loader, still False
+    now[0] += 5.0
+    should_fail[0] = False
+    assert registry.ensure_loaded("home_assistant") is False
+    assert calls == 1
+
+    # force=True bypasses backoff and recovers immediately
+    assert registry.ensure_loaded("home_assistant", force=True) is True
+    assert calls == 2
+    assert registry.has_namespace_tools("home_assistant")
+
+
+def test_register_dynamic_skill_rejects_static_namespace(fake_registry):
+    with pytest.raises(ValueError, match="collides with static skill namespace"):
+        registry.register_dynamic_skill("travel", "Shadowing static travel.")
+    # Tool-less static parent namespaces (like media) are also protected
+    with pytest.raises(ValueError, match="collides with static skill namespace"):
+        registry.register_dynamic_skill("media", "Shadowing static parent media.")
+
+
+def test_ensure_loaded_caches_empty_tool_list_within_ttl(fake_registry, monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(registry.time, "monotonic", lambda: now[0])
+    calls = 0
+
+    def loader():
+        nonlocal calls
+        calls += 1
+        return []
+
+    registry.register_dynamic_skill("empty_mcp", "Empty server.", loader=loader, refresh_ttl_s=60.0)
+    assert registry.ensure_loaded("empty_mcp") is True
+    assert calls == 1
+    now[0] += 30.0
+    assert registry.ensure_loaded("empty_mcp") is True
+    assert calls == 1
+
+
+def test_replace_namespace_tools_rejects_cross_namespace_collision(fake_registry):
+    ha_good = registry.RegisteredTool(make_tool("ha__ok"), "home_assistant", False, ("user",))
+    registry.replace_namespace_tools("home_assistant", [ha_good])
+
+    colliding = [
+        registry.RegisteredTool(make_tool("ha__new"), "home_assistant", False, ("user",)),
+        registry.RegisteredTool(make_tool("trip_tool"), "home_assistant", False, ("user",)),
+    ]
+    with pytest.raises(ValueError, match="collides with existing tool in 'travel'"):
+        registry.replace_namespace_tools("home_assistant", colliding)
+
+    # Atomic rejection: neither existing HA tools nor static travel tools were mutated
+    assert names(registry.get_tools("user", {"home_assistant"})) == ["core_tool", "ha__ok"]
+    assert registry.namespace_of("ha__new") is None
+    assert registry.namespace_of("trip_tool") == "travel"
+
+
+def test_ensure_loaded_handles_collision_error_and_preserves_existing_tools(
+    fake_registry, monkeypatch
+):
+    now = [1000.0]
+    monkeypatch.setattr(registry.time, "monotonic", lambda: now[0])
+
+    batches = [
+        [registry.RegisteredTool(make_tool("ha__ok"), "home_assistant", False, ("user",))],
+        [registry.RegisteredTool(make_tool("trip_tool"), "home_assistant", False, ("user",))],
+    ]
+    idx = [0]
+
+    def loader():
+        batch = batches[idx[0]]
+        idx[0] += 1
+        return batch
+
+    registry.register_dynamic_skill(
+        "home_assistant", "Smart home.", loader=loader, refresh_ttl_s=60.0
+    )
+    assert registry.ensure_loaded("home_assistant") is True
+    assert names(registry.get_tools("user", {"home_assistant"})) == ["core_tool", "ha__ok"]
+
+    # After TTL expiry, loader returns a colliding tool name; ensure_loaded catches it
+    # and preserves previously cached tools (stale-while-error)
+    now[0] += 61.0
+    assert registry.ensure_loaded("home_assistant") is True
+    assert names(registry.get_tools("user", {"home_assistant"})) == ["core_tool", "ha__ok"]
+    assert registry.namespace_of("trip_tool") == "travel"
