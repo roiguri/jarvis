@@ -1,0 +1,17 @@
+# Declarative external MCP server definitions (secret-free).
+#
+# Each entry becomes an activatable Jarvis skill namespace when its url_env
+# (or command for stdio) is configured in the environment. Servers whose
+# url_env is unset or empty are skipped cleanly (e.g. during pytest).
+servers:
+  home_assistant:
+    transport: sse
+    url_env: HA_MCP_URL
+    token_env: JARVIS_HA_TOKEN
+    tool_prefix: "ha__"
+    description: "Smart home state & device control via Home Assistant"
+    scopes: ["user"]
+    # HA's mcp_server defaults destructiveHint=True on all intents/scripts; opt into
+    # confirmation per-script via the script.confirm_* naming convention.
+    confirm_tools: ["script__confirm_*"]
+    confirm_destructive_hint: false
