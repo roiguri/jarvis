@@ -1205,3 +1205,119 @@ async def test_mood_reaches_the_phone_before_its_reply_ends() -> None:
     assert json.dumps({"type": "mood", "mood": "concerned"}) in hub_ws.sent
     types_sent = hub_ws.json_types()
     assert types_sent.index("mood") < types_sent.index("turn_complete")
+
+
+def test_voice_prompt_split_keeps_shared_free_of_ask_jarvis_and_gemini_includes_both() -> None:
+    import live_session
+
+    shared = live_session.load_voice_prompt()
+    assert "--- Live Voice Mode ---" in shared
+    assert "never read markdown" in shared
+    assert "English and Hebrew" in shared
+    assert "ask_jarvis" not in shared
+
+    full = live_session.build_live_system_prompt()
+    assert shared in full
+    assert "You have one NON_BLOCKING tool: `ask_jarvis(request)`" in full
+
+
+@pytest.mark.asyncio
+async def test_gemini_live_call_conforms_to_live_engine_protocol() -> None:
+    from gateway.channels.jarvis_app.live import CallMemory, GeminiLiveCall, LiveEngine
+
+    call = GeminiLiveCall(
+        hub=_hub_client(),
+        hub_ws=_FakeHubWS([]),
+        callbacks=_callbacks(),
+        genai_client=SimpleNamespace(aio=SimpleNamespace(live=SimpleNamespace())),
+        model="gemini-4-live",
+        memory=CallMemory(system_prompt="sys", voice="Charon"),
+    )
+    try:
+        assert isinstance(call, LiveEngine)
+    finally:
+        await call.recorder.close()
+
+
+@pytest.mark.asyncio
+async def test_bridge_dispatches_to_custom_live_engine_and_forwards_injections() -> None:
+    from gateway.channels.jarvis_app.live import LiveEngine, LiveEngineContext
+
+    started = asyncio.Event()
+    finish = asyncio.Event()
+    captured: dict[str, object] = {}
+
+    class _FakeEngine:
+        def __init__(self, ctx: LiveEngineContext) -> None:
+            self.ctx = ctx
+            self.closed = asyncio.Event()
+            self.proactive: list[tuple[str, str | None]] = []
+            self.typed: list[tuple[str, list[str], str | None]] = []
+
+        async def run(self) -> None:
+            started.set()
+            await finish.wait()
+            self.closed.set()
+
+        async def inject_proactive(self, text: str, *, event: str | None = None) -> bool:
+            self.proactive.append((text, event))
+            return True
+
+        async def inject_typed(self, text: str, image_ids: list[str], quoted: str | None) -> bool:
+            self.typed.append((text, image_ids, quoted))
+            return True
+
+    async def _factory(ctx: LiveEngineContext) -> LiveEngine:
+        eng = _FakeEngine(ctx)
+        captured["engine"] = eng
+        return eng
+
+    bridge = JarvisLiveBridge(
+        _hub_client(),
+        _callbacks(),
+        api_key="",  # custom engine does not require GOOGLE_API_KEY
+        ws_connector=_connector(_FakeHubWS([])),
+        engines={"custom": _factory},
+    )
+    assert "custom" in bridge.supported_modes
+
+    task = asyncio.create_task(
+        bridge.run_session("live_custom", voice="Puck", call_id="call_c1", mode="custom")
+    )
+    await asyncio.wait_for(started.wait(), timeout=2.0)
+    assert bridge.is_active
+    assert await bridge.inject_proactive("Timer done", event="reminder") is True
+    assert await bridge.inject_typed("Hello", ["att_1"], "Quote") is True
+
+    finish.set()
+    await task
+    assert not bridge.is_active
+
+    eng = captured["engine"]
+    assert isinstance(eng, _FakeEngine)
+    assert isinstance(eng, LiveEngine)
+    assert eng.ctx.voice == "Puck"
+    assert eng.ctx.call_id == "call_c1"
+    assert eng.ctx.mode == "custom"
+    assert eng.proactive == [("Timer done", "reminder")]
+    assert eng.typed == [("Hello", ["att_1"], "Quote")]
+
+
+@pytest.mark.asyncio
+async def test_bridge_unknown_mode_falls_back_to_gemini_live() -> None:
+    hangup = asyncio.Event()
+    hub_ws = _FakeHubWS([], hangup)
+    session = _FakeGeminiSession([])
+    genai_factory, fake_live = _make_fake_genai(session)
+    bridge = _bridge(_hub_client(), _callbacks(), _connector(hub_ws), genai_factory)
+
+    task = asyncio.create_task(bridge.run_session("live_fb", mode="unknown_future_mode"))
+    for _ in range(50):
+        if "ready" in hub_ws.json_types():
+            break
+        await asyncio.sleep(0.01)
+    hangup.set()
+    await task
+
+    assert len(fake_live.configs) == 1
+    assert "ready" in hub_ws.json_types()

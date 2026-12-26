@@ -5,10 +5,13 @@ Gemini Live session. Gemini is the voice; Jarvis's own LangGraph brain stays the
 truth, reached through Gemini's single NON_BLOCKING tool, `ask_jarvis`.
 
 - `JarvisLiveBridge` is the long-lived entry point: it attaches to Hub for each requested
-  session and remembers, per phone call (`call_id`), what a reconnect needs to resume.
-- `LiveCall` is one Hub socket's worth of call: the current Gemini connection (swapped on
-  GoAway or a dropped connection, using Gemini session resumption), the turn being
-  assembled, and the tool tasks in flight.
+  session, dispatches to the configured `LiveEngine` (defaulting to `gemini_live`), and
+  remembers per-call resume state (`call_id`) across reconnects.
+- `LiveEngine` is the transport-facing engine protocol implemented by each Live mode
+  (`GeminiLiveCall` for two-brain Gemini Live; additional modes plug in via engine factories).
+- `GeminiLiveCall` (aliased as `LiveCall`) is one Hub socket's worth of Gemini Live call:
+  the current Gemini connection (swapped on GoAway or a dropped connection, using Gemini
+  session resumption), the turn being assembled, and the tool tasks in flight.
 - `TurnRecorder` writes every finished turn exactly once, in order, to both the Hub timeline
   and Jarvis's thread, so memory never lags the call.
 - `MoodReader` (`live_mood.py`) picks the face that goes with the words being spoken.
@@ -30,7 +33,7 @@ import re
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Protocol, runtime_checkable
 
 from google import genai
 from google.genai import types
@@ -50,6 +53,8 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_LIVE_MODEL = "gemini-4-live"
 DEFAULT_LIVE_VOICE = "Charon"
+MODE_GEMINI_LIVE = "gemini_live"
+DEFAULT_LIVE_MODE = MODE_GEMINI_LIVE
 
 FRAME_MIC_PCM_16K = 0x01
 FRAME_VOICE_PCM_24K = 0x02
@@ -98,6 +103,7 @@ class CallMemory:
 
     system_prompt: str
     voice: str
+    mode: str = DEFAULT_LIVE_MODE
     resume_handle: str | None = None
     last_seen: float = 0.0
     # Tool answers that could not go back as a tool response, spoken on the next connection.
@@ -343,8 +349,37 @@ class _Turn:
         return done
 
 
-class LiveCall:
-    """One Hub socket bridged to Gemini, across however many Gemini connections it takes."""
+@runtime_checkable
+class LiveEngine(Protocol):
+    """Transport-facing voice engine run by `JarvisLiveBridge` for one Hub WS session."""
+
+    closed: asyncio.Event
+
+    async def run(self) -> None: ...
+
+    async def inject_proactive(self, text: str, *, event: str | None = None) -> bool: ...
+
+    async def inject_typed(self, text: str, image_ids: list[str], quoted: str | None) -> bool: ...
+
+
+@dataclass(frozen=True)
+class LiveEngineContext:
+    """Per-session inputs handed to a `LiveEngineFactory` when Hub pairs a Live socket."""
+
+    hub: HubClient
+    hub_ws: Any
+    callbacks: LiveCallbacks
+    voice: str
+    call_id: str | None
+    mode: str
+    clock: Callable[[], float]
+
+
+LiveEngineFactory = Callable[[LiveEngineContext], Awaitable[LiveEngine]]
+
+
+class GeminiLiveCall:
+    """One Hub socket bridged to Gemini Live, across however many Gemini connections it takes."""
 
     def __init__(
         self,
@@ -942,8 +977,11 @@ class LiveCall:
             self.closed.set()
 
 
+LiveCall = GeminiLiveCall
+
+
 class JarvisLiveBridge:
-    """Attaches to Hub for each requested Live session and runs it as a [LiveCall]."""
+    """Attaches to Hub for each requested Live session and runs it through a [LiveEngine]."""
 
     def __init__(
         self,
@@ -955,6 +993,7 @@ class JarvisLiveBridge:
         ws_connector: Callable[..., Any] = ws_connect,
         genai_client_factory: Callable[[str], Any] | None = None,
         clock: Callable[[], float] = time.monotonic,
+        engines: dict[str, LiveEngineFactory] | None = None,
     ) -> None:
         self._hub = hub_client
         self._callbacks = callbacks
@@ -966,11 +1005,19 @@ class JarvisLiveBridge:
         rotate = os.getenv(ROTATE_AFTER_ENV, "").strip()
         self._rotate_after_s = _parse_rotate_after(rotate)
         self._calls: dict[str, CallMemory] = {}
-        self._active: LiveCall | None = None
+        self._active: LiveEngine | None = None
+        self._engines: dict[str, LiveEngineFactory] = {
+            MODE_GEMINI_LIVE: self._build_gemini_engine,
+            **(engines or {}),
+        }
 
     @property
     def is_active(self) -> bool:
         return self._active is not None and not self._active.closed.is_set()
+
+    @property
+    def supported_modes(self) -> tuple[str, ...]:
+        return tuple(self._engines.keys())
 
     async def inject_proactive(self, text: str, *, event: str | None = None) -> bool:
         """Speak a proactive notification (reminder/heartbeat) on the active call, if any.
@@ -992,35 +1039,60 @@ class JarvisLiveBridge:
     def _default_genai_client(api_key: str) -> genai.Client:
         return genai.Client(api_key=api_key, http_options={"api_version": "v1beta"})
 
+    def _resolve_mode(self, mode: str | None) -> tuple[str, LiveEngineFactory]:
+        requested = (mode or DEFAULT_LIVE_MODE).strip() or DEFAULT_LIVE_MODE
+        factory = self._engines.get(requested)
+        if factory is not None:
+            return requested, factory
+        logger.warning("unknown live mode %r; falling back to %s", requested, DEFAULT_LIVE_MODE)
+        return DEFAULT_LIVE_MODE, self._engines[DEFAULT_LIVE_MODE]
+
+    async def _build_gemini_engine(self, ctx: LiveEngineContext) -> LiveEngine:
+        memory = await self._memory_for(ctx.call_id, ctx.voice, ctx.mode)
+        return GeminiLiveCall(
+            hub=ctx.hub,
+            hub_ws=ctx.hub_ws,
+            callbacks=ctx.callbacks,
+            genai_client=self._genai_client_factory(self._api_key),
+            model=self._model,
+            memory=memory,
+            clock=ctx.clock,
+            rotate_after_s=self._rotate_after_s,
+        )
+
     async def run_session(
-        self, session_id: str, voice: str | None = None, call_id: str | None = None
+        self,
+        session_id: str,
+        voice: str | None = None,
+        call_id: str | None = None,
+        mode: str | None = None,
     ) -> None:
-        """Attach outbound to Hub `/bot/v1/live/{session_id}` and bridge it to Gemini Live.
+        """Attach outbound to Hub `/bot/v1/live/{session_id}` and run the selected Live engine.
 
         A `call_id` the agent has seen recently resumes that call's Gemini session; without
         one (or once it has expired) the session starts fresh with a newly built prompt.
         """
-        if not self._api_key:
+        chosen_mode, factory = self._resolve_mode(mode)
+        if factory == self._build_gemini_engine and not self._api_key:
             logger.error("live session %s aborted: GOOGLE_API_KEY not configured", session_id)
             return
         chosen_voice = (voice or DEFAULT_LIVE_VOICE).strip() or DEFAULT_LIVE_VOICE
         ws_url = self._hub.live_ws_url(session_id)
         headers = self._hub.ws_auth_headers()
 
-        call: LiveCall | None = None
+        call: LiveEngine | None = None
         try:
             async with self._ws_connector(ws_url, additional_headers=headers) as hub_ws:
-                memory = await self._memory_for(call_id, chosen_voice)
-                call = LiveCall(
+                ctx = LiveEngineContext(
                     hub=self._hub,
                     hub_ws=hub_ws,
                     callbacks=self._callbacks,
-                    genai_client=self._genai_client_factory(self._api_key),
-                    model=self._model,
-                    memory=memory,
+                    voice=chosen_voice,
+                    call_id=call_id,
+                    mode=chosen_mode,
                     clock=self._clock,
-                    rotate_after_s=self._rotate_after_s,
                 )
+                call = await factory(ctx)
                 self._active = call
                 await call.run()
         except ConnectionClosed as exc:
@@ -1037,16 +1109,21 @@ class JarvisLiveBridge:
             if call is not None and self._active is call:
                 self._active = None
 
-    async def _memory_for(self, call_id: str | None, voice: str) -> CallMemory:
+    async def _memory_for(
+        self, call_id: str | None, voice: str, mode: str = DEFAULT_LIVE_MODE
+    ) -> CallMemory:
         now = self._clock()
         for key in [k for k, m in self._calls.items() if now - m.last_seen > CALL_MEMORY_TTL_S]:
             del self._calls[key]
         existing = self._calls.get(call_id) if call_id else None
-        if existing is not None and existing.voice == voice:
+        if existing is not None and existing.voice == voice and existing.mode == mode:
             existing.last_seen = now
             return existing
         memory = CallMemory(
-            system_prompt=await self._callbacks.build_prompt(), voice=voice, last_seen=now
+            system_prompt=await self._callbacks.build_prompt(),
+            voice=voice,
+            mode=mode,
+            last_seen=now,
         )
         if call_id:
             self._calls[call_id] = memory
