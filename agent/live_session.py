@@ -23,7 +23,14 @@ from gateway.base import OWNER_THREAD_ID
 
 logger = logging.getLogger(__name__)
 
-_LIVE_PROMPT_PATH = Path(__file__).parent / "prompts" / "live.md"
+_VOICE_PROMPT_PATH = Path(__file__).parent / "prompts" / "voice.md"
+_LIVE_GEMINI_PROMPT_PATH = Path(__file__).parent / "prompts" / "live_gemini.md"
+
+
+def load_voice_prompt() -> str:
+    """Return the shared voice-conversation rules loaded fresh from disk."""
+    return _agent.load_or_blank(_VOICE_PROMPT_PATH)
+
 
 # What `ask_jarvis` reaches beyond the skills: the core tools every turn has.
 _LIVE_CORE_CAPABILITIES = [
@@ -104,7 +111,9 @@ def build_live_system_prompt(
         episodes_today.background_today(now),
         _recent_thread_excerpt(thread_id, limit=recent_turns),
         _live_capabilities(),
-        _agent.load_or_blank(_LIVE_PROMPT_PATH),
+        "\n".join(
+            p for p in (load_voice_prompt(), _agent.load_or_blank(_LIVE_GEMINI_PROMPT_PATH)) if p
+        ),
     ]
     return "\n\n".join(p for p in parts if p)
 
