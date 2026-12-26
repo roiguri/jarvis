@@ -12,6 +12,7 @@ stays generic so skill names live in exactly one place (the registry).
 
 from langchain_core.tools import tool
 
+from tools import registry
 from tools.registry import skill_namespaces, tool_register
 
 
@@ -43,11 +44,20 @@ def activate_skill(namespaces: list[str]) -> dict:
     parent is active, e.g. ``media/radarr``); activate those the same way."""
     known, unknown = _split_known(namespaces)
     parts: list[str] = []
-    if known:
-        parts.append(f"Activated: {', '.join(known)}. Tools are now available.")
+    unavailable: list[str] = []
+    for ns in known:
+        if not registry.ensure_loaded(ns):
+            unavailable.append(ns)
+    ready = [ns for ns in known if ns not in unavailable]
+    if ready:
+        parts.append(f"Activated: {', '.join(ready)}. Tools are now available.")
+    if unavailable:
+        parts.append(
+            f"Could not connect to: {', '.join(unavailable)} (currently unreachable; tools unavailable)."
+        )
     if unknown:
         avail = ", ".join(sorted(skill_namespaces())) or "(none)"
         parts.append(f"Unknown skill(s) ignored: {', '.join(unknown)}. Available skills: {avail}.")
     if not known and not unknown:
         parts.append("No skills specified.")
-    return {"_activate": known, "content": " ".join(parts)}
+    return {"_activate": ready, "content": " ".join(parts)}

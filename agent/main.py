@@ -33,6 +33,7 @@ from tools.core import (
     async_append_notification_log,
     trim_log,
 )
+from tools.mcp import client as mcp_client
 from triggers import gates as trigger_gates
 from triggers.scheduler import (
     add_dream,
@@ -346,6 +347,12 @@ async def main() -> None:
         logger.info("File store: %s", await asyncio.to_thread(file_startup.prepare))
     except Exception:
         logger.exception("File store upkeep failed")
+    try:
+        mcp_status = await mcp_client.astartup()
+        if mcp_status:
+            logger.info("MCP servers initialized: %s", mcp_status)
+    except Exception:
+        logger.exception("MCP server initialization failed")
 
     async def log_notification(event: str, text: str, metadata: dict) -> None:
         """Every delivered proactive send: the JSONL log and the episode store."""
