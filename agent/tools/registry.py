@@ -14,7 +14,10 @@ import importlib
 import logging
 import os
 import pkgutil
-from dataclasses import dataclass
+import threading
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
 
 import yaml
 from langchain_core.tools import BaseTool
@@ -32,8 +35,147 @@ class RegisteredTool:
     scopes: tuple[str, ...] | None = None  # None = any scope
 
 
-# name -> RegisteredTool. Populated by @tool_register side-effects at import.
+# name -> RegisteredTool. Populated by @tool_register side-effects at import
+# and by dynamic skill loaders (e.g. MCP servers) at runtime.
 _REGISTRY: dict[str, RegisteredTool] = {}
+_REGISTRY_LOCK = threading.Lock()
+
+# namespace -> (description, instructions) for dynamic skills registered without
+# a static tools/<namespace>/SKILL.md file.
+_DYNAMIC_SKILL_META: dict[str, tuple[str, str]] = {}
+
+
+@dataclass
+class _DynamicLoader:
+    loader: Callable[[], list[RegisteredTool]]
+    refresh_ttl_s: float
+    retry_backoff_s: float
+    loaded_at: float | None = None
+    failed_at: float | None = None
+    lock: threading.Lock = field(default_factory=threading.Lock)
+
+
+# namespace -> _DynamicLoader for dynamic skills that fetch tools on demand.
+_DYNAMIC_LOADERS: dict[str, _DynamicLoader] = {}
+
+
+def register_dynamic_skill(
+    namespace: str,
+    description: str,
+    instructions: str = "",
+    *,
+    loader: Callable[[], list[RegisteredTool]] | None = None,
+    refresh_ttl_s: float = 3600.0,
+    retry_backoff_s: float = 60.0,
+) -> None:
+    """Register metadata (and optional lazy loader) for a dynamic skill namespace.
+
+    Makes the namespace visible in ``skill_namespaces()``, ``compact_skill_list()``,
+    and ``capability_lines()`` even before its tools are fetched. When ``loader``
+    is provided, ``ensure_loaded(namespace)`` handles lazy loading, TTL refresh,
+    stale-while-error fallback, and retry backoff.
+    """
+    if not namespace or namespace == CORE_NAMESPACE:
+        raise ValueError(f"Invalid dynamic skill namespace: {namespace!r}")
+    if namespace in skill_namespaces() and namespace not in _DYNAMIC_SKILL_META:
+        raise ValueError(
+            f"Cannot register dynamic skill {namespace!r}: collides with static skill namespace"
+        )
+    _DYNAMIC_SKILL_META[namespace] = (description.strip(), instructions.strip())
+    if loader is not None:
+        _DYNAMIC_LOADERS[namespace] = _DynamicLoader(
+            loader=loader,
+            refresh_ttl_s=refresh_ttl_s,
+            retry_backoff_s=retry_backoff_s,
+        )
+    else:
+        _DYNAMIC_LOADERS.pop(namespace, None)
+
+
+def is_dynamic_skill(namespace: str) -> bool:
+    """Whether ``namespace`` was registered via ``register_dynamic_skill``."""
+    return namespace in _DYNAMIC_SKILL_META
+
+
+def _cached_load_status(entry: _DynamicLoader, namespace: str, now: float) -> bool | None:
+    """Return cached readiness if fresh or within failure backoff, else None."""
+    if entry.loaded_at is not None and (
+        entry.refresh_ttl_s <= 0 or (now - entry.loaded_at) < entry.refresh_ttl_s
+    ):
+        return True
+    if (
+        entry.failed_at is not None
+        and entry.retry_backoff_s > 0
+        and (now - entry.failed_at) < entry.retry_backoff_s
+    ):
+        return has_namespace_tools(namespace)
+    return None
+
+
+def ensure_loaded(namespace: str, *, force: bool = False) -> bool:
+    """Ensure ``namespace``'s tools are loaded and fresh.
+
+    Static skills (no dynamic loader) always return True. Dynamic skills with a
+    loader run it lazily on first use, re-run after ``refresh_ttl_s``, keep any
+    previously cached tools on refresh error (stale-while-error), and honor
+    ``retry_backoff_s`` so a down server is not hammered on every turn.
+    """
+    entry = _DYNAMIC_LOADERS.get(namespace)
+    if entry is None:
+        return True
+    if not force:
+        cached = _cached_load_status(entry, namespace, time.monotonic())
+        if cached is not None:
+            return cached
+    with entry.lock:
+        if not force:
+            cached = _cached_load_status(entry, namespace, time.monotonic())
+            if cached is not None:
+                return cached
+        try:
+            entries = entry.loader()
+            replace_namespace_tools(namespace, entries)
+        except Exception as exc:
+            logger.warning(
+                "Dynamic skill %r load failed (%s: %s)", namespace, type(exc).__name__, exc
+            )
+            entry.failed_at = time.monotonic()
+            return has_namespace_tools(namespace)
+        entry.loaded_at = time.monotonic()
+        entry.failed_at = None
+        logger.info("Dynamic skill %r loaded %d tools", namespace, len(entries))
+        return True
+
+
+def replace_namespace_tools(namespace: str, entries: list[RegisteredTool]) -> None:
+    """Replace every registered tool under ``namespace`` with ``entries``."""
+    with _REGISTRY_LOCK:
+        new_by_name: dict[str, RegisteredTool] = {}
+        for entry in entries:
+            if entry.namespace != namespace:
+                raise ValueError(
+                    f"Tool {entry.tool.name!r} has namespace {entry.namespace!r}, expected {namespace!r}"
+                )
+            existing = _REGISTRY.get(entry.tool.name)
+            if existing is not None and existing.namespace != namespace:
+                raise ValueError(
+                    f"Tool {entry.tool.name!r} in {namespace!r} collides with existing tool in "
+                    f"{existing.namespace!r}"
+                )
+            new_by_name[entry.tool.name] = entry
+        stale = [
+            name
+            for name, entry in list(_REGISTRY.items())
+            if entry.namespace == namespace and name not in new_by_name
+        ]
+        _REGISTRY.update(new_by_name)
+        for name in stale:
+            _REGISTRY.pop(name, None)
+
+
+def has_namespace_tools(namespace: str) -> bool:
+    """Whether at least one tool is currently registered under ``namespace``."""
+    return any(e.namespace == namespace for e in list(_REGISTRY.values()))
 
 
 def tool_register(
@@ -104,7 +246,7 @@ def get_tools(scope: str | None = None, active_skills: set[str] | None = None) -
     currently-active skill, minus tools whose ``scopes`` excludes this turn's
     scope (tools registered without ``scopes`` — all of them today — bind in
     any scope)."""
-    return [e.tool for e in _REGISTRY.values() if _visible(e, scope, active_skills)]
+    return [e.tool for e in list(_REGISTRY.values()) if _visible(e, scope, active_skills)]
 
 
 def find(
@@ -164,9 +306,11 @@ def _parse_frontmatter(text: str) -> tuple[dict, str]:
 
 
 def _skill_meta(namespace: str) -> tuple[str, str]:
-    """(description, instructions) for a skill, read fresh from
-    tools/<namespace>/SKILL.md each call (per-turn, hot-reloadable).
-    Missing/unreadable file → ("", "")."""
+    """(description, instructions) for a skill. Checks dynamic skills first,
+    then reads fresh from tools/<namespace>/SKILL.md each call (per-turn,
+    hot-reloadable). Missing/unreadable file → ("", "")."""
+    if namespace in _DYNAMIC_SKILL_META:
+        return _DYNAMIC_SKILL_META[namespace]
     path = os.path.join(os.path.dirname(__file__), namespace, "SKILL.md")
     try:
         with open(path, encoding="utf-8") as f:
@@ -259,17 +403,22 @@ def import_all() -> None:
 
 def registered_counts() -> tuple[int, int, int]:
     """(core tool count, skill tool count, distinct skill-namespace count)."""
-    core = sum(1 for e in _REGISTRY.values() if e.namespace == CORE_NAMESPACE)
-    skill = sum(1 for e in _REGISTRY.values() if e.namespace != CORE_NAMESPACE)
-    namespaces = {e.namespace for e in _REGISTRY.values() if e.namespace != CORE_NAMESPACE}
+    entries = list(_REGISTRY.values())
+    core = sum(1 for e in entries if e.namespace == CORE_NAMESPACE)
+    skill = sum(1 for e in entries if e.namespace != CORE_NAMESPACE)
+    namespaces = {e.namespace for e in entries if e.namespace != CORE_NAMESPACE} | set(
+        _DYNAMIC_SKILL_META.keys()
+    )
     return core, skill, len(namespaces)
 
 
 def skill_namespaces() -> set[str]:
-    """All activatable skill namespaces: every registered non-core namespace
-    plus every derived parent. A parent (e.g. ``media``) owns no tools of its
-    own but is a valid activate_skill target — it expands its sub-skills in
-    the prompt as a discovery aid."""
-    leaves = {e.namespace for e in _REGISTRY.values() if e.namespace != CORE_NAMESPACE}
+    """All activatable skill namespaces: every registered non-core namespace,
+    every dynamic skill namespace, plus every derived parent. A parent (e.g.
+    ``media``) owns no tools of its own but is a valid activate_skill target —
+    it expands its sub-skills in the prompt as a discovery aid."""
+    leaves = {e.namespace for e in list(_REGISTRY.values()) if e.namespace != CORE_NAMESPACE} | set(
+        _DYNAMIC_SKILL_META.keys()
+    )
     parents = {p for ns in leaves if (p := _parent_of(ns))}
     return leaves | parents
