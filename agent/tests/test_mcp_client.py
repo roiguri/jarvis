@@ -12,6 +12,7 @@ from langchain_core.tools import StructuredTool
 import agent  # noqa: F401
 from gateway import factory as gateway_factory
 from tools import registry
+from tools.core.activate_skill import activate_skill
 from tools.mcp import client as mcp_client
 
 
@@ -228,6 +229,87 @@ servers:
     assert tool is not None
     assert tool.invoke({"entity": "boiler"}) == "Boiler: off"
     assert call_log == [("homeassistant__GetLiveContext", {"entity": "boiler"})]
+
+
+def test_activate_skill_triggers_mcp_lazy_connect(tmp_path, isolated_registry):
+    cfg = _write_yaml(
+        tmp_path,
+        """
+servers:
+  home_assistant:
+    transport: sse
+    url_env: HA_MCP_URL
+    description: "Smart home via HA"
+    scopes: ["user"]
+    retry_backoff_s: 0
+""",
+    )
+    fake = _FakeMCPClient(ConnectionError("offline at boot"))
+    mgr = mcp_client.MCPManager(cfg, client_factory=fake.factory)
+
+    asyncio.run(mgr.astartup(environ={"HA_MCP_URL": "http://ha.local/sse"}))
+
+    res_offline = activate_skill.invoke({"namespaces": ["home_assistant"]})
+    assert "unreachable" in res_offline["content"].lower()
+    assert res_offline["_activate"] == []
+
+    fake.tools_by_server = {
+        "home_assistant": [_make_async_mcp_tool("homeassistant__GetLiveContext")]
+    }
+    res_online = activate_skill.invoke({"namespaces": ["home_assistant"]})
+    assert "Activated: home_assistant" in res_online["content"]
+    assert res_online["_activate"] == ["home_assistant"]
+    assert registry.has_namespace_tools("home_assistant")
+
+
+def test_llm_node_ensures_active_dynamic_skill_loaded(tmp_path, isolated_registry, use_llm):
+    import datetime as dt
+
+    from langchain_core.messages import AIMessage
+
+    from tests.fakes import FakeLLM
+
+    class _RecordingLLM(FakeLLM):
+        def __init__(self, script):
+            super().__init__(script)
+            self.bound_tools: list[list[str]] = []
+
+        def bind_tools(self, tools):
+            self.bound_tools.append([t.name for t in tools])
+            return self
+
+    cfg = _write_yaml(
+        tmp_path,
+        """
+servers:
+  home_assistant:
+    transport: sse
+    url_env: HA_MCP_URL
+    tool_prefix: "ha__"
+    description: "Smart home via HA"
+    scopes: ["user"]
+""",
+    )
+    fake = _FakeMCPClient(
+        {"home_assistant": [_make_async_mcp_tool("homeassistant__GetLiveContext")]}
+    )
+    mgr = mcp_client.MCPManager(cfg, client_factory=fake.factory)
+    # Register skill metadata + loader without preloading tools
+    mgr.register_configured_skills(environ={"HA_MCP_URL": "http://ha.local/sse"})
+    assert not registry.has_namespace_tools("home_assistant")
+
+    llm = use_llm(_RecordingLLM([AIMessage(content="Boiler is off.")]))
+    agent.agent_executor.update_state(
+        {"configurable": {"thread_id": "thread-mcp-active"}},
+        {
+            "active_skills": {"home_assistant"},
+            "last_user_turn_at": dt.datetime.now(dt.UTC).isoformat(),
+        },
+    )
+    outcome = agent.ask_jarvis("Status?", "thread-mcp-active", scope="user")
+    assert outcome.text == "Boiler is off."
+    assert registry.has_namespace_tools("home_assistant")
+    assert "ha__homeassistant__GetLiveContext" in llm.bound_tools[-1]
 
 
 # --- scopes filtering -----------------------------------------------------------
