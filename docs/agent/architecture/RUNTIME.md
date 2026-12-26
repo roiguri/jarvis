@@ -63,8 +63,9 @@ Tools grouped by **namespace**. A namespace is a skill — and a namespace may b
 | `fitness/schedule` | `tools/fitness/schedule/` | Arbox bookings & schedule: `fetch_upcoming_arbox_classes`, `fetch_weekly_gym_schedule`, `get_daily_programming`. Past attendance sync runs deterministically in `tools/fitness/gates.py`. |
 | `fitness/logging` | `tools/fitness/logging/` | Workout logging: `log_workout`, `log_exercise_stats`, `log_wod_result`, `log_cardio_stats`, `get_today_workout_id`. |
 | `fitness/plans` | `tools/fitness/plans/` | Plans & reads: `manage_fitness_plan`, `get_weekly_fitness_summary`, `get_adherence_report`, `query_exercise_history`, `query_fitness_db` (read-only ad-hoc SQL). |
+| `home_assistant` *(dynamic / MCP)* | `tools/mcp/servers.yaml` | Smart home state & device control via Home Assistant MCP (`HA_MCP_URL` / `JARVIS_HA_TOKEN`). Tools are loaded dynamically with prefix `ha__` and scoped to `user` turns. |
 
-⚠ = `destructive`. **No `home` placeholder** — namespaces are added when their tools exist, not before. The registry is extensible: a new top-level skill is a new directory plus `namespace="<name>"` on its tools; a new sub-skill is a `tools/<parent>/<child>/` subpackage plus `namespace="<parent>/<child>"`. Nothing else.
+⚠ = `destructive`. The registry is extensible: a new static top-level skill is a new directory plus `namespace="<name>"` on its tools; a new sub-skill is a `tools/<parent>/<child>/` subpackage plus `namespace="<parent>/<child>"`; a new external MCP server is a config block in `tools/mcp/servers.yaml`. Nothing else.
 
 #### Sub-skills / nested namespaces
 
@@ -269,9 +270,21 @@ def delete_sonarr_series_with_files(title: str) -> str: ...
 | `find(name, scope, active_skills) -> BaseTool \| None` | Resolve a tool call, honoring activation and `scopes`; `None` if its skill isn't active (the tool node then refuses the call and activates the skill). |
 | `compact_skill_list(scope, active_skills) -> str` | The prompt block: one line per top-level skill, sub-skills indented under an *active* parent, + the "currently active" line. |
 | `capability_lines() -> list[str]` | Plain-language descriptions of top-level skills (no tool/skill names) for prompts that bind no LangGraph tools (e.g. Live voice). |
+| `register_dynamic_skill(namespace, description, instructions="", *, loader=None, refresh_ttl_s=3600.0, retry_backoff_s=60.0)` | Register metadata and an optional lazy loader for a dynamic skill (e.g. an MCP server) without a static `SKILL.md`. Rejects shadowing any static skill namespace. |
+| `ensure_loaded(namespace, *, force=False) -> bool` | Ensure a skill's tools are loaded and fresh. Static skills always return `True`; dynamic skills load lazily on first use, refresh after `refresh_ttl_s`, keep cached tools on refresh error (stale-while-error), and honor `retry_backoff_s`. |
+| `replace_namespace_tools(namespace, entries)` | Atomically swap every registered tool under `namespace` (rejecting cross-namespace tool-name collisions before mutating `_REGISTRY`). |
 | `import_all()` | Imported once at startup; importing each `tools/<ns>/*.py` runs the `@tool_register` side-effects. Replaces the hand-maintained imports in `tools/__init__.py`. |
 
-`destructive=True` is **metadata only** — it records intent in the registry; it does **not** wrap or alter the tool. Confirmation remains the inline `get_confirmation()` call inside each destructive tool's body (see `registry.tool_register` docstring). There is no `@destructive` auto-wrap.
+`destructive=True` is **metadata only** for static `@tool_register` tools — it records intent in the registry and confirmation remains the inline `get_confirmation()` call inside each destructive tool's body. Dynamic MCP tools wrapped by `tools/mcp/client.py` automatically gate execution through `get_confirmation().request_confirmation_sync()` when matched by `confirm_tools` (exact name or `fnmatch` glob against raw or prefixed tool names) or annotated with MCP `destructiveHint: true` (when `confirm_destructive_hint: true` and `readOnlyHint` is not `true`).
+
+### Dynamic / MCP skills (`tools/mcp/`)
+
+External MCP servers are first-class Tier-2 skills configured declaratively in `agent/tools/mcp/servers.yaml` and backed by `langchain-mcp-adapters` (`MultiServerMCPClient`):
+
+- **Zero-config test isolation:** A server whose `url_env` is unset or empty is skipped cleanly (no dynamic skill registered, no network I/O), keeping unit and golden tests deterministic.
+- **Boot & self-healing lifecycle:** `main.py` calls `await mcp_client.astartup()` at boot (5s timeout, non-fatal if unreachable). `tools/registry.py` owns the per-namespace lock, lazy load, `refresh_ttl_s` (default 3600s), stale-while-error fallback, and `retry_backoff_s` (default 60s), so `activate_skill.py` and `agent.py` call `registry.ensure_loaded(ns)` with zero MCP imports.
+- **Stateless per-call sessions:** `MultiServerMCPClient` opens a short-lived session per tool call, so server restarts (e.g. Home Assistant rebooting) self-heal automatically without a fragile 24/7 socket.
+- **Collision safety & mandatory prefixing:** Every MCP server declares a non-empty `tool_prefix` (default `<namespace>__`, `ha__` for `home_assistant`). Wrapped `StructuredTool`s expose `<tool_prefix><raw_name>` to the model while invoking the raw tool name on the MCP server, and `tools/registry.py` rejects both static-namespace shadowing and cross-namespace tool-name collisions before mutating `_REGISTRY`.
 
 ### The skill block (`registry.compact_skill_list(scope, active_skills) -> str`)
 
@@ -348,12 +361,16 @@ Every Gemini call in Jarvis — the agent loop (`user`, `heartbeat`, `dream` sco
 
 ## Adding a New Skill — Checklist
 
-Concrete steps to add, e.g., a `home` (home-automation) skill once its tools exist:
-
-1. **Create the directory.** `tools/home/`, one module per integration (`tools/home/lights.py`, …).
-2. **Write the tools.** Decorate each with `@tool_register(namespace="home", destructive=<bool>)`. The docstring *is* the schema and the prompt copy — write it for the LLM.
-3. **Add `tools/home/SKILL.md`.** YAML frontmatter (`name`, `description`) + an optional rules body (skill-specific guardrails, injected only when the skill is active). This is the single source for both the advertisement and the rules — nothing is added to `tools/registry.py` or `agent.py`.
+### Static Python skill
+1. **Create the directory.** `tools/<skill>/`, one module per integration.
+2. **Write the tools.** Decorate each with `@tool_register(namespace="<skill>", destructive=<bool>)`. The docstring *is* the schema and the prompt copy — write it for the LLM.
+3. **Add `tools/<skill>/SKILL.md`.** YAML frontmatter (`name`, `description`) + an optional rules body (skill-specific guardrails, injected only when the skill is active). This is the single source for both the advertisement and the rules — nothing is added to `tools/registry.py` or `agent.py`.
 4. **Nothing else.** `import_all()` picks up the new package; `get_tools` / `compact_skill_list` include it automatically. No edits to `agent.py`, the graph, `main.py`, or `heartbeat.py`.
+
+### External MCP server
+1. **Add an entry to `agent/tools/mcp/servers.yaml`** with `transport` (`sse` / `streamable_http` using `url_env` and optional `token_env`, or `stdio` using `command` and optional `args`), `description`, optional `tool_prefix` (defaults to `<namespace>__`), `scopes`, `confirm_tools`, and `confirm_destructive_hint`.
+2. **Document env vars in `agent/.env.example`** and place real values in `$JARVIS_ROOT/secrets/.env` on the host.
+3. **Nothing else.** `mcp_client.astartup()` registers the server as a dynamic skill in `tools/registry.py`; `activate_skill`, `_llm_node`, Live voice `capability_lines()`, and confirmation gating pick it up automatically.
 
 What you should **not** need to touch when adding a skill:
 - `agent.py` graph construction, the llm/tool nodes, `JarvisState`.
@@ -368,7 +385,6 @@ What you should **not** need to touch when adding a skill:
 | Item | Decision |
 |---|---|
 | Per-scope deny-lists (true tool restriction) | Not built. Add only if a concrete need appears; scope stays informational. |
-| `home` namespace | Not created until home-automation tools exist. |
 | File-driven prompt content (SOUL / AGENTS / USER), prompt assembly order, per-scope content selection, hot-reload | Owned by the memory/identity layer ([MEMORY.md](MEMORY.md)). This layer owns only the skill block, slotted into the builder's output. |
 | Streaming entry point (`astream_events`) for a future voice channel | The graph supports it; no current channel consumes it. Wired when the voice channel lands. |
 
