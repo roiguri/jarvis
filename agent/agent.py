@@ -630,6 +630,8 @@ def _llm_node(state: JarvisState) -> dict:
         runnable = client
         messages.append(HumanMessage(content=tracker.policy.exhaustion_ask))
     else:
+        for ns in active:
+            registry.ensure_loaded(ns)
         tools = registry.get_tools(scope, active)
         runnable = client.bind_tools(tools)
         if tracker.wrapped_up:
