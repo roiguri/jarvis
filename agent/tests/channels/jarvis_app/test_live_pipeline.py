@@ -178,14 +178,16 @@ async def test_pipeline_voice_turn_end_to_end() -> None:
     types_ = [m["type"] for m in msgs]
     assert types_ == [
         "ready",
+        "tool_status",  # stt running (instant thinking on VAD utterance end)
         "transcript",  # user
-        "tool_status",  # running
-        "tool_status",  # done
+        "tool_status",  # ask_jarvis running
+        "tool_status",  # ask_jarvis done
         "transcript",  # assistant
         "turn_complete",
     ]
-    assert msgs[1] == {"type": "transcript", "role": "user", "text": "Turn off the kitchen lights"}
-    assert msgs[4] == {
+    assert msgs[1] == {"type": "tool_status", "state": "running", "name": "stt"}
+    assert msgs[2] == {"type": "transcript", "role": "user", "text": "Turn off the kitchen lights"}
+    assert msgs[5] == {
         "type": "transcript",
         "role": "assistant",
         "text": "Done, the kitchen lights are off.",
@@ -415,25 +417,47 @@ async def test_pipeline_photo_attaches_to_spoken_turn_and_noise_is_dropped() -> 
     task = asyncio.create_task(bridge.run_session("live_ph", mode=MODE_PIPELINE))
     await _wait_until(lambda: any(m["type"] == "ready" for m in ws.json_messages()))
 
-    # First utterance transcribes to "" (noise) -> skipped completely.
+    # First utterance transcribes to "" (noise) -> skipped completely and thinking state clears.
     ws.push(_mic_frame(2000, 200))
     ws.push(_mic_frame(0, 200))
-    await _wait_until(lambda: len(stt.calls) == 1)
+    await _wait_until(
+        lambda: any(
+            m == {"type": "tool_status", "state": "done", "name": "stt"} for m in ws.json_messages()
+        )
+    )
+    run_pipeline.assert_not_awaited()
+
+    # Share photo, then un-stage it via clear_pending_photos -> should not fire or attach.
+    att_dropped = "att_01HZX3K5V8Q2M4N6P7R9S0T1VV"
+    ws.push(json.dumps({"type": "image_attachment", "attachment_id": att_dropped}))
+    await _wait_until(lambda: save_att.await_count == 1)
+    ws.push(json.dumps({"type": "clear_pending_photos"}))
     await asyncio.sleep(0.03)
     run_pipeline.assert_not_awaited()
 
-    # Share photo, then immediately ask about it.
+    # Share a second photo, then speak -> single turn receives only the second photo.
     att_id = "att_01HZX3K5V8Q2M4N6P7R9S0T1VW"
     ws.push(json.dumps({"type": "image_attachment", "attachment_id": att_id}))
-    await _wait_until(lambda: save_att.await_count == 1)
+    await _wait_until(lambda: save_att.await_count == 2)
     ws.push(_mic_frame(2000, 200))
     ws.push(_mic_frame(0, 200))
 
     await _wait_until(lambda: any(m["type"] == "turn_complete" for m in ws.json_messages()))
+
+    # Explicit send_pending_photos triggers a turn on tap without speaking.
+    att_tap = "att_01HZX3K5V8Q2M4N6P7R9S0T1VX"
+    ws.push(json.dumps({"type": "image_attachment", "attachment_id": att_tap}))
+    await _wait_until(lambda: save_att.await_count == 3)
+    ws.push(json.dumps({"type": "send_pending_photos"}))
+    await _wait_until(
+        lambda: sum(1 for m in ws.json_messages() if m["type"] == "turn_complete") == 2
+    )
     ws.close()
     await task
 
-    run_pipeline.assert_awaited_once_with("What plant is this?", ["f_plant123"])
+    assert run_pipeline.await_count == 2
+    assert run_pipeline.await_args_list[0].args == ("What plant is this?", ["f_plant123"])
+    assert run_pipeline.await_args_list[1].args[1] == ["f_plant123"]
     posted = [c.args[0] for c in hub.send_message.call_args_list]
     assert posted[0] == {
         "role": "user",
