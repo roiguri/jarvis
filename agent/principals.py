@@ -39,6 +39,7 @@ class Caller:
     room: str | None = None
     idle_reset_minutes: int = DEFAULT_IDLE_RESET_MINUTES
     speaker_hint: str | None = None
+    initial_skills: tuple[str, ...] = ()
 
     @property
     def is_owner(self) -> bool:
@@ -163,6 +164,18 @@ class PrincipalRegistry:
                     f"{path}: principal {pid!r} idle_reset_minutes must be a positive integer"
                 )
 
+            raw_skills = item.get("initial_skills")
+            if raw_skills is None:
+                initial_skills: tuple[str, ...] = ()
+            elif isinstance(raw_skills, list) and all(
+                isinstance(s, str) and s.strip() for s in raw_skills
+            ):
+                initial_skills = tuple(s.strip() for s in raw_skills)
+            else:
+                raise ValueError(
+                    f"{path}: principal {pid!r} initial_skills must be a list of non-empty strings"
+                )
+
             identities = item.get("identities")
             if not isinstance(identities, list) or not identities:
                 raise ValueError(f"{path}: principal {pid!r} must declare at least one identity")
@@ -173,6 +186,7 @@ class PrincipalRegistry:
                 display_name=display_name,
                 room=room,
                 idle_reset_minutes=raw_idle,
+                initial_skills=initial_skills,
             )
             if caller.is_owner and reg._owner is None:
                 reg._owner = caller
