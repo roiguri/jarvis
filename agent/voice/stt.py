@@ -116,7 +116,9 @@ class GeminiSTT:
         if self._client is None:
             if not self._api_key:
                 raise RuntimeError("GOOGLE_API_KEY is not configured for GeminiSTT")
-            self._client = genai.Client(api_key=self._api_key)
+            self._client = genai.Client(
+                api_key=self._api_key, http_options={"api_version": "v1beta"}
+            )
         return self._client
 
     async def transcribe(
