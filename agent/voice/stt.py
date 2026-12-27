@@ -40,11 +40,12 @@ _NON_SPEECH_MARKER_RE = re.compile(
 )
 
 _DEFAULT_STT_PROMPT = (
-    "Transcribe the spoken audio verbatim. "
-    "The speaker uses English and Hebrew (often mixed in the same sentence); "
-    "keep Hebrew in Hebrew script and English in Latin script. "
-    "Common names and terms: Jarvis, Roi, Arbox. "
-    "Return ONLY the spoken words with no commentary or quotes. "
+    "Transcribe the spoken audio verbatim in the exact language spoken. "
+    "NEVER translate between languages: write English words in Latin script and "
+    "only use Hebrew script for words actually spoken in Hebrew. "
+    "If the clip is spoken in English, output pure English. "
+    "The assistant is named Jarvis. "
+    "Return ONLY the exact spoken words with no commentary or quotes. "
     "If the audio is silence, background noise, or unintelligible, return an empty string."
 )
 
