@@ -779,10 +779,10 @@ async def test_immediate_post_connect_drop_stops_at_max_reconnects(monkeypatch) 
 
 @pytest.mark.asyncio
 async def test_concurrent_deliver_undelivered_sends_once_without_error() -> None:
-    from gateway.channels.jarvis_app.live import CallMemory, LiveCall
+    from gateway.channels.jarvis_app.live import CallMemory, GeminiLiveCall
 
     session = _FakeGeminiSession([])
-    call = LiveCall(
+    call = GeminiLiveCall(
         hub=_hub_client(),
         hub_ws=_FakeHubWS([]),
         callbacks=_callbacks(),
@@ -810,11 +810,11 @@ def test_parse_rotate_after_handles_invalid_and_non_positive() -> None:
 
 @pytest.mark.asyncio
 async def test_inject_typed_photo_only_returns_false_when_download_fails() -> None:
-    from gateway.channels.jarvis_app.live import CallMemory, LiveCall
+    from gateway.channels.jarvis_app.live import CallMemory, GeminiLiveCall
 
     hub_client = _hub_client(download_attachment=AsyncMock(return_value=b"not-an-image"))
     session = _FakeGeminiSession([])
-    call = LiveCall(
+    call = GeminiLiveCall(
         hub=hub_client,
         hub_ws=_FakeHubWS([]),
         callbacks=_callbacks(),
@@ -863,7 +863,7 @@ async def test_unexpected_script_hallucination_is_dropped_from_subtitles_and_mem
 
 @pytest.mark.asyncio
 async def test_live_photo_saved_once_and_passed_to_same_turn_ask_jarvis() -> None:
-    from gateway.channels.jarvis_app.live import CallMemory, LiveCall
+    from gateway.channels.jarvis_app.live import CallMemory, GeminiLiveCall
 
     att_id = "att_01HZX3K5V8Q2M4N6P7R9S0T1VW"
     raw_jpeg = b"\xff\xd8\xffjpeg-raw-bytes"
@@ -877,7 +877,7 @@ async def test_live_photo_saved_once_and_passed_to_same_turn_ask_jarvis() -> Non
     run_turn = AsyncMock(return_value="That is Severance.")
     callbacks = _callbacks(run_turn=run_turn, save_attachment=save_attachment)
     session = _FakeGeminiSession([])
-    call = LiveCall(
+    call = GeminiLiveCall(
         hub=hub_client,
         hub_ws=_FakeHubWS([]),
         callbacks=callbacks,
@@ -907,7 +907,7 @@ async def test_live_photo_saved_once_and_passed_to_same_turn_ask_jarvis() -> Non
 
 @pytest.mark.asyncio
 async def test_silent_live_photo_records_file_marker_before_followup_ask_jarvis() -> None:
-    from gateway.channels.jarvis_app.live import CallMemory, LiveCall
+    from gateway.channels.jarvis_app.live import CallMemory, GeminiLiveCall
 
     att_id = "att_01HZX3K5V8Q2M4N6P7R9S0T1VW"
     marker = "[file:01TESTFILE0000000000000002 · image · 18 B]"
@@ -932,7 +932,7 @@ async def test_silent_live_photo_records_file_marker_before_followup_ask_jarvis(
         save_attachment=AsyncMock(return_value=("file:01TESTFILE0000000000000002", marker)),
     )
     session = _FakeGeminiSession([])
-    call = LiveCall(
+    call = GeminiLiveCall(
         hub=hub_client,
         hub_ws=_FakeHubWS([]),
         callbacks=callbacks,
@@ -965,7 +965,7 @@ async def test_silent_live_photo_records_file_marker_before_followup_ask_jarvis(
 
 @pytest.mark.asyncio
 async def test_typed_photo_during_live_call_saves_to_file_store_and_records_marker() -> None:
-    from gateway.channels.jarvis_app.live import CallMemory, LiveCall
+    from gateway.channels.jarvis_app.live import CallMemory, GeminiLiveCall
 
     att_id = "att_01HZX3K5V8Q2M4N6P7R9S0T1VW"
     marker = "[file:01TESTFILE0000000000000003 · image · 18 B]"
@@ -973,7 +973,7 @@ async def test_typed_photo_during_live_call_saves_to_file_store_and_records_mark
     save_attachment = AsyncMock(return_value=("file:01TESTFILE0000000000000003", marker))
     callbacks = _callbacks(save_attachment=save_attachment)
     session = _FakeGeminiSession([])
-    call = LiveCall(
+    call = GeminiLiveCall(
         hub=hub_client,
         hub_ws=_FakeHubWS([]),
         callbacks=callbacks,
@@ -1057,12 +1057,12 @@ async def test_main_live_attachment_callbacks_save_idempotently_and_pass_records
 
 @pytest.mark.asyncio
 async def test_silent_tool_call_without_preamble_still_posts_spoken_answer() -> None:
-    from gateway.channels.jarvis_app.live import CallMemory, LiveCall
+    from gateway.channels.jarvis_app.live import CallMemory, GeminiLiveCall
 
     hub_client = _hub_client()
     callbacks = _callbacks(run_turn=AsyncMock(return_value="Full markdown answer."))
     session = _FakeGeminiSession([])
-    call = LiveCall(
+    call = GeminiLiveCall(
         hub=hub_client,
         hub_ws=_FakeHubWS([]),
         callbacks=callbacks,
@@ -1097,12 +1097,12 @@ async def test_silent_tool_call_without_preamble_still_posts_spoken_answer() -> 
 
 @pytest.mark.asyncio
 async def test_idle_proactive_voicing_is_not_reposted_while_tool_answer_is() -> None:
-    from gateway.channels.jarvis_app.live import CallMemory, LiveCall
+    from gateway.channels.jarvis_app.live import CallMemory, GeminiLiveCall
 
     hub_client = _hub_client()
     callbacks = _callbacks(run_turn=AsyncMock(return_value="Raw tool output."))
     session = _FakeGeminiSession([])
-    call = LiveCall(
+    call = GeminiLiveCall(
         hub=hub_client,
         hub_ws=_FakeHubWS([]),
         callbacks=callbacks,
