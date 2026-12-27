@@ -38,7 +38,6 @@ FRAME_VOICE_PCM_24K = 0x02
 TOOL_FAILURE_ANSWER = "I couldn't finish that one — something went wrong on my side."
 _ATT_ID_RE = re.compile(r"^att_[0-9A-HJKMNP-TV-Z]{26}$")
 _FINISH_TURN_TIMEOUT_S = 15.0
-_DEFAULT_PHOTO_ACK_DELAY_S = 2.5
 
 
 @dataclass
@@ -67,7 +66,6 @@ class PipelineLiveCall:
         tts: TTSProvider,
         genai_client: Any | None = None,
         ready_model: str = "pipeline",
-        photo_ack_delay_s: float = _DEFAULT_PHOTO_ACK_DELAY_S,
     ) -> None:
         self._hub = hub
         self._hub_ws = hub_ws
@@ -77,7 +75,6 @@ class PipelineLiveCall:
         self._stt = stt
         self._tts = tts
         self._ready_model = ready_model
-        self._photo_ack_delay_s = photo_ack_delay_s
         self.closed = asyncio.Event()
 
         self._mood = MoodReader(genai_client, self._send_mood) if genai_client is not None else None
@@ -85,7 +82,6 @@ class PipelineLiveCall:
         self._stt_tasks: set[asyncio.Task[None]] = set()
         self._tts_task: asyncio.Task[None] | None = None
         self._active_turn_task: asyncio.Task[None] | None = None
-        self._photo_timer: asyncio.Task[None] | None = None
 
         self._turn_seq = 0
         self._is_speaking = False
@@ -109,7 +105,6 @@ class PipelineLiveCall:
             await self._finish(worker_task)
 
     async def _finish(self, worker_task: asyncio.Task[None]) -> None:
-        self._cancel_photo_timer()
         self._cancel_tts()
         for task in list(self._stt_tasks):
             if not task.done():
@@ -155,10 +150,7 @@ class PipelineLiveCall:
     def _on_mic_pcm(self, pcm16k: bytes) -> None:
         events = self._vad.feed(pcm16k, speaking=self._is_speaking)
         for ev in events:
-            if ev.kind == "speech_start":
-                self._cancel_photo_timer()
-            elif ev.kind == "barge_in":
-                self._cancel_photo_timer()
+            if ev.kind == "barge_in":
                 self._cancel_tts()
             elif ev.kind == "utterance" and ev.pcm:
                 task = asyncio.create_task(self._transcribe_and_enqueue(ev.pcm))
@@ -170,7 +162,8 @@ class PipelineLiveCall:
             msg = json.loads(raw)
         except json.JSONDecodeError:
             return
-        if msg.get("type") == "image_attachment":
+        msg_type = msg.get("type")
+        if msg_type == "image_attachment":
             att_id = str(msg.get("attachment_id", "")).strip()
             if not _ATT_ID_RE.match(att_id):
                 logger.warning(
@@ -181,7 +174,24 @@ class PipelineLiveCall:
             self._pending_attachments.append(att_id)
             if saved is not None:
                 self._pending_file_ids.append(saved[0])
-            self._arm_photo_ack_timer()
+        elif msg_type == "clear_pending_photos":
+            self._take_pending_photos()
+        elif msg_type == "send_pending_photos":
+            if not self._pending_attachments:
+                return
+            attachments, file_ids = self._take_pending_photos()
+            self._turn_seq += 1
+            self._turn_queue.put_nowait(
+                _PendingTurn(
+                    seq=self._turn_seq,
+                    text=(
+                        "[Roi just shared this photo with you. Briefly acknowledge in one "
+                        "short sentence what you see so he knows you got it.]"
+                    ),
+                    attachment_ids=attachments,
+                    file_ids=file_ids,
+                )
+            )
 
     async def _persist_attachment(self, att_id: str) -> tuple[str, str] | None:
         if not _ATT_ID_RE.match(att_id):
@@ -199,34 +209,6 @@ class PipelineLiveCall:
             logger.exception("failed to save live image %s to file store", att_id)
             return None
 
-    def _arm_photo_ack_timer(self) -> None:
-        self._cancel_photo_timer()
-
-        async def _fire() -> None:
-            await asyncio.sleep(self._photo_ack_delay_s)
-            if self.closed.is_set() or not self._pending_attachments:
-                return
-            attachments, file_ids = self._take_pending_photos()
-            self._turn_seq += 1
-            self._turn_queue.put_nowait(
-                _PendingTurn(
-                    seq=self._turn_seq,
-                    text=(
-                        "[Roi just shared this photo with you. Briefly acknowledge in one "
-                        "short sentence what you see so he knows you got it.]"
-                    ),
-                    attachment_ids=attachments,
-                    file_ids=file_ids,
-                )
-            )
-
-        self._photo_timer = asyncio.create_task(_fire())
-
-    def _cancel_photo_timer(self) -> None:
-        if self._photo_timer is not None and not self._photo_timer.done():
-            self._photo_timer.cancel()
-        self._photo_timer = None
-
     def _take_pending_photos(self) -> tuple[list[str], list[str]]:
         attachments = list(self._pending_attachments)
         file_ids = list(self._pending_file_ids)
@@ -237,14 +219,20 @@ class PipelineLiveCall:
     # -- STT -> turn queue -------------------------------------------------------------
 
     async def _transcribe_and_enqueue(self, pcm16k: bytes) -> None:
+        # Show thinking right as VAD closes the utterance so there is no dead gap during STT.
+        await self._send_json({"type": "tool_status", "state": "running", "name": "stt"})
         try:
             text = (await self._stt.transcribe(pcm16k)).strip()
         except asyncio.CancelledError:
             raise
         except Exception:
             logger.exception("pipeline STT failed")
+            if self._active_turn_task is None:
+                await self._send_json({"type": "tool_status", "state": "done", "name": "stt"})
             return
         if not text or self.closed.is_set():
+            if not self.closed.is_set() and self._active_turn_task is None:
+                await self._send_json({"type": "tool_status", "state": "done", "name": "stt"})
             return
 
         await self._send_json({"type": "transcript", "role": "user", "text": text})
