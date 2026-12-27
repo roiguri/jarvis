@@ -18,6 +18,7 @@ import contextlib
 import json
 import logging
 import re
+import time
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -38,6 +39,8 @@ FRAME_VOICE_PCM_24K = 0x02
 TOOL_FAILURE_ANSWER = "I couldn't finish that one — something went wrong on my side."
 _ATT_ID_RE = re.compile(r"^att_[0-9A-HJKMNP-TV-Z]{26}$")
 _FINISH_TURN_TIMEOUT_S = 15.0
+_PCM24K_BYTES_PER_SEC = 48_000
+_PLAYBACK_PREBUFFER_S = 0.35
 
 
 @dataclass
@@ -66,6 +69,7 @@ class PipelineLiveCall:
         tts: TTSProvider,
         genai_client: Any | None = None,
         ready_model: str = "pipeline",
+        pace_playback: bool = True,
     ) -> None:
         self._hub = hub
         self._hub_ws = hub_ws
@@ -75,10 +79,12 @@ class PipelineLiveCall:
         self._stt = stt
         self._tts = tts
         self._ready_model = ready_model
+        self._pace_playback = pace_playback
         self.closed = asyncio.Event()
 
         self._mood = MoodReader(genai_client, self._send_mood) if genai_client is not None else None
         self._turn_queue: asyncio.Queue[_PendingTurn | None] = asyncio.Queue()
+        self._deferred_turn: _PendingTurn | None = None
         self._stt_tasks: set[asyncio.Task[None]] = set()
         self._tts_task: asyncio.Task[None] | None = None
         self._active_turn_task: asyncio.Task[None] | None = None
@@ -86,6 +92,7 @@ class PipelineLiveCall:
         self._turn_seq = 0
         self._is_speaking = False
         self._pending_interrupt_note: str | None = None
+        self._pending_spoken_parts: list[str] = []
         self._pending_attachments: list[str] = []
         self._pending_file_ids: list[str] = []
 
@@ -149,13 +156,25 @@ class PipelineLiveCall:
 
     def _on_mic_pcm(self, pcm16k: bytes) -> None:
         events = self._vad.feed(pcm16k, speaking=self._is_speaking)
+        spawned_utterance = False
         for ev in events:
             if ev.kind == "barge_in":
+                logger.info("pipeline barge-in cancelled active TTS")
                 self._cancel_tts()
             elif ev.kind == "utterance" and ev.pcm:
+                spawned_utterance = True
                 task = asyncio.create_task(self._transcribe_and_enqueue(ev.pcm))
                 self._stt_tasks.add(task)
                 task.add_done_callback(self._stt_tasks.discard)
+        # If a prior clause was held while VAD detected a continuation that turned out to be
+        # a sub-threshold click (dropped without emitting an utterance), flush immediately.
+        if (
+            not spawned_utterance
+            and self._pending_spoken_parts
+            and not self._vad.is_recording
+            and not self._stt_tasks
+        ):
+            self._flush_pending_spoken()
 
     async def _on_client_json(self, raw: str) -> None:
         try:
@@ -218,36 +237,69 @@ class PipelineLiveCall:
 
     # -- STT -> turn queue -------------------------------------------------------------
 
+    def _has_other_stt_running(self, current: asyncio.Task[Any] | None) -> bool:
+        return any(t is not current and not t.done() for t in self._stt_tasks)
+
+    def _flush_pending_spoken(self) -> bool:
+        if not self._pending_spoken_parts or self.closed.is_set():
+            return False
+        parts = list(self._pending_spoken_parts)
+        self._pending_spoken_parts.clear()
+        combined = " ".join(parts).strip()
+        if not combined:
+            return False
+        if len(parts) > 1:
+            logger.info("pipeline coalesced %d spoken fragments into one turn", len(parts))
+        attachments, file_ids = self._take_pending_photos()
+        self._turn_seq += 1
+        self._turn_queue.put_nowait(
+            _PendingTurn(
+                seq=self._turn_seq,
+                text=combined,
+                attachment_ids=attachments,
+                file_ids=file_ids,
+            )
+        )
+        return True
+
     async def _transcribe_and_enqueue(self, pcm16k: bytes) -> None:
         # Show thinking right as VAD closes the utterance so there is no dead gap during STT.
         await self._send_json({"type": "tool_status", "state": "running", "name": "stt"})
+        t0 = time.monotonic()
+        audio_s = len(pcm16k) / 32_000.0
+        text = ""
         try:
             text = (await self._stt.transcribe(pcm16k)).strip()
         except asyncio.CancelledError:
             raise
         except Exception:
             logger.exception("pipeline STT failed")
-            if self._active_turn_task is None:
-                await self._send_json({"type": "tool_status", "state": "done", "name": "stt"})
+        else:
+            logger.info(
+                "pipeline STT %.2fs (%d chars, audio %.2fs)",
+                time.monotonic() - t0,
+                len(text),
+                audio_s,
+            )
+
+        if self.closed.is_set():
             return
-        if not text or self.closed.is_set():
-            if not self.closed.is_set() and self._active_turn_task is None:
-                await self._send_json({"type": "tool_status", "state": "done", "name": "stt"})
+        if text:
+            caption_chunk = f" {text}" if self._pending_spoken_parts else text
+            await self._send_json({"type": "transcript", "role": "user", "text": caption_chunk})
+            if self._mood is not None:
+                self._mood.heard(text)
+            self._pending_spoken_parts.append(text)
+
+        # If the user is already speaking a continuation clause (or another STT is in flight),
+        # hold this clause so both merge into a single `ask_jarvis` turn instead of two replies.
+        current = asyncio.current_task()
+        if self._vad.is_recording or self._has_other_stt_running(current):
             return
 
-        await self._send_json({"type": "transcript", "role": "user", "text": text})
-        if self._mood is not None:
-            self._mood.heard(text)
-        attachments, file_ids = self._take_pending_photos()
-        self._turn_seq += 1
-        self._turn_queue.put_nowait(
-            _PendingTurn(
-                seq=self._turn_seq,
-                text=text,
-                attachment_ids=attachments,
-                file_ids=file_ids,
-            )
-        )
+        enqueued = self._flush_pending_spoken()
+        if not enqueued and self._active_turn_task is None:
+            await self._send_json({"type": "tool_status", "state": "done", "name": "stt"})
 
     # -- LiveEngine injections ---------------------------------------------------------
 
@@ -288,10 +340,18 @@ class PipelineLiveCall:
 
     async def _turn_worker(self) -> None:
         while not self.closed.is_set():
-            item = await self._turn_queue.get()
+            if self._deferred_turn is not None:
+                item: _PendingTurn | None = self._deferred_turn
+                self._deferred_turn = None
+                from_queue = False
+            else:
+                item = await self._turn_queue.get()
+                from_queue = True
             try:
                 if item is None:
                     return
+                if not item.proactive and not item.typed:
+                    item = self._coalesce_queued_spoken(item)
                 if item.proactive:
                     await self._run_proactive(item.text)
                 else:
@@ -301,7 +361,40 @@ class PipelineLiveCall:
             except Exception:
                 logger.exception("pipeline live turn failed")
             finally:
-                self._turn_queue.task_done()
+                if from_queue:
+                    self._turn_queue.task_done()
+
+    def _coalesce_queued_spoken(self, first: _PendingTurn) -> _PendingTurn:
+        """Merge consecutive queued spoken user turns so a split pause stays one turn."""
+        merged_texts = [first.text]
+        merged_atts = list(first.attachment_ids)
+        merged_files = list(first.file_ids)
+        latest_seq = first.seq
+        while True:
+            try:
+                nxt = self._turn_queue.get_nowait()
+            except asyncio.QueueEmpty:
+                break
+            self._turn_queue.task_done()
+            if nxt is None:
+                self._turn_queue.put_nowait(None)
+                break
+            if nxt.proactive or nxt.typed:
+                self._deferred_turn = nxt
+                break
+            merged_texts.append(nxt.text)
+            merged_atts.extend(nxt.attachment_ids)
+            merged_files.extend(nxt.file_ids)
+            latest_seq = nxt.seq
+        if len(merged_texts) == 1:
+            return first
+        logger.info("pipeline merged %d queued spoken turns", len(merged_texts))
+        return _PendingTurn(
+            seq=latest_seq,
+            text=" ".join(merged_texts),
+            attachment_ids=merged_atts,
+            file_ids=merged_files,
+        )
 
     async def _run_proactive(self, text: str) -> None:
         if self.closed.is_set():
@@ -380,6 +473,9 @@ class PipelineLiveCall:
         self._is_speaking = True
         spoken_so_far: list[str] = []
         interrupted = False
+        playback_start: float | None = None
+        sent_audio_s = 0.0
+        loop = asyncio.get_running_loop()
         current_task: asyncio.Task[list[bytes]] | None = None
         next_task: asyncio.Task[list[bytes]] | None = asyncio.create_task(
             _synth_chunks(sentences[0])
@@ -401,8 +497,26 @@ class PipelineLiveCall:
                 if self._mood is not None:
                     self._mood.spoke(sentence)
                 for pcm_chunk in chunks:
+                    if playback_start is None:
+                        playback_start = loop.time()
                     await self._send_bytes(bytes([FRAME_VOICE_PCM_24K]) + pcm_chunk)
-                    await asyncio.sleep(0)
+                    sent_audio_s += len(pcm_chunk) / _PCM24K_BYTES_PER_SEC
+                    if self._pace_playback:
+                        wait_s = (
+                            sent_audio_s - _PLAYBACK_PREBUFFER_S - (loop.time() - playback_start)
+                        )
+                        if wait_s > 0:
+                            await asyncio.sleep(wait_s)
+                        else:
+                            await asyncio.sleep(0)
+                    else:
+                        await asyncio.sleep(0)
+            # Keep `_is_speaking = True` until the client's buffered tail finishes playing so
+            # barge-in stays responsive and speaker echo remains gated behind `barge_in_rms`.
+            if self._pace_playback and playback_start is not None:
+                tail_s = sent_audio_s - (loop.time() - playback_start)
+                if tail_s > 0:
+                    await asyncio.sleep(tail_s)
         except asyncio.CancelledError:
             interrupted = True
             raise
@@ -415,6 +529,9 @@ class PipelineLiveCall:
                     with contextlib.suppress(asyncio.CancelledError, Exception):
                         await task
             self._is_speaking = False
+            logger.info(
+                "pipeline TTS done (%.2fs audio, interrupted=%s)", sent_audio_s, interrupted
+            )
             if self._mood is not None:
                 self._mood.end_reply()
             if interrupted:
