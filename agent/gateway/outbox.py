@@ -119,6 +119,45 @@ class Outbox:
         await self._log(event, text, metadata)
         return SendOutcome(ok=True)
 
+    async def send_to_target(self, target: str, text: str) -> SendOutcome:
+        """Send text to a specific channel-native chat/target (e.g. a household
+        group or room) without logging into the owner's notification mirror."""
+        try:
+            await self._channel.send(target, text)
+        except Exception as e:
+            logger.exception("Outbox: failed to send target message (target=%s)", target)
+            return SendOutcome(ok=False, error=str(e) or type(e).__name__)
+        return SendOutcome(ok=True)
+
+    async def send_to_target_media(
+        self,
+        target: str,
+        kind: str,
+        payload: bytes,
+        caption: str | None = None,
+        *,
+        filename: str | None = None,
+        mime_type: str | None = None,
+        kept: tuple[str, str] | None = None,
+    ) -> SendOutcome:
+        """Send media to a specific channel-native chat/target (e.g. a
+        household group) without sending to the owner's private DM."""
+        try:
+            att_id = await self._channel.send_media(
+                target,
+                kind,
+                payload,
+                caption,
+                filename=filename,
+                mime_type=mime_type,
+            )
+        except Exception as e:
+            logger.exception("Outbox: failed to send target media (target=%s)", target)
+            return SendOutcome(ok=False, error=str(e) or type(e).__name__)
+        if kept is not None and att_id:
+            await self._link(kept[0], att_id)
+        return SendOutcome(ok=True)
+
     async def notify_owner_media(
         self,
         kind: str,

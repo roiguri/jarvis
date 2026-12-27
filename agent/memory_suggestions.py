@@ -49,7 +49,7 @@ NOT_SHOWN = (
     "(not shown: HEARTBEAT.md, heartbeat/ task notes, daily/ logs — the heartbeat's own files)"
 )
 # Already in the turn's system prompt; listed here, not repeated.
-CORE_ORDER = ["SOUL.md", "USER.md", "MEMORY.md"]
+CORE_ORDER = ["SOUL.md", "USER.md", "MEMORY.md", "HOUSEHOLD.md"]
 
 TOOL_ARG_VALUE_CAP = 80
 TOOL_ARGS_TOTAL_CAP = 140

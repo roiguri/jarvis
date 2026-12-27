@@ -87,14 +87,24 @@ class TelegramConfirmationUI(ConfirmationUI):
     async def handle_callback(self, update: Update, context) -> None:
         """PTB CallbackQueryHandler entry point."""
         query = update.callback_query
-        await query.answer()
-
         data = query.data or ""
         if ":" not in data:
+            await query.answer()
             return
         action_type, callback_id = data.split(":", 1)
 
         if self._store is None:
+            await query.answer()
             logger.error("Confirmation store not bound; cannot resolve %s", callback_id)
             return
-        await self._store.resolve(callback_id, confirmed=(action_type == "confirm"))
+        from_user = query.from_user
+        resolver_is_owner = from_user is not None and self._channel.authorize(str(from_user.id))
+        handled = await self._store.resolve(
+            callback_id,
+            confirmed=(action_type == "confirm"),
+            resolver_is_owner=resolver_is_owner,
+        )
+        if not handled and not resolver_is_owner:
+            await query.answer("Only the owner can approve this.", show_alert=True)
+        else:
+            await query.answer()

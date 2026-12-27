@@ -28,9 +28,11 @@ class At:
 
 @dataclass(frozen=True)
 class Send:
-    """Deliver fixed text to the owner. No model involved."""
+    """Deliver fixed text to the owner (or a stamped household target). No model involved."""
 
     text: str
+    channel: str | None = None
+    reply_target: str | None = None
 
 
 @dataclass(frozen=True)
@@ -54,6 +56,8 @@ class Trigger:
     # Set by code that creates triggers it may later replace or cancel
     # (e.g. "arbox:<class>:brief"): at most one stored trigger per key.
     key: str | None = None
+    actor_id: str | None = None
+    tier: str | None = None
 
     def to_dict(self) -> dict:
         if isinstance(self.action, Turn):
@@ -61,7 +65,12 @@ class Trigger:
             if self.action.task is not None:
                 action["turn"]["task"] = self.action.task
         else:
-            action = {"send": {"text": self.action.text}}
+            send_d = {"text": self.action.text}
+            if self.action.channel is not None:
+                send_d["channel"] = self.action.channel
+            if self.action.reply_target is not None:
+                send_d["reply_target"] = self.action.reply_target
+            action = {"send": send_d}
         d = {
             "id": self.id,
             "when": {"at": self.when.instant.isoformat()},
@@ -72,6 +81,10 @@ class Trigger:
             d["parent"] = self.parent
         if self.key is not None:
             d["key"] = self.key
+        if self.actor_id is not None:
+            d["actor_id"] = self.actor_id
+        if self.tier is not None:
+            d["tier"] = self.tier
         return d
 
     @classmethod
@@ -85,7 +98,12 @@ class Trigger:
         if "turn" in raw:
             action: Send | Turn = Turn(raw["turn"]["instruction"], raw["turn"].get("task"))
         else:
-            action = Send(raw["send"]["text"])
+            s = raw["send"]
+            action = Send(
+                s["text"],
+                channel=s.get("channel"),
+                reply_target=s.get("reply_target"),
+            )
         return cls(
             id=d["id"],
             when=At(instant),
@@ -93,4 +111,6 @@ class Trigger:
             origin=d.get("origin", ORIGIN_OWNER),
             parent=d.get("parent"),
             key=d.get("key"),
+            actor_id=d.get("actor_id"),
+            tier=d.get("tier"),
         )

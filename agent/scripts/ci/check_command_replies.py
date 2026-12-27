@@ -163,6 +163,7 @@ def _seed(scratch: str) -> None:
 
 
 def _run_cases() -> list[str]:
+    import principals
     from gateway.base import InboundMessage
     from gateway.commands import list_commands, try_handle_command
     from gateway.commands.format import check_reply
@@ -180,7 +181,11 @@ def _run_cases() -> list[str]:
 
     for line, mode in CASES:
         inbound = InboundMessage(
-            user_id=1, chat_id=1, thread_id="check_command_replies", user_text=line
+            user_id=1,
+            chat_id=1,
+            thread_id="check_command_replies",
+            user_text=line,
+            caller=principals.OWNER_CALLER,
         )
         reply = asyncio.run(try_handle_command(inbound))
         if not isinstance(reply, str) or not reply.strip():

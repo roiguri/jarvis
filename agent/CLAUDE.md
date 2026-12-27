@@ -1,6 +1,6 @@
 # agent/
 
-Stateful, proactive single-user AI assistant (hand-rolled LangGraph `StateGraph` over Google Gemini), serving **Telegram** and **`jarvis-app`** over a channel-decoupled gateway.
+Stateful, proactive personal AI assistant with Household Mode (`owner` + `household`, hand-rolled LangGraph `StateGraph` over Google Gemini), serving **Telegram** and **`jarvis-app`** over a channel-decoupled gateway.
 Monorepo boundaries, commit format, and privacy policy live in root [`CLAUDE.md`](../CLAUDE.md).
 
 This file is for coding-agent sessions only — it lives in `/app/jarvis_code/agent/` and is **not visible to Jarvis** (`_get_safe_path()` sandboxes memory tools to `/app/jarvis_memory/`).
@@ -30,18 +30,18 @@ for f in scripts/ci/check_*.py; do venv/bin/python "$f"; done   # Component CI g
 
 On the host, runtime state lives outside the repo under `$JARVIS_ROOT` (`/app` in prod, `/app/jarvis_staging` in staging) and is split by who mutates it (full access model in [`MEMORY.md`](../docs/agent/architecture/MEMORY.md)):
 
-- **`$JARVIS_ROOT/jarvis_memory/`** — **only genuine memory** (Markdown the agent reads *and* mutates via memory tools: `SOUL.md`, `USER.md`, `MEMORY.md`, `HEARTBEAT.md`, `heartbeat/*.md`, `daily/daily_YYYY-MM-DD.md`, topic `*.md`). Sole exception: `threads.sqlite*` (LangGraph owns the path; deny-listed from memory tools).
+- **`$JARVIS_ROOT/jarvis_memory/`** — **only genuine memory** (Markdown the agent reads *and* mutates via memory tools: `SOUL.md`, `USER.md`, `HOUSEHOLD.md`, `shared/*.md`, `MEMORY.md`, `HEARTBEAT.md`, `heartbeat/*.md`, `daily/daily_YYYY-MM-DD.md`, topic `*.md`). Sole exception: `threads.sqlite*` (LangGraph owns the path; deny-listed from memory tools).
 - **`agent/prompts/`** (in repo) — **code/deploy only** (`AGENTS.md`, `heartbeat.md`), outside the memory sandbox.
 - **`$JARVIS_ROOT/jarvis_data/<tool>/`** — **tool-opaque state** (never `read_memory`'d: `fitness/`, `collections/`, `triggers/triggers.json`, `agent/mirror_cursor.json`, `observability/telemetry.sqlite`, `episodes/episodes.sqlite`, `files/files.sqlite`, `dream/state.json`, `web/tmp/`, `logs/notifications.jsonl`).
 - **`$JARVIS_ROOT/jarvis_files/`** — **stored file bytes** (`<h[0:2]>/<h[2:4]>/<sha256>`, outside deploy snapshots); index lives in `jarvis_data/files/files.sqlite`, everything else passes file ids.
-- **`$JARVIS_ROOT/secrets/.env`** — API keys and tokens (**NEVER READ**).
+- **`$JARVIS_ROOT/secrets/`** — `.env` (API keys/tokens, **NEVER READ**) and optional `principals.yaml` (owner/household identity map, `chmod 600`, outside memory sandbox and git).
 
 ## Where to Add X
 
 | Task | Where & Key Invariants |
 |------|------------------------|
-| Add a tool or skill | `tools/core/` (always-on) or `tools/<skill>/` (activatable); decorate `@tool_register(namespace=..., destructive=...)` above `@tool` (auto-discovered). New skill = dir + `SKILL.md` (`name`/`description` frontmatter + optional rules body). Sub-skill = `tools/<parent>/<child>/` imported by parent `__init__.py` with `namespace="<parent>/<child>"`. See [`RUNTIME.md`](../docs/agent/architecture/RUNTIME.md). |
-| Add an external MCP server | Add a declarative entry to `tools/mcp/servers.yaml` (`transport`, `url_env`, `token_env`, `description`, optional `tool_prefix` / `scopes` / `confirm_tools`) and document env vars in `.env.example`. Loaded lazily & refreshed by `tools/registry.py`. See [`RUNTIME.md`](../docs/agent/architecture/RUNTIME.md). |
+| Add a tool or skill | `tools/core/` (always-on) or `tools/<skill>/` (activatable); decorate `@tool_register(namespace=..., destructive=..., owner_only=...)` above `@tool` (auto-discovered). New skill = dir + `SKILL.md` (`name`/`description` frontmatter + optional rules body). Sub-skill = `tools/<parent>/<child>/` imported by parent `__init__.py` with `namespace="<parent>/<child>"`. See [`RUNTIME.md`](../docs/agent/architecture/RUNTIME.md). |
+| Add an external MCP server | Add a declarative entry to `tools/mcp/servers.yaml` (`transport`, `url_env`, `token_env`, `description`, optional `tool_prefix` / `scopes` / `owner_only` / `confirm_tools`) and document env vars in `.env.example`. Loaded lazily & refreshed by `tools/registry.py`. See [`RUNTIME.md`](../docs/agent/architecture/RUNTIME.md). |
 | Add a channel | New dir `gateway/channels/<channel>/` implementing `Channel`; register in `gateway/factory.py`. No tool/agent edits. See [`GATEWAY.md`](../docs/agent/architecture/GATEWAY.md). |
 | Add a slash command | `async def` handler in `gateway/commands/handlers.py` with `@command(name, description)`. Format replies with `gateway/commands/format.py` (never hand-rolled markdown) and add a case to `scripts/ci/check_command_replies.py`. See [`GATEWAY.md`](../docs/agent/architecture/GATEWAY.md). |
 | Add an app surface | New module under `gateway/apps/` registering `AppSpec`, imported in `gateway/apps/specs.py`. Wrap blocking I/O in `asyncio.to_thread`; raise only `AppNotFound`/`AppInvalidRequest` for caller faults. See [`GATEWAY.md`](../docs/agent/architecture/GATEWAY.md). |

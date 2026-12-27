@@ -418,16 +418,32 @@ async def main() -> None:
     trim_log(NOTIFICATION_LOG)
     logger.info("Log trimmed: %s", NOTIFICATION_LOG)
 
-    async def on_confirmation_outcome(system_text: str, thread_id: str, outbox: Outbox) -> None:
+    async def on_confirmation_outcome(
+        system_text: str,
+        thread_id: str,
+        outbox: Outbox,
+        *,
+        caller=None,
+        reply_target: str | None = None,
+        channel: str | None = None,
+    ) -> None:
         """Feed a resolved confirmation back through the agent on the ORIGIN
-        channel's thread so Jarvis acknowledges it conversationally there, then
-        reply via that channel's outbox. thread_id/outbox are the origin
-        channel's, supplied by its confirmation store."""
+        thread with its caller and channel preserved, then reply to that origin surface."""
         try:
-            reply = await run_owner_turn(system_text, thread_id, input_role="system")
+            reply = await run_owner_turn(
+                system_text,
+                thread_id,
+                channel=channel,
+                input_role="system",
+                caller=caller,
+                reply_target=reply_target,
+            )
             if reply:
-                # Conversational reply, already in the episode store — no notification event.
-                await outbox.notify_owner(reply)
+                if caller is not None and not caller.is_owner and reply_target:
+                    await outbox.send_to_target(reply_target, reply)
+                else:
+                    # Conversational reply, already in the episode store — no notification event.
+                    await outbox.notify_owner(reply)
         except Exception:
             logger.exception("Failed to deliver confirmation outcome")
 

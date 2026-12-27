@@ -500,7 +500,7 @@ def trakt_remove_item(
         return format_trakt_error(exc)
 
 
-@tool_register(namespace="media/trakt")
+@tool_register(namespace="media/trakt", owner_only=True)
 @tool
 def trakt_authorize() -> str:
     """Start Trakt OAuth Device Code authorization from chat. Returns the

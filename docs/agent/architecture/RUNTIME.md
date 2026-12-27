@@ -356,7 +356,11 @@ Every Gemini call in Jarvis — the agent loop (`user`, `heartbeat`, `dream` sco
 
 ## Concurrency
 
-`active_skills` lives in the SQLite checkpoint. The only race is **a heartbeat tick mutating a checkpoint while a user turn for the same thread is mid-flight**. The threads are distinct (`heartbeat` vs `owner`), so cross-thread checkpoint contention is not a concern; intra-thread concurrency is serialized by running one turn per thread at a time (the owner-turn lock in [main.py](../../../agent/main.py) and `TURN_LOCK` in [heartbeat.py](../../../agent/heartbeat.py)). The broader heartbeat ↔ user concurrency model (skip/defer/interrupt, checkpoint injection for heartbeat-initiated conversations) is specified in [ARCHITECTURE_PLAN.md](../../archive/agent/ARCHITECTURE_PLAN.md) "Concurrency Model" and is not re-derived here.
+`active_skills` lives in the SQLite checkpoint. Threads are distinct (`heartbeat`, `owner`, `household`, `household:<room>`); intra-thread concurrency is serialized by per-`thread_id` locks (`_lock_for(thread_id)` in [main.py](../../../agent/main.py)) and `TURN_LOCK` in [heartbeat.py](../../../agent/heartbeat.py), while distinct threads run concurrently and `clear_thread()` routes through `SqliteSaver.delete_thread()`. Non-owner threads skip compaction and clear checkpoint state after configurable `idle_reset_minutes` (default 10 min).
+
+### Caller-tier visibility (`owner_only`)
+
+Tools (`@tool_register(..., owner_only=True)`) and dynamic MCP skills (`owner_only: true` in `servers.yaml`) may opt into `owner_only`. `tools/registry.py` enforces this centrally in `skill_namespaces()` and `_visible()`, covering prompt advertisement (`compact_skill_list`), lazy activation (`activate_skill`), LLM binding (`get_tools`), and execution (`_tool_node` via `find`).
 
 ---
 

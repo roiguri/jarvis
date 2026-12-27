@@ -127,4 +127,6 @@ class AppConfirmationUI(ConfirmationUI):
             return
         # The tap names its own message — the only handle a restart cannot lose.
         self._message_ids[callback_id] = message_id
-        await self._store.resolve(callback_id, confirmed=(action_id == "confirm"))
+        await self._store.resolve(
+            callback_id, confirmed=(action_id == "confirm"), resolver_is_owner=True
+        )

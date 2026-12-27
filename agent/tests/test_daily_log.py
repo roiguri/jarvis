@@ -180,12 +180,19 @@ def test_the_morning_job_runs_once_a_day_and_catches_up(model, fake_outbox, monk
 
 def test_logs_shows_a_finished_days_log_and_today_so_far(model):
     import main
+    import principals
     from gateway.base import InboundMessage
 
     def run(text):
         return asyncio.run(
             main.process_inbound_message(
-                InboundMessage(user_id=1, chat_id=1, thread_id=OWNER_THREAD_ID, user_text=text)
+                InboundMessage(
+                    user_id=1,
+                    chat_id=1,
+                    thread_id=OWNER_THREAD_ID,
+                    user_text=text,
+                    caller=principals.OWNER_CALLER,
+                )
             )
         )
 
@@ -250,6 +257,7 @@ def test_the_weekly_job_runs_on_sunday_and_catches_up_without_clobbering_daily(
 
 def test_dream_week_command_runs_weekly_review_and_conforms_to_layout(monkeypatch):
     import main
+    import principals
     from gateway.base import InboundMessage
     from gateway.commands.format import check_reply
 
@@ -262,7 +270,13 @@ def test_dream_week_command_runs_weekly_review_and_conforms_to_layout(monkeypatc
     monkeypatch.setattr(dream, "run_weekly", fake_run_weekly)
     reply = asyncio.run(
         main.process_inbound_message(
-            InboundMessage(user_id=1, chat_id=1, thread_id=OWNER_THREAD_ID, user_text="/dream week")
+            InboundMessage(
+                user_id=1,
+                chat_id=1,
+                thread_id=OWNER_THREAD_ID,
+                user_text="/dream week",
+                caller=principals.OWNER_CALLER,
+            )
         )
     )
     assert len(seen) == 1

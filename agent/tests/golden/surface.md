@@ -5,52 +5,52 @@ of the compact JSON schemas.
 
 ## user
 
-Always on: 10 tools, ≈2144 tokens — activate_skill, delete_memory, list_memory, manage_heartbeat_task, manage_trigger, open_file, read_memory, search_history, send_form, write_memory
+Always on: 10 tools, ≈2147 tokens — activate_skill, delete_memory, list_memory, manage_heartbeat_task, manage_trigger, open_file, read_memory, search_history, send_form, write_memory
 
 | Active skill | Tools | Tokens | Added |
 |---|---|---|---|
-| collections | 15 | ≈3913 | +5 tools, ≈+1769 |
-| cookbook | 13 | ≈3599 | +3 tools, ≈+1455 |
-| files | 13 | ≈2631 | +3 tools, ≈+487 |
-| fitness | 10 | ≈2144 | +0 tools, ≈+0 |
-| fitness/logging | 15 | ≈3362 | +5 tools, ≈+1218 |
-| fitness/plans | 15 | ≈3034 | +5 tools, ≈+890 |
-| fitness/schedule | 13 | ≈2431 | +3 tools, ≈+287 |
-| github | 18 | ≈2860 | +8 tools, ≈+716 |
-| google_health | 13 | ≈2691 | +3 tools, ≈+547 |
-| media | 10 | ≈2144 | +0 tools, ≈+0 |
-| media/jellyseerr | 13 | ≈2423 | +3 tools, ≈+279 |
-| media/prowlarr | 11 | ≈2240 | +1 tools, ≈+96 |
-| media/radarr | 21 | ≈3130 | +11 tools, ≈+986 |
-| media/sonarr | 21 | ≈3173 | +11 tools, ≈+1029 |
-| media/system | 12 | ≈2310 | +2 tools, ≈+166 |
-| media/trakt | 18 | ≈3006 | +8 tools, ≈+862 |
-| travel | 16 | ≈6116 | +6 tools, ≈+3972 |
-| weather | 11 | ≈2544 | +1 tools, ≈+400 |
-| web | 12 | ≈2509 | +2 tools, ≈+365 |
+| collections | 15 | ≈3916 | +5 tools, ≈+1769 |
+| cookbook | 13 | ≈3603 | +3 tools, ≈+1456 |
+| files | 13 | ≈2635 | +3 tools, ≈+488 |
+| fitness | 10 | ≈2147 | +0 tools, ≈+0 |
+| fitness/logging | 15 | ≈3365 | +5 tools, ≈+1218 |
+| fitness/plans | 15 | ≈3037 | +5 tools, ≈+890 |
+| fitness/schedule | 13 | ≈2434 | +3 tools, ≈+287 |
+| github | 18 | ≈2864 | +8 tools, ≈+717 |
+| google_health | 13 | ≈2694 | +3 tools, ≈+547 |
+| media | 10 | ≈2147 | +0 tools, ≈+0 |
+| media/jellyseerr | 13 | ≈2426 | +3 tools, ≈+279 |
+| media/prowlarr | 11 | ≈2244 | +1 tools, ≈+97 |
+| media/radarr | 21 | ≈3134 | +11 tools, ≈+987 |
+| media/sonarr | 21 | ≈3177 | +11 tools, ≈+1030 |
+| media/system | 12 | ≈2314 | +2 tools, ≈+167 |
+| media/trakt | 18 | ≈3010 | +8 tools, ≈+863 |
+| travel | 16 | ≈6119 | +6 tools, ≈+3972 |
+| weather | 11 | ≈2548 | +1 tools, ≈+401 |
+| web | 12 | ≈2513 | +2 tools, ≈+366 |
 
 ## heartbeat
 
-Always on: 11 tools, ≈2459 tokens — activate_skill, delete_memory, heartbeat_respond, list_memory, manage_heartbeat_task, manage_trigger, open_file, read_memory, search_history, send_form, write_memory
+Always on: 11 tools, ≈2462 tokens — activate_skill, delete_memory, heartbeat_respond, list_memory, manage_heartbeat_task, manage_trigger, open_file, read_memory, search_history, send_form, write_memory
 
 | Active skill | Tools | Tokens | Added |
 |---|---|---|---|
-| collections | 16 | ≈4228 | +5 tools, ≈+1769 |
-| cookbook | 14 | ≈3914 | +3 tools, ≈+1455 |
-| files | 14 | ≈2946 | +3 tools, ≈+487 |
-| fitness | 11 | ≈2459 | +0 tools, ≈+0 |
-| fitness/logging | 16 | ≈3677 | +5 tools, ≈+1218 |
-| fitness/plans | 16 | ≈3349 | +5 tools, ≈+890 |
-| fitness/schedule | 14 | ≈2746 | +3 tools, ≈+287 |
-| github | 19 | ≈3175 | +8 tools, ≈+716 |
-| google_health | 14 | ≈3006 | +3 tools, ≈+547 |
-| media | 11 | ≈2459 | +0 tools, ≈+0 |
-| media/jellyseerr | 14 | ≈2738 | +3 tools, ≈+279 |
-| media/prowlarr | 12 | ≈2555 | +1 tools, ≈+96 |
-| media/radarr | 22 | ≈3445 | +11 tools, ≈+986 |
-| media/sonarr | 22 | ≈3488 | +11 tools, ≈+1029 |
-| media/system | 13 | ≈2625 | +2 tools, ≈+166 |
-| media/trakt | 19 | ≈3321 | +8 tools, ≈+862 |
-| travel | 17 | ≈6431 | +6 tools, ≈+3972 |
-| weather | 12 | ≈2859 | +1 tools, ≈+400 |
-| web | 13 | ≈2824 | +2 tools, ≈+365 |
+| collections | 16 | ≈4231 | +5 tools, ≈+1769 |
+| cookbook | 14 | ≈3918 | +3 tools, ≈+1456 |
+| files | 14 | ≈2950 | +3 tools, ≈+488 |
+| fitness | 11 | ≈2462 | +0 tools, ≈+0 |
+| fitness/logging | 16 | ≈3680 | +5 tools, ≈+1218 |
+| fitness/plans | 16 | ≈3352 | +5 tools, ≈+890 |
+| fitness/schedule | 14 | ≈2749 | +3 tools, ≈+287 |
+| github | 19 | ≈3179 | +8 tools, ≈+717 |
+| google_health | 14 | ≈3009 | +3 tools, ≈+547 |
+| media | 11 | ≈2462 | +0 tools, ≈+0 |
+| media/jellyseerr | 14 | ≈2741 | +3 tools, ≈+279 |
+| media/prowlarr | 12 | ≈2559 | +1 tools, ≈+97 |
+| media/radarr | 22 | ≈3449 | +11 tools, ≈+987 |
+| media/sonarr | 22 | ≈3492 | +11 tools, ≈+1030 |
+| media/system | 13 | ≈2629 | +2 tools, ≈+167 |
+| media/trakt | 19 | ≈3325 | +8 tools, ≈+863 |
+| travel | 17 | ≈6434 | +6 tools, ≈+3972 |
+| weather | 12 | ≈2863 | +1 tools, ≈+401 |
+| web | 13 | ≈2828 | +2 tools, ≈+366 |

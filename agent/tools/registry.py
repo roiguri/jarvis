@@ -33,6 +33,7 @@ class RegisteredTool:
     namespace: str
     destructive: bool
     scopes: tuple[str, ...] | None = None  # None = any scope
+    owner_only: bool = False
 
 
 # name -> RegisteredTool. Populated by @tool_register side-effects at import
@@ -43,6 +44,8 @@ _REGISTRY_LOCK = threading.Lock()
 # namespace -> (description, instructions) for dynamic skills registered without
 # a static tools/<namespace>/SKILL.md file.
 _DYNAMIC_SKILL_META: dict[str, tuple[str, str]] = {}
+# Dynamic skill namespaces restricted to owner turns (evaluated even before lazy load).
+_DYNAMIC_SKILL_OWNER_ONLY: set[str] = set()
 
 
 @dataclass
@@ -67,6 +70,7 @@ def register_dynamic_skill(
     loader: Callable[[], list[RegisteredTool]] | None = None,
     refresh_ttl_s: float = 3600.0,
     retry_backoff_s: float = 60.0,
+    owner_only: bool = False,
 ) -> None:
     """Register metadata (and optional lazy loader) for a dynamic skill namespace.
 
@@ -82,6 +86,10 @@ def register_dynamic_skill(
             f"Cannot register dynamic skill {namespace!r}: collides with static skill namespace"
         )
     _DYNAMIC_SKILL_META[namespace] = (description.strip(), instructions.strip())
+    if owner_only:
+        _DYNAMIC_SKILL_OWNER_ONLY.add(namespace)
+    else:
+        _DYNAMIC_SKILL_OWNER_ONLY.discard(namespace)
     if loader is not None:
         _DYNAMIC_LOADERS[namespace] = _DynamicLoader(
             loader=loader,
@@ -182,6 +190,7 @@ def tool_register(
     namespace: str,
     destructive: bool = False,
     scopes: tuple[str, ...] | None = None,
+    owner_only: bool = False,
 ):
     """Record a ``@tool``-decorated BaseTool in the registry.
 
@@ -195,7 +204,8 @@ def tool_register(
 
     ``scopes`` restricts which turn scopes may bind the tool: ``None`` (the
     default) means any scope; ``("heartbeat",)`` binds the tool only on
-    heartbeat turns. Namespace activation still applies on top.
+    heartbeat turns. ``owner_only`` hides and blocks the tool on non-owner
+    caller turns. Namespace activation still applies on top.
     """
 
     def _wrap(t: BaseTool) -> BaseTool:
@@ -207,18 +217,19 @@ def tool_register(
         existing = _REGISTRY.get(t.name)
         if existing is not None:
             # Module re-import (idempotent). Guard against conflicting metadata.
-            if (existing.namespace, existing.destructive, existing.scopes) != (
+            if (existing.namespace, existing.destructive, existing.scopes, existing.owner_only) != (
                 namespace,
                 destructive,
                 scopes,
+                owner_only,
             ):
                 raise ValueError(
                     f"Tool {t.name!r} re-registered with different metadata: "
-                    f"{(existing.namespace, existing.destructive, existing.scopes)} != "
-                    f"{(namespace, destructive, scopes)}"
+                    f"{(existing.namespace, existing.destructive, existing.scopes, existing.owner_only)} != "
+                    f"{(namespace, destructive, scopes, owner_only)}"
                 )
             return t
-        _REGISTRY[t.name] = RegisteredTool(t, namespace, destructive, scopes)
+        _REGISTRY[t.name] = RegisteredTool(t, namespace, destructive, scopes, owner_only)
         return t
 
     return _wrap
@@ -230,33 +241,54 @@ def _parent_of(ns: str) -> str | None:
     return ns.split("/", 1)[0] if "/" in ns else None
 
 
-def _visible(entry: RegisteredTool, scope: str | None, active_skills: set[str] | None) -> bool:
+def _is_non_owner(caller_tier: str | None) -> bool:
+    return caller_tier is not None and caller_tier != "owner"
+
+
+def _visible(
+    entry: RegisteredTool,
+    scope: str | None,
+    active_skills: set[str] | None,
+    caller_tier: str | None = None,
+) -> bool:
     """Core tools are always bound; a skill tool is bound only when its
-    namespace is in active_skills. A tool registered with ``scopes`` is
-    additionally bound only when the turn's scope is in that tuple."""
+    namespace is in active_skills. ``scopes`` restricts by turn scope and
+    ``owner_only`` hides/blocks the tool for non-owner callers."""
     if entry.scopes is not None and scope not in entry.scopes:
+        return False
+    if (entry.owner_only or entry.namespace in _DYNAMIC_SKILL_OWNER_ONLY) and _is_non_owner(
+        caller_tier
+    ):
         return False
     if entry.namespace == CORE_NAMESPACE:
         return True
     return entry.namespace in (active_skills or set())
 
 
-def get_tools(scope: str | None = None, active_skills: set[str] | None = None) -> list[BaseTool]:
+def get_tools(
+    scope: str | None = None,
+    active_skills: set[str] | None = None,
+    *,
+    caller_tier: str | None = None,
+) -> list[BaseTool]:
     """Tools to bind for this turn: all core tools plus the tools of every
-    currently-active skill, minus tools whose ``scopes`` excludes this turn's
-    scope (tools registered without ``scopes`` — all of them today — bind in
-    any scope)."""
-    return [e.tool for e in list(_REGISTRY.values()) if _visible(e, scope, active_skills)]
+    currently-active skill, filtered by ``scopes`` and ``owner_only``."""
+    return [
+        e.tool for e in list(_REGISTRY.values()) if _visible(e, scope, active_skills, caller_tier)
+    ]
 
 
 def find(
-    name: str, scope: str | None = None, active_skills: set[str] | None = None
+    name: str,
+    scope: str | None = None,
+    active_skills: set[str] | None = None,
+    *,
+    caller_tier: str | None = None,
 ) -> BaseTool | None:
-    """Resolve a tool call by name, honoring activation and scope. Returns
-    None if the tool's skill is not active — the caller turns that into a
-    ToolMessage telling the model to activate the skill first."""
+    """Resolve a tool call by name, honoring activation, scope, and caller tier.
+    Returns None if the tool's skill is not active or disallowed."""
     e = _REGISTRY.get(name)
-    if e is None or not _visible(e, scope, active_skills):
+    if e is None or not _visible(e, scope, active_skills, caller_tier):
         return None
     return e.tool
 
@@ -321,7 +353,12 @@ def _skill_meta(namespace: str) -> tuple[str, str]:
     return str(meta.get("description", "")).strip(), body
 
 
-def compact_skill_list(scope: str | None = None, active_skills: set[str] | None = None) -> str:
+def compact_skill_list(
+    scope: str | None = None,
+    active_skills: set[str] | None = None,
+    *,
+    caller_tier: str | None = None,
+) -> str:
     """The prompt skill block, sourced from each skill's SKILL.md:
 
     - one ``- <ns>: <description>`` line per top-level skill (always);
@@ -334,7 +371,7 @@ def compact_skill_list(scope: str | None = None, active_skills: set[str] | None 
       heading (inactive skills cost only their one-liner).
     """
     active = sorted(active_skills) if active_skills else []
-    all_ns = sorted(skill_namespaces())
+    all_ns = sorted(skill_namespaces(scope=scope, caller_tier=caller_tier))
     top = [n for n in all_ns if "/" not in n]
     children: dict[str, list[str]] = {}
     for n in all_ns:
@@ -412,13 +449,19 @@ def registered_counts() -> tuple[int, int, int]:
     return core, skill, len(namespaces)
 
 
-def skill_namespaces() -> set[str]:
-    """All activatable skill namespaces: every registered non-core namespace,
-    every dynamic skill namespace, plus every derived parent. A parent (e.g.
-    ``media``) owns no tools of its own but is a valid activate_skill target —
-    it expands its sub-skills in the prompt as a discovery aid."""
-    leaves = {e.namespace for e in list(_REGISTRY.values()) if e.namespace != CORE_NAMESPACE} | set(
-        _DYNAMIC_SKILL_META.keys()
-    )
+def skill_namespaces(*, scope: str | None = None, caller_tier: str | None = None) -> set[str]:
+    """All activatable skill namespaces visible to ``(scope, caller_tier)``:
+    every static non-core namespace with at least one visible tool, every
+    visible dynamic skill namespace, plus every derived parent."""
+    non_owner = _is_non_owner(caller_tier)
+    leaves = {
+        e.namespace
+        for e in list(_REGISTRY.values())
+        if e.namespace != CORE_NAMESPACE
+        and (scope is None or e.scopes is None or scope in e.scopes)
+        and not (e.owner_only and non_owner)
+    }
+    dyn = {ns for ns in _DYNAMIC_SKILL_META if not (non_owner and ns in _DYNAMIC_SKILL_OWNER_ONLY)}
+    leaves |= dyn
     parents = {p for ns in leaves if (p := _parent_of(ns))}
     return leaves | parents

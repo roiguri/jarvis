@@ -45,6 +45,7 @@ class MCPServerSpec:
     command: str | None = None
     args: tuple[str, ...] = ()
     scopes: tuple[str, ...] | None = None
+    owner_only: bool = False
     confirm_tools: frozenset[str] = field(default_factory=frozenset)
     confirm_destructive_hint: bool = True
     refresh_ttl_s: float = DEFAULT_REFRESH_TTL_S
@@ -136,6 +137,7 @@ def load_server_specs(
             command=str(command) if command else None,
             args=tuple(str(a) for a in (cfg.get("args") or [])),
             scopes=scopes,
+            owner_only=bool(cfg.get("owner_only", False)),
             confirm_tools=confirm_tools,
             confirm_destructive_hint=bool(cfg.get("confirm_destructive_hint", True)),
             refresh_ttl_s=float(cfg.get("refresh_ttl_s", DEFAULT_REFRESH_TTL_S)),
@@ -226,6 +228,7 @@ def _wrap_mcp_tool(
         namespace=spec.namespace,
         destructive=destructive,
         scopes=spec.scopes,
+        owner_only=spec.owner_only,
     )
 
 
@@ -282,6 +285,7 @@ class MCPManager:
                 loader=_loader,
                 refresh_ttl_s=spec.refresh_ttl_s,
                 retry_backoff_s=spec.retry_backoff_s,
+                owner_only=spec.owner_only,
             )
         return sorted(self._specs.keys())
 

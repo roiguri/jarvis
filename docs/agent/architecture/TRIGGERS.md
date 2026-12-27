@@ -36,7 +36,9 @@ trigger whose run created it, `heartbeat` for an hourly tick, or the gated
 task's name for `code`; it's absent for chat. A wake's `turn` may name a `task`,
 whose HEARTBEAT.md block its turn is shown. `key` is set by code that may later
 replace or cancel what it created; at most one stored trigger has a given key.
-Rows written before these fields existed read as `owner`.
+Household reminders additionally stamp `Send.channel` + `Send.reply_target` and
+`Trigger.actor_id` + `Trigger.tier = "household"`. Rows written before these
+fields existed read as `owner`.
 
 ## Modules
 
@@ -81,6 +83,14 @@ manage_trigger(create) ── store.add ── scheduler.arm ──► DateTrigg
   broken one is reported rather than re-run. Only a failed delivery is retried,
   as a plain send of the text the turn wrote. Details: [HEARTBEAT.md](HEARTBEAT.md),
   "Scheduled wakes".
+- **Household scoping:** Household callers (`tier == "household"`) cannot create
+  `Turn` wakes (owner-only), see only `tier == "household"` entries in `list`,
+  and cannot cancel owner triggers. Household `Send` reminders require an origin
+  `channel` + `reply_target` (failing closed if absent); on fire, `runner.py`
+  delivers via `outbox_for(channel).send_to_target(reply_target, text)` (catching
+  missing-channel `RuntimeError` into the normal retry/drop loop) and records an
+  attributed `episodes.sqlite` row for `home_today()` without mirroring into the
+  owner's private `pending_mirrors`.
 - **Rows are parsed on read.** A row the code can't read is skipped with a
   warning, but a later write keeps it in the file rather than dropping it. A
   file that isn't valid JSON at all is moved aside to `triggers.json.corrupt-<ts>`

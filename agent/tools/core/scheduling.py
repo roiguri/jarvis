@@ -82,6 +82,9 @@ def manage_trigger(
         instruction: Wake instruction (creates a wake).
         trigger_id: ID from 'list' (required for cancel).
     """
+    caller = turn_context.current_caller()
+    is_household = caller is not None and not caller.is_owner
+
     if action == "create":
         if not at or bool(message) == bool(instruction):
             return "Error: create requires `at` and exactly one of `message` or `instruction`."
@@ -99,6 +102,11 @@ def manage_trigger(
 
         origin, parent, refusal = _creator()
         if instruction:
+            if is_household:
+                return (
+                    "Error: scheduled wakes (background turns) are available to the owner only. "
+                    "Use `message` to schedule a reminder instead."
+                )
             if refusal:
                 return refusal
             if origin == ORIGIN_JARVIS:
@@ -114,10 +122,29 @@ def manage_trigger(
                     )
             act, kind, body = Turn(instruction), "Wake", instruction
         else:
-            act, kind, body = Send(message), "Reminder", message
+            if is_household:
+                origin_ch = turn_context.current_channel()
+                origin_rt = turn_context.current_reply_target()
+                if not origin_ch or not origin_rt:
+                    return (
+                        "Error: cannot schedule a household reminder without an origin "
+                        "channel and reply target."
+                    )
+                act = Send(message, channel=origin_ch, reply_target=origin_rt)
+            else:
+                act = Send(message)
+            kind, body = "Reminder", message
 
         trigger_id = str(uuid.uuid4())[:8]
-        trigger = Trigger(id=trigger_id, when=At(at_dt), action=act, origin=origin, parent=parent)
+        trigger = Trigger(
+            id=trigger_id,
+            when=At(at_dt),
+            action=act,
+            origin=origin,
+            parent=parent,
+            actor_id=getattr(caller, "id", None) if is_household else None,
+            tier=getattr(caller, "tier", None) if is_household else None,
+        )
         store.add(trigger)
         logger.info(
             "manage_trigger create: id=%s kind=%s at=%s origin=%s parent=%s",
@@ -133,14 +160,17 @@ def manage_trigger(
             store.remove(trigger_id)
             return f"Error scheduling {kind.lower()}: {e}"
 
+        local_note = "" if is_household else _owner_local_note(at_dt)
         return (
-            f'{kind} [{trigger_id}] scheduled for {_local(at_dt)}{_owner_local_note(at_dt)}: "{body}". '
+            f'{kind} [{trigger_id}] scheduled for {_local(at_dt)}{local_note}: "{body}". '
             f"(Current time is {_local(datetime.now(UTC))}. "
             "Do not call manage_trigger again for this request.)"
         )
 
     elif action == "list":
         triggers = store.all_triggers()
+        if is_household:
+            triggers = [t for t in triggers if t.tier == "household"]
         if not triggers:
             return "Nothing scheduled."
         now = datetime.now(UTC)
@@ -156,9 +186,8 @@ def manage_trigger(
                 what = f'wake: "{t.action.instruction}"'
             else:
                 what = f'reminder: "{t.action.text}"'
-            lines.append(
-                f"[{t.id}] {_local(t.when.instant)}{_owner_local_note(t.when.instant)} ({due_str}) {what}"
-            )
+            local_note = "" if is_household else _owner_local_note(t.when.instant)
+            lines.append(f"[{t.id}] {_local(t.when.instant)}{local_note} ({due_str}) {what}")
         return "\n".join(lines)
 
     elif action == "cancel":
@@ -169,6 +198,8 @@ def manage_trigger(
             return (
                 f"Nothing scheduled with id '{trigger_id}'. Use action='list' to see current IDs."
             )
+        if is_household and match.tier != "household":
+            return "Error: household callers cannot cancel owner triggers."
         store.remove(trigger_id)
         scheduler.disarm(trigger_id)
         kind = "wake" if isinstance(match.action, Turn) else "reminder"
