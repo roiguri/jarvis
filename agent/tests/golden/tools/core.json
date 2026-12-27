@@ -26,7 +26,7 @@
     "destructive": true,
     "name": "delete_memory",
     "schema": {
-      "description": "Permanently delete a memory file. Requests owner confirmation (showing a content preview) before executing.\n\n    Use when a file is stale, empty, or explicitly no longer needed.\n    Protected files (cannot be deleted): SOUL.md, HEARTBEAT.md, MEMORY.md, USER.md.\n\n    Args:\n        filename: The name of the file to delete (e.g., 'old_notes.txt').",
+      "description": "Permanently delete a memory file. Requests owner confirmation (showing a content preview) before executing.\n\n    Use when a file is stale, empty, or explicitly no longer needed.\n    Protected files (cannot be deleted): SOUL.md, HEARTBEAT.md, MEMORY.md, USER.md, HOUSEHOLD.md.\n\n    Args:\n        filename: The name of the file to delete (e.g., 'old_notes.txt').",
       "name": "delete_memory",
       "parameters": {
         "properties": {

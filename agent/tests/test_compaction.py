@@ -285,12 +285,19 @@ def test_the_next_turn_sees_the_record_first(use_llm, model):
 
 def test_context_and_compact_commands(use_llm, model):
     import main
+    import principals
     from gateway.base import InboundMessage
 
     def run(text):
         return asyncio.run(
             main.process_inbound_message(
-                InboundMessage(user_id=1, chat_id=1, thread_id=T, user_text=text)
+                InboundMessage(
+                    user_id=1,
+                    chat_id=1,
+                    thread_id=T,
+                    user_text=text,
+                    caller=principals.OWNER_CALLER,
+                )
             )
         )
 

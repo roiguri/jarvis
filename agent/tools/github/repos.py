@@ -9,7 +9,7 @@ from tools.registry import tool_register
 _NOT_CONFIGURED = "GitHub is not configured (missing GITHUB_TOKEN)."
 
 
-@tool_register(namespace="github")
+@tool_register(namespace="github", owner_only=True)
 @tool
 def list_github_repositories() -> str:
     """List the GitHub repositories the authenticated user can access, most
@@ -32,7 +32,7 @@ def list_github_repositories() -> str:
         return f"Error: GitHub returned {e.response.status_code} — check GITHUB_TOKEN."
 
 
-@tool_register(namespace="github")
+@tool_register(namespace="github", owner_only=True)
 @tool
 def list_repo_pulls(repo_name: str, state: str = "open") -> str:
     """List pull requests for a repo. `repo_name` must be the full `owner/repo`
@@ -59,7 +59,7 @@ def list_repo_pulls(repo_name: str, state: str = "open") -> str:
         return f"Error: GitHub returned {e.response.status_code} for {repo_name}."
 
 
-@tool_register(namespace="github")
+@tool_register(namespace="github", owner_only=True)
 @tool
 def read_pr_details(repo_name: str, pr_number: int) -> str:
     """Read the full details of one pull request (title, state, body, branches,

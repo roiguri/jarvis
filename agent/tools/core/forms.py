@@ -66,7 +66,7 @@ def _parse_rows(rows: list) -> list[FormRow]:
     return parsed
 
 
-@tool_register(namespace="core")
+@tool_register(namespace="core", owner_only=True)
 @tool
 def send_form(
     message_text: str,

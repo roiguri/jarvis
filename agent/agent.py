@@ -237,6 +237,7 @@ _MEMORY_DIR = config.MEMORY_DIR
 _DAILY_DIR = os.path.join(_MEMORY_DIR, "daily")
 _SOUL_PATH = os.path.join(_MEMORY_DIR, "SOUL.md")
 _USER_PATH = os.path.join(_MEMORY_DIR, "USER.md")
+_HOUSEHOLD_PATH = os.path.join(_MEMORY_DIR, "HOUSEHOLD.md")
 _MEMORY_INDEX_PATH = os.path.join(_MEMORY_DIR, "MEMORY.md")
 _HEARTBEAT_MD_PATH = os.path.join(_MEMORY_DIR, "HEARTBEAT.md")
 _PROMPTS_DIR = os.path.join(os.path.dirname(__file__), "prompts")
@@ -249,7 +250,7 @@ _LIVE_PIPELINE_PROMPT_PATH = os.path.join(_PROMPTS_DIR, "live_pipeline.md")
 # the nightly consolidation's job; writes are never refused for size. The
 # prompt includes at most CORE_FILE_CEILING x the target, so a file that grows
 # unchecked (consolidation failing for days) cannot swell every call.
-CORE_FILE_TARGETS = {"USER.md": 4000, "MEMORY.md": 8000}
+CORE_FILE_TARGETS = {"USER.md": 4000, "MEMORY.md": 8000, "HOUSEHOLD.md": 4000}
 CORE_FILE_CEILING = 3
 
 
@@ -300,9 +301,20 @@ def _due_task_notes(due_tasks: list[str] | None) -> list[str]:
     return sections
 
 
-def _memory_index() -> str:
+def _memory_index(*, read_only: bool = False) -> str:
     body = _core_file("MEMORY.md", _MEMORY_INDEX_PATH)
-    return f"--- MEMORY.md (index of memory files) ---\n{body}" if body else ""
+    if not body:
+        return ""
+    suffix = " — read-only" if read_only else ""
+    return f"--- MEMORY.md (index of memory files{suffix}) ---\n{body}"
+
+
+def _household_notes(*, writable_hint: bool = False) -> str:
+    body = _core_file("HOUSEHOLD.md", _HOUSEHOLD_PATH)
+    if not body:
+        return ""
+    suffix = " (writable)" if writable_hint else ""
+    return f"--- HOUSEHOLD.md{suffix} ---\n{body}"
 
 
 _USER_FRAMING = (
@@ -311,8 +323,9 @@ _USER_FRAMING = (
 )
 _HOUSEHOLD_FRAMING = (
     "You are answering a shared household surface (not necessarily Roi personally). "
-    "Be helpful and concise in your own voice, do not assume the speaker is Roi, and "
-    "do not modify Roi's personal memory files (USER.md, MEMORY.md)."
+    "Be helpful and concise in your own voice, and do not assume the speaker is Roi. "
+    "You may freely create or update HOUSEHOLD.md and files under shared/ for shared "
+    "home info; never modify Roi's personal memory files (USER.md, MEMORY.md, SOUL.md)."
 )
 _HEARTBEAT_FRAMING = (
     "You are a scheduled background tick, not a live chat — be terse and act "
@@ -466,12 +479,18 @@ def build_system_prompt(
     if scope == "user" and is_household:
         lines.append(f"[Caller: {caller.label}]")
     envelope = "\n".join(lines)
+    user_body = _core_file("USER.md", _USER_PATH)
+    if user_body and is_household:
+        user_section = f"--- USER.md (read-only) ---\n{user_body}"
+    else:
+        user_section = user_body
     parts = [
         envelope,
         load_or_blank(_SOUL_PATH),
         load_or_blank(_AGENTS_PATH),
-        _core_file("USER.md", _USER_PATH),
-        _memory_index(),
+        user_section,
+        _household_notes(writable_hint=is_household),
+        _memory_index(read_only=is_household),
     ]
 
     if scope == "heartbeat":
@@ -509,7 +528,8 @@ def build_system_prompt(
             if voice_block:
                 parts.append(voice_block)
 
-    parts.append(registry.compact_skill_list(scope, active_skills))
+    caller_tier = getattr(caller, "tier", None)
+    parts.append(registry.compact_skill_list(scope, active_skills, caller_tier=caller_tier))
     return "\n\n".join(p for p in parts if p)
 
 
@@ -658,7 +678,8 @@ def _llm_node(state: JarvisState) -> dict:
     else:
         for ns in active:
             registry.ensure_loaded(ns)
-        tools = registry.get_tools(scope, active)
+        caller_tier = getattr(turn_context.current_caller(), "tier", None)
+        tools = registry.get_tools(scope, active, caller_tier=caller_tier)
         runnable = client.bind_tools(tools)
         if tracker.wrapped_up:
             messages.append(HumanMessage(content=tracker.policy.wrap_up_notice))
@@ -744,12 +765,17 @@ def _tool_node(state: JarvisState) -> dict:
         except (TypeError, ValueError):
             args_size = -1
         t0 = time.perf_counter()
-        tool = registry.find(name, scope, active)
+        caller_tier = getattr(turn_context.current_caller(), "tier", None)
+        tool = registry.find(name, scope, active, caller_tier=caller_tier)
         if tool is None:
             # A call to an inactive skill's tool does not run: the skill's rules
             # must be in the prompt first. The refusal activates the skill, so
             # the model's next call sees the rules and can repeat the call.
-            if ns and ns != "core" and registry.find(name, scope, active | {ns}) is not None:
+            if (
+                ns
+                and ns != "core"
+                and registry.find(name, scope, active | {ns}, caller_tier=caller_tier) is not None
+            ):
                 to_activate.add(ns)
                 msg = (
                     f"'{name}' belongs to the '{ns}' skill, which was not active, so it did not run. "

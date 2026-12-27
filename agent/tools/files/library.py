@@ -72,11 +72,26 @@ def send_file(file_id: str, caption: str = "") -> str:
 
     # A heartbeat-sent file reaches the owner thread through the pending-mirror
     # drain; a chat-turn send is already in the conversation as this result.
+    caller = turn_context.current_caller()
+    reply_target = turn_context.current_reply_target()
+    is_household = caller is not None and not caller.is_owner
+    if is_household and not reply_target:
+        return "Error: cannot send a file on a household turn without a reply target."
     event = EVENT_HEARTBEAT if turn_context.current_scope() == "heartbeat" else None
     wait = media_send_wait_s(len(data))
     try:
-        outcome = outbox_mod.submit(
-            origin_outbox().notify_owner_media(
+        if is_household:
+            coro = origin_outbox().send_to_target_media(
+                reply_target,
+                _CHANNEL_KIND.get(rec.kind, rec.kind),
+                data,
+                caption or None,
+                filename=rec.filename,
+                mime_type=rec.mime_type,
+                kept=(rec.id, rec.marker()),
+            )
+        else:
+            coro = origin_outbox().notify_owner_media(
                 _CHANNEL_KIND.get(rec.kind, rec.kind),
                 data,
                 caption or None,
@@ -85,22 +100,22 @@ def send_file(file_id: str, caption: str = "") -> str:
                 mime_type=rec.mime_type,
                 kept=(rec.id, rec.marker()),
             )
-        ).result(timeout=wait)
+        outcome = outbox_mod.submit(coro).result(timeout=wait)
     except concurrent.futures.TimeoutError:
         return (
             f"Error: sending {rec.marker()} was not confirmed within "
             f"{wait:.0f}s — it may still arrive. Do not send it again; ask "
-            "the owner whether it arrived."
+            "whether it arrived."
         )
     if not outcome.ok:
         return (
-            f"Error: {rec.marker()} could not be sent — {outcome.error}. Tell the owner "
+            f"Error: {rec.marker()} could not be sent — {outcome.error}. Report the error "
             "rather than sending it again now."
         )
-    return f"Sent {rec.marker()} to the owner."
+    return f"Sent {rec.marker()}." if is_household else f"Sent {rec.marker()} to the owner."
 
 
-@tool_register(namespace="files", destructive=True)
+@tool_register(namespace="files", destructive=True, owner_only=True)
 @tool
 def delete_file(file_ids: list[str]) -> str:
     """Permanently delete stored files, by id, after the owner confirms. Other

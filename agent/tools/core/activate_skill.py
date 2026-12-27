@@ -12,15 +12,22 @@ stays generic so skill names live in exactly one place (the registry).
 
 from langchain_core.tools import tool
 
+import turn_context
 from tools import registry
 from tools.registry import skill_namespaces, tool_register
+
+
+def _current_skill_namespaces() -> set[str]:
+    caller = turn_context.current_caller()
+    tier = getattr(caller, "tier", None)
+    return skill_namespaces(scope=turn_context.current_scope(), caller_tier=tier)
 
 
 def _split_known(namespaces: list[str]) -> tuple[list[str], list[str]]:
     """Partition requested namespaces into (known, unknown), order-preserving."""
     if isinstance(namespaces, str):
         namespaces = [namespaces]
-    known_all = skill_namespaces()
+    known_all = _current_skill_namespaces()
     known, unknown, seen = [], [], set()
     for n in namespaces or []:
         n = str(n).strip()
@@ -56,7 +63,7 @@ def activate_skill(namespaces: list[str]) -> dict:
             f"Could not connect to: {', '.join(unavailable)} (currently unreachable; tools unavailable)."
         )
     if unknown:
-        avail = ", ".join(sorted(skill_namespaces())) or "(none)"
+        avail = ", ".join(sorted(_current_skill_namespaces())) or "(none)"
         parts.append(f"Unknown skill(s) ignored: {', '.join(unknown)}. Available skills: {avail}.")
     if not known and not unknown:
         parts.append("No skills specified.")

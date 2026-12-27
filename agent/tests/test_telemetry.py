@@ -415,8 +415,15 @@ def test_usage_command_supports_models_month_and_dream():
         )
 
     def run_cmd(text):
+        import principals
+
         msg = InboundMessage(
-            user_id=1, chat_id=1, thread_id="owner", user_text=text, channel="test"
+            user_id=1,
+            chat_id=1,
+            thread_id="owner",
+            user_text=text,
+            channel="test",
+            caller=principals.OWNER_CALLER,
         )
         return asyncio.run(try_handle_command(msg))
 

@@ -491,6 +491,8 @@ class Outbox:
     def __init__(self, channel: Channel, log_sink: LogSink | None, save_file: SaveFile | None): ...
     async def notify_owner(text, *, event=None, metadata=None) -> SendOutcome
     async def notify_owner_media(kind, payload, caption=None, *, event=None, metadata=None) -> SendOutcome
+    async def send_to_target(target, text) -> SendOutcome
+    async def send_to_target_media(target, kind, payload, caption=None, *, filename=None, mime_type=None, kept=None) -> SendOutcome
     async def send_block_to_owner(text, block, *, event=None, metadata=None) -> SendOutcome
 ```
 
@@ -544,7 +546,7 @@ class ConfirmationUI(ABC):
     # (e.g. PTB CallbackQueryHandler) that calls store.resolve(callback_id, outcome).
 ```
 
-`InMemoryConfirmationStore.__init__(ui: ConfirmationUI, outbox: Outbox, owner_thread_id: str, on_outcome=None)` — one store **per channel**, carrying that channel's `owner_thread_id` and `outbox` so a resolved confirmation acks on the channel the turn came from. The store delegates rendering to `ui` and delivers the final outcome via the injected `on_outcome(system_text, owner_thread_id, outbox)` domain callback (conversational acknowledgement) or `outbox.notify_owner(...)` verbatim as fallback. Stores register per channel name; `get_confirmation()` resolves the **origin** channel's store from the running turn's `CURRENT_THREAD_ID` (falling back to the default channel for origin-less turns).
+`InMemoryConfirmationStore.__init__(ui: ConfirmationUI, outbox: Outbox, owner_thread_id: str, on_outcome=None, outbox_resolver=None)` — one store **per channel**, carrying that channel's `owner_thread_id` and `outbox`. The store delegates rendering to `ui`, enforces owner-only resolution (`resolver_is_owner=True`, fail-closed), and delivers the final outcome via `on_outcome(system_text, thread_id, outbox, *, caller=None, reply_target=None, channel=None)` (or verbatim via `outbox` as fallback). Stores register per channel name; `get_confirmation()` resolves the **origin** channel's store from `CURRENT_CHANNEL` on owner turns and escalates household turns (or screenless channels) to the owner's default confirmation store.
 
 `apply_outcome` is one method carrying both a structured `outcome` and rendered `outcome_text`, rather than two parallel methods. `TelegramConfirmationUI` reads only `outcome_text` (it edits the prompt message to that string) — the jarvis-app hub has no such free-text edit at all, only `PATCH {state}` on the block, so `AppConfirmationUI` reads only `outcome`, mapping it to the hub's `confirmed|cancelled|expired` vocabulary. An earlier draft split this into two independently-overridable methods (one abstract but often vestigial, one optional but load-bearing for the second channel) — collapsed into one abstract method after review, since both facts describe the same event and a channel is expected to just ignore whichever field it doesn't need. `InMemoryConfirmationStore._apply_outcome` wraps every call in a try/except so a channel's delivery failure can never skip the conversational follow-up after it.
 
@@ -653,13 +655,21 @@ Domain code reaches channels through factory accessors, never through a channel 
 
 ## `thread_id` Namespacing
 
-Two threads exist. `thread_id` is the LangGraph checkpointer key and the episode store
-thread tag — and nothing else: it does **not** name a channel.
+`thread_id` is the LangGraph checkpointer key and the episode store thread tag — and nothing
+else: it does **not** name a channel.
 
 | Thread | Holds |
 |---|---|
-| `owner` (`gateway/base.py` OWNER_THREAD_ID) | The one owner conversation — every channel stamps it, so a topic continues across surfaces |
+| `owner` (`gateway/base.py` OWNER_THREAD_ID) | The one owner conversation — every owner channel stamps it, so a topic continues across surfaces |
+| `household` / `household:<room>` | Household caller conversations (ephemeral checkpoint reset after configurable `idle_reset_minutes`, default 10 min; permanent attributed record kept in `episodes.sqlite`) |
 | `heartbeat` (singleton) | Background ticks |
+
+Inbound identity is resolved at the gateway edge via `agent/principals.py`
+(`$JARVIS_ROOT/secrets/principals.yaml`, falling back to channel env-derived owner identities
+when absent). A mapped `chat_id` takes precedence over `sender_id` so a household group runs
+as `household` even when the owner posts in it. Slash commands are strictly `owner`-only;
+household confirmations escalate to the owner's default confirmation store with resolver
+verification and run the follow-up on the originating thread/target.
 
 A channel is a surface onto the conversation, not a conversation of its own. The turn's origin
 channel travels separately (`InboundMessage.channel` → `CURRENT_CHANNEL`), which is what

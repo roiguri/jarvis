@@ -39,15 +39,21 @@ Grouping by subject ("all scheduling stuff together") put a tool-opaque SQLite D
 
 ```
 /app/jarvis_memory/        # ONLY genuine memory — agent reads AND writes via memory tools
-├── SOUL.md                # user-curated identity/voice (agent-writable w/ confirmation)
-├── USER.md                # durable user profile/prefs (agent-writable, no confirm)
-├── MEMORY.md              # agent-maintained master index of memory files
-├── HEARTBEAT.md           # recurring task list (edited via manage_heartbeat_task)
+├── SOUL.md                # user-curated identity/voice (owner-writable w/ confirmation)
+├── USER.md                # durable user profile/prefs (owner-writable; read-only for household)
+├── HOUSEHOLD.md           # shared home notes (writable by owner and household; delete blocked)
+├── shared/*.md            # shared household topic files (writable/deletable by household)
+├── MEMORY.md              # agent-maintained master index of memory files (owner-writable)
+├── HEARTBEAT.md           # recurring task list (edited via manage_heartbeat_task, owner-only)
 ├── dream_preferences.md   # optional owner preferences for morning memory suggestions (dream scope only)
 ├── heartbeat/*.md         # per-task NOTES files (narrative state; machine last_run lives in jarvis_data)
 ├── daily/daily_YYYY-MM-DD.md   # daily logs, written the morning after (see "Daily log")
-├── *.txt / *.md           # long-term memory the agent writes freely
+├── *.txt / *.md           # long-term memory (owner-writable)
 └── threads.sqlite(+-wal,-shm)  # deny-listed exception (LangGraph owns the path)
+
+/app/secrets/              # host-owned secrets & access config — outside sandbox and git
+├── .env                   # API keys and tokens (never read by agent)
+└── principals.yaml        # optional owner/household identity map (chmod 600; env fallback if absent)
 
 /app/jarvis_code/prompts/  # DEV-controlled, committed, NOT agent-writable
 ├── AGENTS.md              # always-on operating rules
@@ -86,10 +92,13 @@ Deletion is blocked for files the system needs to exist; `SOUL.md` additionally 
 
 | File | Delete | Write |
 |---|---|---|
-| `SOUL.md` | blocked | confirmation required |
-| `USER.md` | blocked | allowed (no confirm) |
-| `MEMORY.md` | blocked | allowed |
-| `HEARTBEAT.md` | blocked | blocked — `manage_heartbeat_task` only |
+| `SOUL.md` | blocked | confirmation required (owner only) |
+| `USER.md` | blocked | owner allowed (read-only for `household`) |
+| `MEMORY.md` | blocked | owner allowed (read-only for `household`) |
+| `HOUSEHOLD.md` | blocked | owner and `household` allowed |
+| `HEARTBEAT.md` | blocked | blocked — `manage_heartbeat_task` only (owner only) |
+
+Household callers (`tier="household"`) may read personal and shared memory, but `write_memory` and `delete_memory` are structurally restricted to `HOUSEHOLD.md` and `shared/` only.
 
 ---
 
@@ -97,12 +106,13 @@ Deletion is blocked for files the system needs to exist; `SOUL.md` additionally 
 
 | File | Location | Auto-loaded into prompt | Agent read (memory tools) | Agent write | Confirm |
 |---|---|---|---|---|---|
-| `SOUL.md` | jarvis_memory | every turn | yes | yes | **yes** |
-| `USER.md` | jarvis_memory | every turn | yes | yes | no |
+| `SOUL.md` | jarvis_memory | every turn | yes | owner only | **yes** |
+| `USER.md` | jarvis_memory | every turn (labeled `(read-only)` on `household` turns) | yes | owner only | no |
+| `HOUSEHOLD.md` | jarvis_memory | every turn when present (labeled `(writable)` on `household` turns) | yes | owner + `household` | no (delete blocked) |
 | `AGENTS.md` | **jarvis_code/prompts** | every turn | **no** (outside sandbox) | **no** (deploy only) | n/a |
 | `prompts/heartbeat.md` | **jarvis_code/prompts** | heartbeat scope only | **no** | **no** (deploy only) | n/a |
 | `prompts/voice.md`, `live_gemini.md`, `live_pipeline.md` | **jarvis_code/prompts** | Live voice sessions (`live_session.py` / `source="live_pipeline"`) | **no** | **no** (deploy only) | n/a |
-| `MEMORY.md` | jarvis_memory | every turn (both scopes, after USER.md) | yes | yes | no (delete blocked) |
+| `MEMORY.md` | jarvis_memory | every turn (after `HOUSEHOLD.md`; labeled `— read-only` on `household` turns) | yes | owner only | no (delete blocked) |
 | `HEARTBEAT.md` | jarvis_memory | heartbeat scope only — **due task blocks only** (non-due collapse to a note; see [HEARTBEAT.md doc](HEARTBEAT.md)) | yes | task edits via `manage_heartbeat_task` (validated before write); raw `write_memory` rejected in code | no (delete of file blocked) |
 | `dream_preferences.md` | jarvis_memory | dream scope only (injected only when non-empty) | yes | yes (created lazily on owner feedback) | no |
 | `notifications.jsonl` | jarvis_data/logs | user scope — undrained rows mirrored into the owner thread as one user-role block (cursor-tracked; not a prompt slice) | no (the episode store holds the same sends) | append-only (heartbeat + gateway writers) | n/a |
@@ -110,7 +120,7 @@ Deletion is blocked for files the system needs to exist; `SOUL.md` additionally 
 
 **`MEMORY.md` is injected** (since the context redesign's S3). It is the agent's master *index*: with it in context the agent knows what files exist without a `read_memory` call, which earlier turns spent on most memory questions. It was kept out at first to save tokens; at ~2k chars (~450 tokens) the trade favours injecting it.
 
-**Size targets, not caps.** `USER.md` (4,000 chars) and `MEMORY.md` (8,000 chars) have targets (`CORE_FILE_TARGETS` in `agent.py`). Writes are never refused for size — refusing mid-conversation would make the agent restructure files while the owner talks to it. Keeping the files under target is the nightly consolidation's job (moving detail into topic files). As a safety net only, the prompt includes at most 3× a target, with a `[truncated — consolidation pending]` marker and a journal warning.
+**Size targets, not caps.** `USER.md` (4,000 chars), `HOUSEHOLD.md` (4,000 chars), and `MEMORY.md` (8,000 chars) have targets (`CORE_FILE_TARGETS` in `agent.py`). Writes are never refused for size — refusing mid-conversation would make the agent restructure files while the owner talks to it. Keeping the files under target is the nightly consolidation's job (moving detail into topic files). As a safety net only, the prompt includes at most 3× a target, with a `[truncated — consolidation pending]` marker and a journal warning.
 
 ---
 
@@ -119,22 +129,26 @@ Deletion is blocked for files the system needs to exist; `SOUL.md` additionally 
 `build_system_prompt(scope, active_skills, due_tasks=None)` in `agent.py` assembles the prompt **fresh on every model call**. There is no prompt constant in code.
 
 ```
-[Current date: <Israel date>] / [Active scope: user|heartbeat]   # envelope
+[Current date: <Israel date>] / [Active scope: user|heartbeat]   # envelope (+ [Caller: ...] on household)
 SOUL.md            (jarvis_memory — identity/voice)
 prompts/AGENTS.md  (code — operating rules; outside the sandbox)
-USER.md            (jarvis_memory — durable user profile)
-MEMORY.md          (jarvis_memory — index of memory files)
-─ scope == "user" ─────────────────────────────────────────────
+USER.md            (jarvis_memory — durable user profile; labeled read-only on household)
+HOUSEHOLD.md       (jarvis_memory — shared home notes when present; labeled writable on household)
+MEMORY.md          (jarvis_memory — index of memory files; labeled read-only on household)
+─ scope == "user" (owner) ─────────────────────────────────────
    _USER_FRAMING (conversational)
    + today view (what the heartbeat did today, from the episode store)
+   + home_today() (attributed summary of today's household turns, when non-empty)
    (proactive sends reach the thread as mirrored history, not the prompt)
+─ scope == "user" (household) ─────────────────────────────────
+   _HOUSEHOLD_FRAMING (shared surface, HOUSEHOLD.md & shared/ writable, no away /tz)
 ─ scope == "heartbeat" ────────────────────────────────────────
    _HEARTBEAT_FRAMING (terse tick) + prompts/heartbeat.md
    + HEARTBEAT.md — due task blocks only when due_tasks is a list
      (non-due tasks collapse to a one-line note; None = every task but gated ones)
-   + today's user chat (live slice from the episode store)
+   + today's owner chat (live slice from the episode store, OWNER_THREAD_ID only)
    + today view (episode store) + yesterday's daily log (daily/)
-compact_skill_list(scope, active_skills)   # OWNED BY RUNTIME.md, slotted here
+compact_skill_list(scope, active_skills, caller_tier=...)   # OWNED BY RUNTIME.md, slotted here
 ```
 
 **The clock is not in the prompt.** `ask_jarvis` reads the time once at turn start and prefixes it
@@ -151,8 +165,8 @@ Every file is read per turn via `load_or_blank(path)`: returns the stripped file
 
 Scope changes *which prompt content* is assembled; tool reachability is owned by [RUNTIME.md](RUNTIME.md) (scope-neutral by default, with per-tool `scopes` opt-in). This layer owns only the file composition of each branch:
 
-- **`user`** — conversational framing + the **today view**. Proactive sends (briefings, reminders) are not a prompt slice: the pending-mirror drain delivers them into the owner thread as conversation history at the next user turn, so replies to them have their antecedent.
-- **`heartbeat`** — terse framing + `prompts/heartbeat.md` (the tick rules, present *only* here so they never add noise to user turns) + `HEARTBEAT.md` **filtered to the due task blocks** (the gate's due-list arrives via `JarvisState["heartbeat_due_tasks"]`; non-due tasks collapse to a one-line note — see [HEARTBEAT.md doc](HEARTBEAT.md)) + **today's user-thread chat** (live slice from `episodes.sqlite`, every thread except `heartbeat` and `*_test`) + the today view + **yesterday's daily log** (`daily/daily_YYYY-MM-DD.md`, written the morning after; older days via `read_memory` or `search_history`). The chat slice is what lets the tick detect tasks the owner has already addressed and write a `User handled this on … — skipping today` note instead of duplicating a briefing.
+- **`user`** — on `owner` turns: conversational framing + the **today view** + `home_today()` (attributed household turns today). Proactive sends (briefings, reminders) are not a prompt slice: the pending-mirror drain delivers them into the owner thread as conversation history at the next owner turn, so replies to them have their antecedent. On `household` turns: `_HOUSEHOLD_FRAMING` (no `background_today()`, `home_today()`, `pending_mirrors`, or away-mode `/tz`).
+- **`heartbeat`** — terse framing + `prompts/heartbeat.md` (the tick rules, present *only* here so they never add noise to user turns) + `HEARTBEAT.md` **filtered to the due task blocks** (the gate's due-list arrives via `JarvisState["heartbeat_due_tasks"]`; non-due tasks collapse to a one-line note — see [HEARTBEAT.md doc](HEARTBEAT.md)) + **today's owner chat** (live slice from `episodes.sqlite`, strictly `OWNER_THREAD_ID` so household replies never bleed into *"Today's chat with Roi"*) + the today view + **yesterday's daily log** (`daily/daily_YYYY-MM-DD.md`, written the morning after; older days via `read_memory` or `search_history`). The chat slice is what lets the tick detect tasks the owner has already addressed and write a `User handled this on … — skipping today` note instead of duplicating a briefing.
 
 Both live slices are read **directly** by `build_system_prompt` (no tool call), bounded by start-of-Israel-day plus a per-entry length cap, so they add finite tokens regardless of total log size. The today view comes from the episode store the same way.
 
@@ -169,11 +183,14 @@ order, written by code as it happens. It is a separate file from the telemetry s
 conversation content.
 
 **Rows.** One per thing: `ts`, `turn_id` (the telemetry turn ID, so the stores join), `thread_id`,
-`scope`, `channel`, `role` (`owner`, `jarvis`, `tool_call` — name and arguments, `tool_result`,
-`jarvis_sent` — a delivered notification, `system` — a tick or wake instruction or a confirmation
-result), `source` (`chat`, `heartbeat`, `wake`, `slash_command`, `outbox`, `import`, `live`, `dream`), `tool_name`,
-`meta` (JSON extras: notification event, trigger, call ID) and `content`. An FTS5 index covers
-`content`.
+`scope`, `channel`, `role` (`owner`, `caller` — non-owner household input, `jarvis`, `tool_call` —
+name and arguments, `tool_result`, `jarvis_sent` — a delivered notification, `system` — a tick or
+wake instruction or a confirmation result), `source` (`chat`, `heartbeat`, `wake`, `slash_command`,
+`outbox`, `reminder`, `import`, `live`, `dream`), `tool_name`, `actor_id`, `tier` (`owner` |
+`household`, indexed via `episodes_tier_ts`), `meta` (JSON extras: notification event, trigger,
+call ID, caller `display_name`/`room`) and `content`. An FTS5 index covers `content`. Existing DBs
+migrate idempotently on connect (`ALTER TABLE` for `actor_id`/`tier` before creating
+`episodes_tier_ts`).
 
 **When rows are written** (`episodes/record.py`; every write is guarded, a failure is logged and
 never fails the turn):
@@ -259,8 +276,10 @@ runs either pass by hand.
 
 `daily_log.py` writes a short summary of a finished day to `daily/daily_YYYY-MM-DD.md`, one model
 call reading the day as the episode store holds it: what the heartbeat did (the background lines of
-the today view, for that day) and the owner conversation (the owner's messages, Jarvis's replies
-and its own sends; tool traffic left out). The prompt (`prompts/daily_log.md`) asks for
+the today view, for that day), the owner conversation (the owner's messages, Jarvis's replies and
+its own sends; tool traffic left out), and — when present — a separate attributed **Household
+conversations (not necessarily Roi)** section (`tier = 'household'`, newline-collapsed and
+length-capped). The prompt (`prompts/daily_log.md`) asks for
 Conversations (each topic with its outcome), Heartbeat Activity and Notes (what is still open), and
 only what the input shows. A day where nothing happened writes nothing; an answer cut off at the
 output cap is not written; writing again replaces the file. The heartbeat reads yesterday's log as
@@ -278,7 +297,7 @@ list, without the heartbeat's tick rules, task list, today's chat or daily log. 
 day. The turn's input is the instruction in `prompts/dream.md`, followed by:
 
 - the memory files the agent maintains, each under its path with its size and last-changed date
-  (SOUL.md marked read-only; SOUL.md, USER.md and MEMORY.md are listed but not repeated, since the
+  (SOUL.md marked read-only; SOUL.md, USER.md, MEMORY.md, and HOUSEHOLD.md are listed but not repeated, since the
   system prompt already holds them); HEARTBEAT.md, `dream_preferences.md`, `heartbeat/` notes and
   `daily/` are not shown;
 - a summary of other homes (`homes.summarize()` in `homes.py`), discovered from `SKILL.md` `stores:`
@@ -290,7 +309,9 @@ day. The turn's input is the instruction in `prompts/dream.md`, followed by:
   conversational sends (`heartbeat` and `reminder` — one-way `notification` / `llm_notification`
   media alerts and earlier suggestion notes are dropped), and a tool-agnostic one-line `[tool]`
   call trail (truncated args plus `-> ok` / `-> error` matched by `call_id`, never `tool_result`
-  bodies).
+  bodies), plus a separate attributed **Household conversations (not necessarily Roi)** section when
+  household turns occurred (`prompts/dream.md` treats only `[owner]` lines as personal evidence about
+  Roi and restricts household-sourced suggestions to durable shared home facts in `HOUSEHOLD.md`).
 
 Only the instruction says to change nothing; no code blocks a write. The daily pass optimizes for
 high precision ("prefer misses over noise"): at most 3 suggestions across 3 sections

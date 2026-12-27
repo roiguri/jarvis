@@ -37,6 +37,10 @@ class PendingAction:
     result_ok_text: str
     result_cancel_text: str
     expires_at: datetime = field(default_factory=lambda: datetime.utcnow() + timedelta(minutes=5))
+    origin_thread_id: str | None = None
+    origin_channel: str | None = None
+    origin_reply_target: str | None = None
+    caller: object | None = None
 
 
 class Confirmation(ABC):

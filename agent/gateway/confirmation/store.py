@@ -15,6 +15,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from datetime import datetime
 
+import turn_context
 from gateway import outbox as outbox_mod
 from gateway.confirmation.base import (
     Confirmation,
@@ -43,7 +44,8 @@ class InMemoryConfirmationStore(Confirmation):
         ui: ConfirmationUI,
         outbox: Outbox,
         owner_thread_id: str,
-        on_outcome: Callable[[str, str, Outbox], Awaitable[None]] | None = None,
+        on_outcome: Callable[..., Awaitable[None]] | None = None,
+        outbox_resolver: Callable[[str], Outbox] | None = None,
     ) -> None:
         self._ui = ui
         self._outbox = outbox
@@ -56,6 +58,7 @@ class InMemoryConfirmationStore(Confirmation):
         # agent + replies). Injected by the host so the gateway never imports
         # the agent layer. If unset, the outcome is posted to the owner verbatim.
         self._on_outcome = on_outcome
+        self._outbox_resolver = outbox_resolver
         self._pending: dict[str, PendingAction] = {}
         self._lock = threading.Lock()
         self._sweeper: asyncio.Task | None = None
@@ -80,6 +83,19 @@ class InMemoryConfirmationStore(Confirmation):
         if not outbox_mod.loop_bound():
             return "Error: confirmation system not ready, cannot request approval."
 
+        caller = turn_context.current_caller()
+        is_household = caller is not None and not caller.is_owner
+        prompt_desc = f"{caller.label} wants to:\n{description}" if is_household else description
+        # Only preserve current_thread_id for household callers; background
+        # scopes (heartbeat, dream) must resolve back onto the owner thread.
+        origin_thread = (
+            (turn_context.current_thread_id() or self._owner_thread_id)
+            if is_household
+            else self._owner_thread_id
+        )
+        origin_channel = turn_context.current_channel()
+        origin_reply_target = turn_context.current_reply_target()
+
         callback_id = uuid.uuid4().hex[:8]
         with self._lock:
             self._pending[callback_id] = PendingAction(
@@ -87,10 +103,16 @@ class InMemoryConfirmationStore(Confirmation):
                 description=description,
                 result_ok_text=result_ok_text,
                 result_cancel_text=result_cancel_text,
+                origin_thread_id=origin_thread,
+                origin_channel=origin_channel,
+                origin_reply_target=origin_reply_target,
+                caller=caller,
             )
 
-        future = outbox_mod.submit(self._ui.send_prompt(callback_id, description))
+        future = outbox_mod.submit(self._ui.send_prompt(callback_id, prompt_desc))
         future.add_done_callback(lambda fut: self._on_prompt_done(callback_id, description, fut))
+        if is_household:
+            return f"Confirmation request sent to the owner for approval: {description}"
         return f"Confirmation request sent. Awaiting your approval to: {description}"
 
     def _on_prompt_done(
@@ -114,19 +136,27 @@ class InMemoryConfirmationStore(Confirmation):
             return
         logger.exception("Confirmation prompt delivery failed for %s", callback_id, exc_info=exc)
         with self._lock:
-            self._pending.pop(callback_id, None)
+            action = self._pending.pop(callback_id, None)
         notice = (
             f"[System: The confirmation prompt could not be delivered. "
             f"Task: {description}. Action was NOT scheduled.]"
         )
         if outbox_mod.loop_bound():
-            outbox_mod.submit(self._deliver_outcome(notice))
+            outbox_mod.submit(self._deliver_outcome(notice, action))
 
     # ------------------------------------------------------------------
     # Resolution — called on the event loop by the channel's callback handler
     # ------------------------------------------------------------------
 
-    async def resolve(self, callback_id: str, confirmed: bool) -> None:
+    async def resolve(
+        self, callback_id: str, confirmed: bool, *, resolver_is_owner: bool = False
+    ) -> bool:
+        if not resolver_is_owner:
+            logger.warning(
+                "Rejected non-owner confirmation tap for %s (pending untouched)", callback_id
+            )
+            return False
+
         with self._lock:
             action = self._pending.pop(callback_id, None)
 
@@ -136,7 +166,7 @@ class InMemoryConfirmationStore(Confirmation):
                 ConfirmationOutcome.ALREADY_HANDLED,
                 "⚠️ This confirmation has already been handled or has expired.",
             )
-            return
+            return False
 
         desc = action.description
         if not confirmed:
@@ -144,9 +174,9 @@ class InMemoryConfirmationStore(Confirmation):
                 callback_id, ConfirmationOutcome.CANCELLED, f"❌ {action.result_cancel_text}"
             )
             await self._deliver_outcome(
-                f"[System: The user cancelled the requested action. Task: {desc}]"
+                f"[System: The user cancelled the requested action. Task: {desc}]", action
             )
-            return
+            return True
 
         try:
             result = await action.action_fn()
@@ -165,7 +195,8 @@ class InMemoryConfirmationStore(Confirmation):
             )
             feedback = f"[System: The confirmed action failed. Task: {desc}. Error: {e}]"
 
-        await self._deliver_outcome(feedback)
+        await self._deliver_outcome(feedback, action)
+        return True
 
     async def _apply_outcome(
         self, callback_id: str, outcome: ConfirmationOutcome, outcome_text: str
@@ -178,16 +209,41 @@ class InMemoryConfirmationStore(Confirmation):
         except Exception:
             logger.exception("UI.apply_outcome failed for %s", callback_id)
 
-    async def _deliver_outcome(self, system_text: str) -> None:
+    def _origin_outbox(self, action: PendingAction | None) -> Outbox:
+        if action and action.origin_channel and self._outbox_resolver is not None:
+            try:
+                return self._outbox_resolver(action.origin_channel)
+            except Exception:
+                logger.warning(
+                    "Could not resolve origin outbox %r; falling back to store outbox",
+                    action.origin_channel,
+                )
+        return self._outbox
+
+    async def _deliver_outcome(self, system_text: str, action: PendingAction | None = None) -> None:
         """Hand the neutral outcome to the domain for a conversational
         acknowledgement, or post it verbatim if no handler is wired.
         Verbatim posts are conversation, not proactive pushes — no
         notification-log event."""
+        thread_id = (action.origin_thread_id if action else None) or self._owner_thread_id
+        outbox = self._origin_outbox(action)
+        caller = action.caller if action else None
+        reply_target = action.origin_reply_target if action else None
+        origin_channel = action.origin_channel if action else None
         try:
             if self._on_outcome is not None:
-                await self._on_outcome(system_text, self._owner_thread_id, self._outbox)
+                await self._on_outcome(
+                    system_text,
+                    thread_id,
+                    outbox,
+                    caller=caller,
+                    reply_target=reply_target,
+                    channel=origin_channel,
+                )
+            elif caller is not None and not caller.is_owner and reply_target:
+                await outbox.send_to_target(reply_target, system_text)
             else:
-                await self._outbox.notify_owner(system_text)
+                await outbox.notify_owner(system_text)
         except Exception:
             logger.exception("Failed to deliver confirmation outcome")
 
@@ -208,17 +264,18 @@ class InMemoryConfirmationStore(Confirmation):
     async def _evict_expired(self) -> None:
         now = datetime.utcnow()
         with self._lock:
-            expired = [(k, v.description) for k, v in self._pending.items() if v.expires_at < now]
+            expired = [(k, v) for k, v in self._pending.items() if v.expires_at < now]
             for k, _ in expired:
                 del self._pending[k]
         if not expired:
             return
         logger.info("Evicted %d expired confirmation(s)", len(expired))
-        for callback_id, desc in expired:
+        for callback_id, action in expired:
             try:
                 await self._ui.expire(callback_id)
             except Exception:
                 logger.exception("UI.expire failed for %s", callback_id)
             await self._deliver_outcome(
-                f"[System: The confirmation request expired without a response. Task: {desc}]"
+                f"[System: The confirmation request expired without a response. Task: {action.description}]",
+                action,
             )

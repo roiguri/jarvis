@@ -36,8 +36,9 @@ async def run(trigger: Trigger, attempt: int = 0) -> None:
 
 
 async def _send(trigger: Trigger, attempt: int) -> None:
-    from gateway.factory import default_outbox
-    from gateway.outbox import EVENT_REMINDER
+    from episodes import record as episodes_record
+    from gateway.factory import default_outbox, outbox_for
+    from gateway.outbox import EVENT_REMINDER, SendOutcome
 
     text = trigger.action.text
     if datetime.now(UTC) - trigger.when.instant > _LATE_AFTER:
@@ -50,8 +51,32 @@ async def _send(trigger: Trigger, attempt: int) -> None:
         trigger.when.instant.isoformat(),
         text[:80],
     )
-    outcome = await default_outbox().notify_owner(text, event=EVENT_REMINDER)
+    is_target = bool(trigger.action.channel and trigger.action.reply_target)
+    if is_target:
+        try:
+            target_outbox = outbox_for(trigger.action.channel)
+        except RuntimeError as e:
+            outcome = SendOutcome(ok=False, error=str(e))
+        else:
+            outcome = await target_outbox.send_to_target(trigger.action.reply_target, text)
+    else:
+        outcome = await default_outbox().notify_owner(text, event=EVENT_REMINDER)
     if outcome.ok:
+        if is_target and trigger.tier == "household":
+            # Surface household reminders in home_today() without mirroring into
+            # the owner's private pending_mirrors block.
+            await asyncio.to_thread(
+                episodes_record.turn_input,
+                turn_id=f"reminder_{trigger.id}",
+                thread_id="household",
+                scope="user",
+                channel=trigger.action.channel,
+                role="jarvis",
+                source="reminder",
+                content=f"[Reminder] {text}",
+                actor_id=trigger.actor_id,
+                tier=trigger.tier,
+            )
         await asyncio.to_thread(store.remove, trigger.id)
         logger.info("Trigger: id=%s sent and removed", trigger.id)
         return

@@ -131,7 +131,7 @@ def heartbeat_respond(
     return payload
 
 
-@tool_register(namespace="core")
+@tool_register(namespace="core", owner_only=True)
 @tool
 def manage_heartbeat_task(
     action: str,

@@ -49,7 +49,7 @@ def _issue_title(token: str, repo_name: str, issue_number: int) -> str:
 # --- Reads (autonomous) ----------------------------------------------------
 
 
-@tool_register(namespace="github")
+@tool_register(namespace="github", owner_only=True)
 @tool
 def list_repo_issues(repo_name: str, state: str = "open") -> str:
     """List issues for a repo. `repo_name` must be the full `owner/repo` form
@@ -76,7 +76,7 @@ def list_repo_issues(repo_name: str, state: str = "open") -> str:
         return f"Error: GitHub returned {e.response.status_code} for {repo_name}."
 
 
-@tool_register(namespace="github")
+@tool_register(namespace="github", owner_only=True)
 @tool
 def read_issue_details(repo_name: str, issue_number: int) -> str:
     """Read the full description and context of one issue. `repo_name` is the
@@ -109,7 +109,7 @@ def read_issue_details(repo_name: str, issue_number: int) -> str:
 # --- Writes (confirmation-gated) -------------------------------------------
 
 
-@tool_register(namespace="github", destructive=True)
+@tool_register(namespace="github", destructive=True, owner_only=True)
 @tool
 def draft_github_issue(
     repo_name: str, title: str, body: str, labels: list[str] | None = None
@@ -156,7 +156,7 @@ def _exec_create_issue(token: str, repo_name: str, payload: dict) -> str:
         return f"Create failed: GitHub returned {e.response.status_code}."
 
 
-@tool_register(namespace="github", destructive=True)
+@tool_register(namespace="github", destructive=True, owner_only=True)
 @tool
 def update_issue_status(repo_name: str, issue_number: int, state: str) -> str:
     """Close (state='closed') or reopen (state='open') an issue. Requests
@@ -198,7 +198,7 @@ def _exec_update_issue(token: str, repo_name: str, issue_number: int, state: str
         return f"Update failed: GitHub returned {e.response.status_code}."
 
 
-@tool_register(namespace="github", destructive=True)
+@tool_register(namespace="github", destructive=True, owner_only=True)
 @tool
 def add_issue_comment(repo_name: str, issue_number: int, body: str) -> str:
     """Add a comment to an existing issue. Requests owner confirmation before

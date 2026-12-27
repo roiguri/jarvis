@@ -181,18 +181,36 @@ def origin_outbox() -> Outbox:
     return _origin_entry().outbox
 
 
+def outbox_for(name: str) -> Outbox:
+    """Look up a registered channel's outbox by channel name."""
+    entry = _registry.get(name)
+    if entry is None:
+        raise RuntimeError(
+            f"No channel registered under {name!r}; registered: {sorted(_registry)}."
+        )
+    return entry.outbox
+
+
 def register_confirmation(name: str, store: Confirmation) -> None:
     """Register a channel's confirmation store under its channel name."""
     _confirmation_stores[name] = store
 
 
 def get_confirmation() -> Confirmation:
-    """The confirmation store for the channel of the running turn (its origin),
-    so a destructive tool's prompt and ack both stay on the channel the turn
-    came from. Falls back to the default channel for origin-less turns
-    (heartbeat). Destructive tools call this with no args; the origin is read
-    from ambient turn context."""
-    name = turn_context.current_channel() or _default_name()
+    """The confirmation store for the running turn.
+
+    Owner turns stay on the turn's origin channel. Non-owner (household) turns
+    and screenless channels without their own confirmation store fall back to
+    the owner's default confirmation store.
+    """
+    caller = turn_context.current_caller()
+    # shortcut: household confirmations always route to owner default store;
+    # add origin UI routing when a household screen channel exists (#260).
+    if caller is not None and not caller.is_owner:
+        name = _default_name()
+    else:
+        origin = turn_context.current_channel()
+        name = origin if (origin and origin in _confirmation_stores) else _default_name()
     store = _confirmation_stores.get(name)
     if store is None:
         raise RuntimeError(
@@ -204,7 +222,7 @@ def get_confirmation() -> Confirmation:
 
 def _build_telegram_stack(
     on_message: OnMessage,
-    on_confirmation_outcome: Callable[[str, str, Outbox], Awaitable[None]] | None = None,
+    on_confirmation_outcome: Callable[..., Awaitable[None]] | None = None,
     log_sink: LogSink | None = None,
     save_file: SaveFile | None = None,
     link_origin: LinkOrigin | None = None,
@@ -240,7 +258,11 @@ def _build_telegram_stack(
     outbox = Outbox(channel, log_sink, save_file, link_origin)
     confirmation_ui = TelegramConfirmationUI(channel)
     store = InMemoryConfirmationStore(
-        confirmation_ui, outbox, channel.owner_thread_id, on_confirmation_outcome
+        confirmation_ui,
+        outbox,
+        channel.owner_thread_id,
+        on_confirmation_outcome,
+        outbox_resolver=outbox_for,
     )
     confirmation_ui.bind_store(store)
     router = TelegramInboundRouter(channel, on_message)
@@ -262,7 +284,7 @@ def _build_telegram_stack(
 
 def _build_jarvis_app_stack(
     on_message: OnMessage,
-    on_confirmation_outcome: Callable[[str, str, Outbox], Awaitable[None]] | None = None,
+    on_confirmation_outcome: Callable[..., Awaitable[None]] | None = None,
     log_sink: LogSink | None = None,
     save_file: SaveFile | None = None,
     link_origin: LinkOrigin | None = None,
@@ -301,7 +323,11 @@ def _build_jarvis_app_stack(
     outbox = Outbox(channel, log_sink, save_file, link_origin)
     confirmation_ui = AppConfirmationUI(client)
     store = InMemoryConfirmationStore(
-        confirmation_ui, outbox, channel.owner_thread_id, on_confirmation_outcome
+        confirmation_ui,
+        outbox,
+        channel.owner_thread_id,
+        on_confirmation_outcome,
+        outbox_resolver=outbox_for,
     )
     confirmation_ui.bind_store(store)
     live_bridge = JarvisLiveBridge(client, live_callbacks) if live_callbacks is not None else None
@@ -344,7 +370,7 @@ _STACK_BUILDERS: dict[str, Callable[..., Stack]] = {
 def build_stack(
     name: str,
     on_message: OnMessage,
-    on_confirmation_outcome: Callable[[str, str, Outbox], Awaitable[None]] | None = None,
+    on_confirmation_outcome: Callable[..., Awaitable[None]] | None = None,
     log_sink: LogSink | None = None,
     save_file: SaveFile | None = None,
     link_origin: LinkOrigin | None = None,

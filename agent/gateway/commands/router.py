@@ -61,8 +61,12 @@ async def try_handle_command(inbound: InboundMessage) -> str | None:
     if not text.startswith("/"):
         return None
 
+    caller = inbound.caller
+    if caller is None or not getattr(caller, "is_owner", False):
+        return "Slash commands are available to the owner only."
+
     parts = text.split()
-    name = parts[0][1:].lower()
+    name = parts[0][1:].split("@", 1)[0].lower()
     args = parts[1:]
 
     cmd = _COMMANDS.get(name)

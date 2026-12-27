@@ -7,6 +7,7 @@ import threading
 from langchain_core.tools import tool
 
 import config
+import turn_context
 from files import ids as file_ids
 from files import references
 from tools.registry import tool_register
@@ -29,7 +30,23 @@ _WRITE_LOCK = threading.Lock()
 # module constant here — that keeps the seam a test can repoint with one setattr.
 
 # Files the agent cannot delete — structural/identity files.
-_PROTECTED_FILES = {"SOUL.md", "HEARTBEAT.md", "MEMORY.md", "USER.md"}
+_PROTECTED_FILES = {"SOUL.md", "HEARTBEAT.md", "MEMORY.md", "USER.md", "HOUSEHOLD.md"}
+
+
+def _is_household_writable(canonical: str) -> bool:
+    """Household callers may write/delete only HOUSEHOLD.md or files under shared/."""
+    return canonical == "HOUSEHOLD.md" or canonical.startswith("shared" + os.sep)
+
+
+def _household_write_refusal(canonical: str) -> str | None:
+    caller = turn_context.current_caller()
+    if caller is not None and not caller.is_owner and not _is_household_writable(canonical):
+        return (
+            f"Error: household callers cannot modify '{canonical}' — "
+            "only HOUSEHOLD.md and files under shared/ are writable from a household surface."
+        )
+    return None
+
 
 # The LangGraph checkpointer DB lives in MEMORY_DIR because LangGraph owns its
 # path and it cannot be relocated. It is NOT memory: the agent must never read,
@@ -169,6 +186,9 @@ def write_memory(filename: str, content: str) -> str:
         filename = _canonical_name(filename)
     except ValueError as e:
         return f"Error: {e}"
+    refusal = _household_write_refusal(filename)
+    if refusal:
+        return refusal
     if filename == "HEARTBEAT.md":
         return (
             "Error: HEARTBEAT.md is managed through manage_heartbeat_task — "
@@ -272,7 +292,7 @@ def delete_memory(filename: str) -> str:
     """Permanently delete a memory file. Requests owner confirmation (showing a content preview) before executing.
 
     Use when a file is stale, empty, or explicitly no longer needed.
-    Protected files (cannot be deleted): SOUL.md, HEARTBEAT.md, MEMORY.md, USER.md.
+    Protected files (cannot be deleted): SOUL.md, HEARTBEAT.md, MEMORY.md, USER.md, HOUSEHOLD.md.
 
     Args:
         filename: The name of the file to delete (e.g., 'old_notes.txt').
@@ -281,6 +301,9 @@ def delete_memory(filename: str) -> str:
         filename = _canonical_name(filename)
     except ValueError as e:
         return f"Error: {e}"
+    refusal = _household_write_refusal(filename)
+    if refusal:
+        return refusal
     if filename in _PROTECTED_FILES:
         return f"Error: '{filename}' is protected and cannot be deleted."
     path = _get_safe_path(filename)
