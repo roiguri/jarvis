@@ -90,3 +90,16 @@ def test_gemini_stt_model_env_override(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setenv(STT_MODEL_ENV, "gemini-3.5-flash-lite")
     assert GeminiSTT(api_key="k").model == "gemini-3.5-flash-lite"
+
+
+def test_gemini_stt_client_uses_v1beta(monkeypatch: pytest.MonkeyPatch) -> None:
+    captured: dict = {}
+
+    def _fake_client(**kwargs):
+        captured.update(kwargs)
+        return SimpleNamespace()
+
+    monkeypatch.setattr("voice.stt.genai.Client", _fake_client)
+    stt = GeminiSTT(api_key="test-key")
+    stt._get_client()
+    assert captured == {"api_key": "test-key", "http_options": {"api_version": "v1beta"}}
