@@ -40,7 +40,7 @@ def test_strip_markdown_for_speech_preserves_prose_hebrew_and_snake_case() -> No
         "## Weather\n"
         "- **Sunny** and *22°C* in Tel Aviv.\n"
         "- See [forecast](https://example.com/wx) or https://example.com/raw\n"
-        "- Use `ha__turn_off` for the מזגן.\n"
+        "- Use `ha__turn_off` and ha__turn_on for the מזגן.\n"
         "```python\nprint('ignore me')\n```\n"
     )
     cleaned = strip_markdown_for_speech(raw)
@@ -50,7 +50,7 @@ def test_strip_markdown_for_speech_preserves_prose_hebrew_and_snake_case() -> No
     assert "ignore me" not in cleaned
     assert "Sunny and 22°C in Tel Aviv." in cleaned
     assert "See forecast or" in cleaned
-    assert "ha__turn_off" in cleaned
+    assert "ha__turn_off and ha__turn_on" in cleaned
     assert "מזגן" in cleaned
 
 
@@ -77,6 +77,9 @@ def test_chunk_pcm_slices_even_frames_under_limit() -> None:
     frames = list(chunk_pcm(pcm, chunk_bytes=4097))  # odd limit rounds down to 4096
     assert all(len(f) <= 4096 and len(f) % 2 == 0 for f in frames)
     assert b"".join(frames) == pcm
+    # Odd trailing byte is trimmed so PCM16 frames stay sample-aligned.
+    odd_frames = list(chunk_pcm(b"\x01\x02\x03\x04\xff", chunk_bytes=4))
+    assert odd_frames == [b"\x01\x02\x03\x04"]
 
 
 @pytest.mark.asyncio
@@ -190,3 +193,36 @@ def test_gemini_tts_model_env_override(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setenv(TTS_MODEL_ENV, "gemini-3.8-flash-tts")
     assert GeminiTTS(api_key="k").model == "gemini-3.8-flash-tts"
+
+
+@pytest.mark.asyncio
+async def test_gemini_tts_retrieves_failed_prefetched_task_on_barge_in() -> None:
+    second_failed = asyncio.Event()
+    loop_errors: list[dict] = []
+    loop = asyncio.get_running_loop()
+    prev_handler = loop.get_exception_handler()
+    loop.set_exception_handler(lambda _loop, ctx: loop_errors.append(ctx))
+
+    async def _fake_gen(**kwargs):
+        if "first sentence" in kwargs["contents"]:
+            return _audio_response(b"\x01\x02" * 50)
+        second_failed.set()
+        raise RuntimeError("transient TTS error")
+
+    try:
+        fake_client = SimpleNamespace(
+            aio=SimpleNamespace(models=SimpleNamespace(generate_content=_fake_gen))
+        )
+        tts = GeminiTTS(client=fake_client, chunk_bytes=40)
+        gen = tts.synthesize(
+            "Here is the first sentence to speak. And here is a second sentence after it."
+        )
+        first = await gen.__anext__()
+        assert len(first) == 40
+        await asyncio.wait_for(second_failed.wait(), timeout=1.0)
+        await asyncio.sleep(0)  # Let next_task finish with its exception before barge-in.
+        await gen.aclose()
+        await asyncio.sleep(0)
+        assert loop_errors == []
+    finally:
+        loop.set_exception_handler(prev_handler)

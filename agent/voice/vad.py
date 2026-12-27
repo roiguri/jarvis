@@ -10,6 +10,7 @@ protocol so a neural VAD can be swapped in without changing callers.
 from __future__ import annotations
 
 import math
+import sys
 from array import array
 from collections import deque
 from dataclasses import dataclass
@@ -53,6 +54,8 @@ def frame_rms(pcm16: bytes) -> float:
         return 0.0
     samples = array("h")
     samples.frombytes(pcm16[:usable])
+    if sys.byteorder == "big":
+        samples.byteswap()
     if not samples:
         return 0.0
     mean_sq = sum(s * s for s in samples) / len(samples)
@@ -83,8 +86,15 @@ class EnergyUtteranceDetector:
         resolved_continue_rms = speech_rms * 0.65 if continue_rms is None else continue_rms
         if speech_rms <= 0 or resolved_continue_rms <= 0 or barge_in_rms <= 0:
             raise ValueError("RMS thresholds must be positive")
-        if start_speech_ms < FRAME_MS or barge_in_ms < FRAME_MS or silence_ms < FRAME_MS:
+        if (
+            start_speech_ms < FRAME_MS
+            or barge_in_ms < FRAME_MS
+            or silence_ms < FRAME_MS
+            or min_speech_ms < FRAME_MS
+        ):
             raise ValueError(f"Timing parameters must be >= {FRAME_MS} ms")
+        if pre_speech_ms < 0:
+            raise ValueError("pre_speech_ms must be >= 0")
         if max_utterance_ms < min_speech_ms:
             raise ValueError("max_utterance_ms must be >= min_speech_ms")
 
@@ -96,12 +106,13 @@ class EnergyUtteranceDetector:
         self._silence_ms = silence_ms
         self._min_speech_ms = min_speech_ms
         self._max_utterance_ms = max_utterance_ms
-        self._pre_roll_frames = max(1, pre_speech_ms // FRAME_MS)
+        self._pre_roll_frames = pre_speech_ms // FRAME_MS
 
         self._remainder = bytearray()
         self._pre_roll: deque[bytes] = deque(maxlen=self._pre_roll_frames)
         self._pending_frames: list[bytes] = []
         self._pending_ms = 0
+        self._was_speaking = False
 
         self._recording = False
         self._barge_in_sent = False
@@ -121,6 +132,7 @@ class EnergyUtteranceDetector:
         self._pre_roll.clear()
         self._pending_frames.clear()
         self._pending_ms = 0
+        self._was_speaking = False
         self._clear_recording()
 
     def _clear_recording(self) -> None:
@@ -160,6 +172,14 @@ class EnergyUtteranceDetector:
     def _process_frame(self, frame: bytes, *, speaking: bool, events: list[VadEvent]) -> None:
         rms = frame_rms(frame)
         if not self._recording:
+            if speaking and not self._was_speaking and self._pending_frames:
+                # Drop sub-barge-in pre-speech frames when assistant playback starts so they
+                # cannot shorten the required barge-in sustain window.
+                for old in self._pending_frames:
+                    self._pre_roll.append(old)
+                self._pending_frames.clear()
+                self._pending_ms = 0
+            self._was_speaking = speaking
             threshold = self._barge_in_rms if speaking else self._speech_rms
             required_ms = self._barge_in_ms if speaking else self._start_speech_ms
             if rms >= threshold:
@@ -178,6 +198,7 @@ class EnergyUtteranceDetector:
 
         # Recording an active utterance: use the lower `continue_rms` hysteresis threshold
         # so softer trailing syllables don't prematurely start the end-of-speech countdown.
+        self._was_speaking = speaking
         self._utterance.extend(frame)
         self._utterance_ms += FRAME_MS
 

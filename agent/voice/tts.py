@@ -40,7 +40,8 @@ _MD_LINK_RE = re.compile(r"\[([^\]]+)\]\([^)]+\)")
 _BARE_URL_RE = re.compile(r"https?://\S+")
 _HEADING_RE = re.compile(r"(?m)^\s{0,3}#{1,6}\s+")
 _BULLET_RE = re.compile(r"(?m)^\s*(?:[-*•]+|\d+\.)\s+")
-_BOLD_ITALIC_RE = re.compile(r"(\*\*|__)(?=\S)(.+?)(?<=\S)\1")
+_BOLD_STAR_RE = re.compile(r"\*\*(?=\S)(.+?)(?<=\S)\*\*")
+_BOLD_UNDER_RE = re.compile(r"(?<!\w)__(?=\S)(.+?)(?<=\S)__(?!\w)")
 _ITALIC_STAR_RE = re.compile(r"(?<!\w)\*(?=\S)(.+?)(?<=\S)\*(?!\w)")
 _ITALIC_UNDER_RE = re.compile(r"(?<!\w)_(?=\S)(.+?)(?<=\S)_(?!\w)")
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+(?=\S)|\n+")
@@ -58,7 +59,8 @@ def strip_markdown_for_speech(text: str) -> str:
     cleaned = _BULLET_RE.sub("", cleaned)
     # Apply bold/italic stripping twice to unwrap nested ***text***.
     for _ in range(2):
-        cleaned = _BOLD_ITALIC_RE.sub(r"\2", cleaned)
+        cleaned = _BOLD_STAR_RE.sub(r"\1", cleaned)
+        cleaned = _BOLD_UNDER_RE.sub(r"\1", cleaned)
         cleaned = _ITALIC_STAR_RE.sub(r"\1", cleaned)
         cleaned = _ITALIC_UNDER_RE.sub(r"\1", cleaned)
     cleaned = re.sub(r"[ \t]+", " ", cleaned)
@@ -92,11 +94,12 @@ def split_sentences(text: str, *, min_chunk_chars: int = 24) -> list[str]:
 
 def chunk_pcm(pcm: bytes, chunk_bytes: int = MAX_PCM_CHUNK_BYTES) -> Iterator[bytes]:
     """Slice raw PCM16 bytes into sample-aligned frames of at most `chunk_bytes`."""
-    if not pcm:
+    usable = len(pcm) - (len(pcm) % PCM_SAMPLE_WIDTH)
+    if usable <= 0:
         return
     size = max(PCM_SAMPLE_WIDTH, chunk_bytes - (chunk_bytes % PCM_SAMPLE_WIDTH))
-    for offset in range(0, len(pcm), size):
-        yield pcm[offset : offset + size]
+    for offset in range(0, usable, size):
+        yield pcm[offset : min(offset + size, usable)]
 
 
 @runtime_checkable
@@ -124,8 +127,8 @@ def _decode_audio_part(data: bytes, mime_type: str | None) -> bytes:
         with wave.open(io.BytesIO(data), "rb") as wf:
             return wf.readframes(wf.getnframes())
     except (wave.Error, EOFError):
-        logger.warning("failed to unwrap WAV TTS response; falling back to raw bytes")
-        return data
+        logger.warning("failed to unwrap WAV TTS response; dropping malformed audio part")
+        return b""
 
 
 def _extract_pcm(response: Any) -> bytes:
@@ -143,7 +146,7 @@ def _extract_pcm(response: Any) -> bytes:
 
 
 class GeminiTTS:
-    """Sentence-pipelined TTS backed by Gemini TTS (`audio/L16; rate=24000`)."""
+    """Sentence-pipelined TTS backed by Gemini TTS (24 kHz mono PCM16, unwrapping WAV)."""
 
     def __init__(
         self,
@@ -223,7 +226,9 @@ class GeminiTTS:
                     yield frame
         finally:
             for task in (current_task, next_task):
-                if task is not None and not task.done():
+                if task is None:
+                    continue
+                if not task.done():
                     task.cancel()
-                    with contextlib.suppress(asyncio.CancelledError, Exception):
-                        await task
+                with contextlib.suppress(asyncio.CancelledError, Exception):
+                    await task

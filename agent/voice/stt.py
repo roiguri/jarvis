@@ -68,8 +68,11 @@ def pcm16_to_wav(pcm: bytes, sample_rate: int = STT_SAMPLE_RATE) -> bytes:
     return buf.getvalue()
 
 
+_PARTIAL_JSON_TRANSCRIPT_RE = re.compile(r'"transcript"\s*:\s*"((?:[^"\\]|\\.)*)')
+
+
 def _extract_transcript_text(raw: str | None) -> str:
-    """Extract `transcript` from JSON schema output, falling back to plain text."""
+    """Extract `transcript` from JSON schema output, never leaking raw JSON syntax."""
     if not raw:
         return ""
     stripped = raw.strip()
@@ -77,9 +80,18 @@ def _extract_transcript_text(raw: str | None) -> str:
         try:
             parsed = json.loads(stripped)
         except json.JSONDecodeError:
-            return stripped
-        if isinstance(parsed, dict) and isinstance(parsed.get("transcript"), str):
-            return parsed["transcript"]
+            # Truncated JSON from max_output_tokens: salvage any partial string value.
+            match = _PARTIAL_JSON_TRANSCRIPT_RE.search(stripped)
+            if not match:
+                return ""
+            try:
+                return json.loads(f'"{match.group(1)}"')
+            except json.JSONDecodeError:
+                return match.group(1)
+        if isinstance(parsed, dict):
+            val = parsed.get("transcript")
+            return val if isinstance(val, str) else ""
+        return ""
     return stripped
 
 
@@ -161,7 +173,7 @@ class GeminiSTT:
             else "Transcribe the speech in this audio verbatim."
         )
         audio_s = len(pcm16k) / max(1, sample_rate * 2)
-        max_tokens = max(96, int(audio_s * 16) + 32)
+        max_tokens = max(128, int(audio_s * 24) + 48)
         config = types.GenerateContentConfig(
             system_instruction=self._system_instruction,
             temperature=0.0,

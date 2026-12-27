@@ -78,8 +78,28 @@ async def test_gemini_stt_transcribes_wav_with_minimal_thinking_and_hint() -> No
     assert "NEVER answer" in cfg.system_instruction
     assert "NEVER translate" in cfg.system_instruction
     assert cfg.response_mime_type == "application/json"
-    assert cfg.max_output_tokens == 96
+    assert cfg.max_output_tokens == 128
     assert cfg.thinking_config.thinking_level.value.lower() == "minimal"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("raw_text", "expected"),
+    [
+        ('{"transcript": ""}', ""),
+        ('{"transcript": null}', ""),
+        ("{}", ""),
+        ('{"other": "value"}', ""),
+        ('{"transcript": "turn off the kitchen', "turn off the kitchen"),
+        ('{"broken', ""),
+        ("Plain fallback transcript", "Plain fallback transcript"),
+    ],
+)
+async def test_gemini_stt_never_leaks_raw_json_syntax(raw_text: str, expected: str) -> None:
+    gen = AsyncMock(return_value=SimpleNamespace(text=raw_text))
+    fake_client = SimpleNamespace(aio=SimpleNamespace(models=SimpleNamespace(generate_content=gen)))
+    stt = GeminiSTT(client=fake_client)
+    assert await stt.transcribe(b"\x10\x00" * 1600) == expected
 
 
 @pytest.mark.asyncio
