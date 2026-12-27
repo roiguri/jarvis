@@ -11,12 +11,17 @@ import it without circular dependencies.
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, replace
 from typing import Any, Literal
 
 import config
 
 ThinkingLevel = Literal["minimal", "low", "medium", "high"]
+_VALID_THINKING_LEVELS: frozenset[str] = frozenset({"minimal", "low", "medium", "high"})
+
+PIPELINE_MODEL_ENV = "JARVIS_PIPELINE_MODEL"
+PIPELINE_THINKING_ENV = "JARVIS_PIPELINE_THINKING"
 
 # One generation is otherwise unbounded: max_retries alone caps attempts, not
 # the time any single attempt may take. A malformed-function-call run once spent
@@ -66,6 +71,13 @@ PROFILES: dict[str, ModelProfile] = {
         model=config.MODEL,
         thinking_level="medium",
         max_retries=2,
+        timeout_s=DEFAULT_CALL_TIMEOUT_S,
+    ),
+    "live_pipeline": ModelProfile(
+        name="live_pipeline",
+        model=config.MODEL,
+        thinking_level="low",
+        max_retries=1,
         timeout_s=DEFAULT_CALL_TIMEOUT_S,
     ),
     "heartbeat": ModelProfile(
@@ -164,12 +176,27 @@ class ModelClient:
 _CLIENTS: dict[str, ModelClient] = {}
 
 
+def _resolve_profile(name: str) -> ModelProfile:
+    profile = PROFILES[name]  # raises KeyError for unknown profile names
+    if name != "live_pipeline":
+        return profile
+    model = os.getenv(PIPELINE_MODEL_ENV, "").strip() or profile.model
+    raw_thinking = os.getenv(PIPELINE_THINKING_ENV, "").strip().lower()
+    thinking: ThinkingLevel | None = (
+        raw_thinking  # type: ignore[assignment]
+        if raw_thinking in _VALID_THINKING_LEVELS
+        else profile.thinking_level
+    )
+    if model == profile.model and thinking == profile.thinking_level:
+        return profile
+    return replace(profile, model=model, thinking_level=thinking)
+
+
 def get_client(name: str) -> ModelClient:
     """Return the cached ``ModelClient`` for profile ``name``."""
     client = _CLIENTS.get(name)
     if client is None:
-        profile = PROFILES[name]  # raises KeyError for unknown profile names
-        client = ModelClient(profile)
+        client = ModelClient(_resolve_profile(name))
         _CLIENTS[name] = client
     return client
 

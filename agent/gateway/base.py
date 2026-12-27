@@ -105,6 +105,8 @@ class LiveCallbacks:
     # Persists a Live-shared attachment into the canonical file store:
     # (raw_bytes, mime_type, origin_id) -> (file_id, marker) or None.
     save_attachment: Callable[[bytes, str, str], Awaitable[tuple[str, str] | None]] | None = None
+    # Direct one-brain turn for pipeline mode: (user_text, saved file ids) -> Jarvis's spoken answer
+    run_pipeline_turn: Callable[[str, list[str]], Awaitable[str]] | None = None
 
 
 class Channel(ABC):

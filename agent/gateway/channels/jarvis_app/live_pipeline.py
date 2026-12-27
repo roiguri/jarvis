@@ -1,0 +1,482 @@
+"""One-brain Jarvis Live engine (`VAD -> STT -> ask_jarvis -> TTS`).
+
+Implements the same `LiveEngine` protocol and wire framing (`0x01` 16 kHz mic
+PCM up, `0x02` 24 kHz voice PCM down, JSON control events) as `GeminiLiveCall`,
+but sends transcribed utterances directly through Jarvis's LangGraph brain via
+`LiveCallbacks.run_pipeline_turn` and streams the reply through `TTSProvider`
+using the same prebuilt Jarvis voice (e.g. `Charon`).
+
+Gateway boundary rule: never imports `agent.py`, `episodes`, `live_session.py`,
+or `main.py` — all domain hooks arrive via `LiveCallbacks`, and speech
+primitives live in the standalone `voice` package.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import logging
+import re
+from dataclasses import dataclass, field
+from typing import Any
+
+from websockets.exceptions import ConnectionClosed
+
+from gateway.base import LiveCallbacks
+from gateway.channels.jarvis_app.client import HubClient
+from gateway.channels.jarvis_app.live_mood import MoodReader
+from voice.stt import STTProvider
+from voice.tts import TTSProvider, split_sentences, strip_markdown_for_speech
+from voice.vad import UtteranceDetector
+
+logger = logging.getLogger(__name__)
+
+FRAME_MIC_PCM_16K = 0x01
+FRAME_VOICE_PCM_24K = 0x02
+
+TOOL_FAILURE_ANSWER = "I couldn't finish that one — something went wrong on my side."
+_ATT_ID_RE = re.compile(r"^att_[0-9A-HJKMNP-TV-Z]{26}$")
+_FINISH_TURN_TIMEOUT_S = 15.0
+_DEFAULT_PHOTO_ACK_DELAY_S = 2.5
+
+
+@dataclass
+class _PendingTurn:
+    seq: int
+    text: str
+    attachment_ids: list[str] = field(default_factory=list)
+    file_ids: list[str] = field(default_factory=list)
+    typed: bool = False
+    proactive: bool = False
+    quoted: str | None = None
+
+
+class PipelineLiveCall:
+    """One Hub Live WebSocket session driven by `VAD -> STT -> ask_jarvis -> TTS`."""
+
+    def __init__(
+        self,
+        *,
+        hub: HubClient,
+        hub_ws: Any,
+        callbacks: LiveCallbacks,
+        voice: str,
+        vad: UtteranceDetector,
+        stt: STTProvider,
+        tts: TTSProvider,
+        genai_client: Any | None = None,
+        ready_model: str = "pipeline",
+        photo_ack_delay_s: float = _DEFAULT_PHOTO_ACK_DELAY_S,
+    ) -> None:
+        self._hub = hub
+        self._hub_ws = hub_ws
+        self._callbacks = callbacks
+        self._voice = voice
+        self._vad = vad
+        self._stt = stt
+        self._tts = tts
+        self._ready_model = ready_model
+        self._photo_ack_delay_s = photo_ack_delay_s
+        self.closed = asyncio.Event()
+
+        self._mood = MoodReader(genai_client, self._send_mood) if genai_client is not None else None
+        self._turn_queue: asyncio.Queue[_PendingTurn | None] = asyncio.Queue()
+        self._stt_tasks: set[asyncio.Task[None]] = set()
+        self._tts_task: asyncio.Task[None] | None = None
+        self._active_turn_task: asyncio.Task[None] | None = None
+        self._photo_timer: asyncio.Task[None] | None = None
+
+        self._turn_seq = 0
+        self._is_speaking = False
+        self._pending_interrupt_note: str | None = None
+        self._pending_attachments: list[str] = []
+        self._pending_file_ids: list[str] = []
+
+    # -- LiveEngine lifecycle ----------------------------------------------------------
+
+    async def run(self) -> None:
+        await self._send_json({"type": "ready", "voice": self._voice, "model": self._ready_model})
+        reader_task = asyncio.create_task(self._hub_reader())
+        worker_task = asyncio.create_task(self._turn_worker())
+        try:
+            await asyncio.wait({reader_task, worker_task}, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            self.closed.set()
+            reader_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await reader_task
+            await self._finish(worker_task)
+
+    async def _finish(self, worker_task: asyncio.Task[None]) -> None:
+        self._cancel_photo_timer()
+        self._cancel_tts()
+        for task in list(self._stt_tasks):
+            if not task.done():
+                task.cancel()
+        if self._stt_tasks:
+            await asyncio.gather(*list(self._stt_tasks), return_exceptions=True)
+
+        # Let any already-running `ask_jarvis` turn finish and land on the Hub timeline.
+        if self._active_turn_task is not None and not self._active_turn_task.done():
+            try:
+                await asyncio.wait_for(
+                    asyncio.shield(self._active_turn_task), timeout=_FINISH_TURN_TIMEOUT_S
+                )
+            except TimeoutError:
+                self._active_turn_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError, Exception):
+                    await self._active_turn_task
+
+        self._turn_queue.put_nowait(None)
+        if not worker_task.done():
+            worker_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await worker_task
+
+        if self._mood is not None:
+            await self._mood.close()
+
+    # -- Inbound WS pump ---------------------------------------------------------------
+
+    async def _hub_reader(self) -> None:
+        try:
+            async for raw in self._hub_ws:
+                if self.closed.is_set():
+                    return
+                if isinstance(raw, (bytes, bytearray)):
+                    if len(raw) > 1 and raw[0] == FRAME_MIC_PCM_16K:
+                        self._on_mic_pcm(bytes(raw[1:]))
+                elif isinstance(raw, str):
+                    await self._on_client_json(raw)
+        except ConnectionClosed:
+            return
+
+    def _on_mic_pcm(self, pcm16k: bytes) -> None:
+        events = self._vad.feed(pcm16k, speaking=self._is_speaking)
+        for ev in events:
+            if ev.kind == "speech_start":
+                self._cancel_photo_timer()
+            elif ev.kind == "barge_in":
+                self._cancel_photo_timer()
+                self._cancel_tts()
+            elif ev.kind == "utterance" and ev.pcm:
+                task = asyncio.create_task(self._transcribe_and_enqueue(ev.pcm))
+                self._stt_tasks.add(task)
+                task.add_done_callback(self._stt_tasks.discard)
+
+    async def _on_client_json(self, raw: str) -> None:
+        try:
+            msg = json.loads(raw)
+        except json.JSONDecodeError:
+            return
+        if msg.get("type") == "image_attachment":
+            att_id = str(msg.get("attachment_id", "")).strip()
+            if not _ATT_ID_RE.match(att_id):
+                logger.warning(
+                    "ignoring invalid pipeline live image attachment_id: %r", att_id[:40]
+                )
+                return
+            saved = await self._persist_attachment(att_id)
+            self._pending_attachments.append(att_id)
+            if saved is not None:
+                self._pending_file_ids.append(saved[0])
+            self._arm_photo_ack_timer()
+
+    async def _persist_attachment(self, att_id: str) -> tuple[str, str] | None:
+        if not _ATT_ID_RE.match(att_id):
+            return None
+        try:
+            raw_bytes = await self._hub.download_attachment(att_id)
+        except Exception:
+            logger.exception("failed to download live image %s", att_id)
+            return None
+        if self._callbacks.save_attachment is None:
+            return None
+        try:
+            return await self._callbacks.save_attachment(raw_bytes, "image/jpeg", att_id)
+        except Exception:
+            logger.exception("failed to save live image %s to file store", att_id)
+            return None
+
+    def _arm_photo_ack_timer(self) -> None:
+        self._cancel_photo_timer()
+
+        async def _fire() -> None:
+            await asyncio.sleep(self._photo_ack_delay_s)
+            if self.closed.is_set() or not self._pending_attachments:
+                return
+            attachments, file_ids = self._take_pending_photos()
+            self._turn_seq += 1
+            self._turn_queue.put_nowait(
+                _PendingTurn(
+                    seq=self._turn_seq,
+                    text=(
+                        "[Roi just shared this photo with you. Briefly acknowledge in one "
+                        "short sentence what you see so he knows you got it.]"
+                    ),
+                    attachment_ids=attachments,
+                    file_ids=file_ids,
+                )
+            )
+
+        self._photo_timer = asyncio.create_task(_fire())
+
+    def _cancel_photo_timer(self) -> None:
+        if self._photo_timer is not None and not self._photo_timer.done():
+            self._photo_timer.cancel()
+        self._photo_timer = None
+
+    def _take_pending_photos(self) -> tuple[list[str], list[str]]:
+        attachments = list(self._pending_attachments)
+        file_ids = list(self._pending_file_ids)
+        self._pending_attachments.clear()
+        self._pending_file_ids.clear()
+        return attachments, file_ids
+
+    # -- STT -> turn queue -------------------------------------------------------------
+
+    async def _transcribe_and_enqueue(self, pcm16k: bytes) -> None:
+        try:
+            text = (await self._stt.transcribe(pcm16k)).strip()
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("pipeline STT failed")
+            return
+        if not text or self.closed.is_set():
+            return
+
+        await self._send_json({"type": "transcript", "role": "user", "text": text})
+        if self._mood is not None:
+            self._mood.heard(text)
+        attachments, file_ids = self._take_pending_photos()
+        self._turn_seq += 1
+        self._turn_queue.put_nowait(
+            _PendingTurn(
+                seq=self._turn_seq,
+                text=text,
+                attachment_ids=attachments,
+                file_ids=file_ids,
+            )
+        )
+
+    # -- LiveEngine injections ---------------------------------------------------------
+
+    async def inject_typed(self, text: str, image_ids: list[str], quoted: str | None) -> bool:
+        if self.closed.is_set():
+            return False
+        cleaned = text.strip()
+        saved_ids: list[str] = []
+        for att_id in image_ids:
+            saved = await self._persist_attachment(att_id)
+            if saved is not None:
+                saved_ids.append(saved[0])
+        if not cleaned and not saved_ids:
+            return False
+        if cleaned and self._mood is not None:
+            self._mood.heard(cleaned)
+        self._turn_seq += 1
+        self._turn_queue.put_nowait(
+            _PendingTurn(
+                seq=self._turn_seq,
+                text=cleaned or "[Photo shared in chat]",
+                file_ids=saved_ids,
+                typed=True,
+                quoted=quoted,
+            )
+        )
+        return True
+
+    async def inject_proactive(self, text: str, *, event: str | None = None) -> bool:
+        cleaned = (text or "").strip()
+        if not cleaned or self.closed.is_set():
+            return False
+        # Proactive sends are already on Hub and in the thread; voice them directly.
+        self._turn_queue.put_nowait(_PendingTurn(seq=self._turn_seq, text=cleaned, proactive=True))
+        return True
+
+    # -- Turn execution & TTS playback -------------------------------------------------
+
+    async def _turn_worker(self) -> None:
+        while not self.closed.is_set():
+            item = await self._turn_queue.get()
+            try:
+                if item is None:
+                    return
+                if item.proactive:
+                    await self._run_proactive(item.text)
+                else:
+                    await self._run_turn(item)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception("pipeline live turn failed")
+            finally:
+                self._turn_queue.task_done()
+
+    async def _run_proactive(self, text: str) -> None:
+        if self.closed.is_set():
+            return
+        self._tts_task = asyncio.create_task(self._speak(text, post_timeline=False))
+        with contextlib.suppress(asyncio.CancelledError):
+            await self._tts_task
+
+    async def _run_turn(self, item: _PendingTurn) -> None:
+        if not item.typed:
+            is_silent_photo = bool(item.attachment_ids) and item.text.startswith(
+                "[Roi just shared this photo"
+            )
+            await self._post_timeline(
+                "user",
+                None if is_silent_photo else item.text,
+                item.attachment_ids or None,
+            )
+
+        prompt_input = self._compose_turn_input(item)
+        await self._send_json({"type": "tool_status", "state": "running", "name": "ask_jarvis"})
+
+        async def _invoke_brain() -> str:
+            if self._callbacks.run_pipeline_turn is not None:
+                return await self._callbacks.run_pipeline_turn(prompt_input, item.file_ids)
+            return await self._callbacks.run_turn(prompt_input, item.text, item.file_ids)
+
+        self._active_turn_task = asyncio.create_task(_invoke_brain())
+        try:
+            answer = await self._active_turn_task
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("pipeline ask_jarvis turn failed")
+            answer = TOOL_FAILURE_ANSWER
+        finally:
+            self._active_turn_task = None
+            await self._send_json({"type": "tool_status", "state": "done", "name": "ask_jarvis"})
+
+        answer = (answer or "").strip()
+        if not answer:
+            return
+
+        # If Roi spoke again while `ask_jarvis` was running, this turn is already committed
+        # to `threads.sqlite` and `episodes.sqlite`. Post its authoritative answer to Hub Chat
+        # so nothing is lost, skip stale TTS, and let the superseding turn run immediately.
+        if self.closed.is_set() or self._turn_seq > item.seq:
+            await self._post_timeline("assistant", answer)
+            return
+
+        self._tts_task = asyncio.create_task(self._speak(answer, post_timeline=True))
+        with contextlib.suppress(asyncio.CancelledError):
+            await self._tts_task
+
+    def _compose_turn_input(self, item: _PendingTurn) -> str:
+        parts: list[str] = []
+        if self._pending_interrupt_note:
+            parts.append(self._pending_interrupt_note)
+            self._pending_interrupt_note = None
+        if item.quoted:
+            parts.append(f'[Replying to: "{item.quoted.strip()[:300]}"]')
+        parts.append(item.text)
+        return "\n\n".join(parts)
+
+    async def _speak(self, text: str, *, post_timeline: bool) -> None:
+        spoken_clean = strip_markdown_for_speech(text)
+        sentences = split_sentences(spoken_clean)
+        if not sentences:
+            if post_timeline and text.strip():
+                await self._post_timeline("assistant", text)
+            return
+
+        async def _synth_chunks(sentence: str) -> list[bytes]:
+            return [chunk async for chunk in self._tts.synthesize(sentence, voice=self._voice)]
+
+        self._is_speaking = True
+        spoken_so_far: list[str] = []
+        interrupted = False
+        current_task: asyncio.Task[list[bytes]] | None = None
+        next_task: asyncio.Task[list[bytes]] | None = asyncio.create_task(
+            _synth_chunks(sentences[0])
+        )
+        try:
+            for idx, sentence in enumerate(sentences):
+                current_task = next_task
+                assert current_task is not None
+                if idx + 1 < len(sentences):
+                    next_task = asyncio.create_task(_synth_chunks(sentences[idx + 1]))
+                else:
+                    next_task = None
+
+                chunks = await current_task
+                if not chunks:
+                    continue
+                spoken_so_far.append(sentence)
+                await self._send_json({"type": "transcript", "role": "assistant", "text": sentence})
+                if self._mood is not None:
+                    self._mood.spoke(sentence)
+                for pcm_chunk in chunks:
+                    await self._send_bytes(bytes([FRAME_VOICE_PCM_24K]) + pcm_chunk)
+                    await asyncio.sleep(0)
+        except asyncio.CancelledError:
+            interrupted = True
+            raise
+        except Exception:
+            logger.exception("pipeline TTS failed")
+        finally:
+            for task in (current_task, next_task):
+                if task is not None and not task.done():
+                    task.cancel()
+                    with contextlib.suppress(asyncio.CancelledError, Exception):
+                        await task
+            self._is_speaking = False
+            if self._mood is not None:
+                self._mood.end_reply()
+            if interrupted:
+                prefix = " ".join(spoken_so_far).strip()
+                if prefix:
+                    self._pending_interrupt_note = f'[Interrupted after speaking: "{prefix}…"]'
+                await self._send_json({"type": "interrupted"})
+                if post_timeline:
+                    await self._post_timeline("assistant", f"{prefix}…" if prefix else text)
+            else:
+                await self._send_json({"type": "turn_complete"})
+                if post_timeline:
+                    await self._post_timeline("assistant", text)
+
+    def _cancel_tts(self) -> None:
+        if self._tts_task is not None and not self._tts_task.done():
+            self._tts_task.cancel()
+
+    # -- Transport & Hub helpers -------------------------------------------------------
+
+    async def _post_timeline(
+        self, role: str, text: str | None, attachment_ids: list[str] | None = None
+    ) -> None:
+        if not text and not attachment_ids:
+            return
+        payload: dict[str, Any] = {"role": role, "meta": {"source": "live"}}
+        if text:
+            payload["text"] = text
+        if attachment_ids:
+            payload["attachment_ids"] = attachment_ids
+        try:
+            await self._hub.send_message(payload)
+        except Exception:
+            logger.warning("failed to post pipeline live message (role=%s)", role, exc_info=True)
+
+    async def _send_mood(self, mood: str) -> None:
+        await self._send_json({"type": "mood", "mood": mood})
+
+    async def _send_json(self, payload: dict[str, Any]) -> None:
+        if self.closed.is_set():
+            return
+        try:
+            await self._hub_ws.send(json.dumps(payload))
+        except Exception:
+            self.closed.set()
+
+    async def _send_bytes(self, data: bytes) -> None:
+        if self.closed.is_set():
+            return
+        try:
+            await self._hub_ws.send(data)
+        except Exception:
+            self.closed.set()

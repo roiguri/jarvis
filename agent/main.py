@@ -168,11 +168,28 @@ async def _run_live_owner_turn(
     )
 
 
+async def _run_live_pipeline_turn(user_text: str, file_ids: list[str] | None = None) -> str:
+    """Run a Live one-brain pipeline turn directly through the standard owner turn path."""
+    records = None
+    if file_ids:
+        records = await asyncio.to_thread(
+            lambda: [r for fid in file_ids if (r := file_store.get(fid)) is not None]
+        )
+    return await run_owner_turn(
+        user_text,
+        OWNER_THREAD_ID,
+        channel="jarvis-app",
+        files=records or None,
+        source="live_pipeline",
+    )
+
+
 _LIVE_CALLBACKS = LiveCallbacks(
     build_prompt=_build_live_prompt,
     run_turn=_run_live_owner_turn,
     record_turns=_record_live_turns,
     save_attachment=_save_live_attachment,
+    run_pipeline_turn=_run_live_pipeline_turn,
 )
 
 

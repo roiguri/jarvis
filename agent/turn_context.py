@@ -37,6 +37,11 @@ CURRENT_CHANNEL: ContextVar[str | None] = ContextVar("current_channel", default=
 # self-scheduling limits from the turn itself, never from model arguments.
 CURRENT_TRIGGER: ContextVar[object | None] = ContextVar("current_trigger", default=None)
 
+# The running turn's source tag (e.g. "chat", "live", "live_pipeline"); None
+# outside a turn. Lets build_system_prompt and _client_for adapt framing and
+# thinking profile for direct-voice turns without forking the graph.
+CURRENT_SOURCE: ContextVar[str | None] = ContextVar("current_source", default=None)
+
 
 def current_scope() -> str:
     """The running turn's scope, defaulting to 'user' outside a turn."""
@@ -56,3 +61,8 @@ def current_channel() -> str | None:
 def current_trigger():
     """The trigger that started the running turn, or None."""
     return CURRENT_TRIGGER.get()
+
+
+def current_source() -> str | None:
+    """The running turn's source tag, or None outside a turn."""
+    return CURRENT_SOURCE.get()
