@@ -36,6 +36,9 @@ class VadEvent:
 class UtteranceDetector(Protocol):
     """Streaming turn-endpointer accepting arbitrary chunks of 16 kHz mono PCM16."""
 
+    @property
+    def is_recording(self) -> bool: ...
+
     def feed(self, pcm16k: bytes, *, speaking: bool = False) -> list[VadEvent]: ...
 
     def flush(self) -> bytes | None: ...
@@ -68,15 +71,17 @@ class EnergyUtteranceDetector:
         self,
         *,
         speech_rms: float = 0.015,
+        continue_rms: float | None = None,
         barge_in_rms: float = 0.030,
         start_speech_ms: int = 100,
         barge_in_ms: int = 220,
-        silence_ms: int = 700,
+        silence_ms: int = 1150,
         min_speech_ms: int = 240,
         pre_speech_ms: int = 200,
         max_utterance_ms: int = 30_000,
     ) -> None:
-        if speech_rms <= 0 or barge_in_rms <= 0:
+        resolved_continue_rms = speech_rms * 0.65 if continue_rms is None else continue_rms
+        if speech_rms <= 0 or resolved_continue_rms <= 0 or barge_in_rms <= 0:
             raise ValueError("RMS thresholds must be positive")
         if start_speech_ms < FRAME_MS or barge_in_ms < FRAME_MS or silence_ms < FRAME_MS:
             raise ValueError(f"Timing parameters must be >= {FRAME_MS} ms")
@@ -84,6 +89,7 @@ class EnergyUtteranceDetector:
             raise ValueError("max_utterance_ms must be >= min_speech_ms")
 
         self._speech_rms = speech_rms
+        self._continue_rms = min(speech_rms, resolved_continue_rms)
         self._barge_in_rms = barge_in_rms
         self._start_speech_ms = start_speech_ms
         self._barge_in_ms = barge_in_ms
@@ -170,11 +176,12 @@ class EnergyUtteranceDetector:
                 self._pre_roll.append(frame)
             return
 
-        # Recording an active utterance.
+        # Recording an active utterance: use the lower `continue_rms` hysteresis threshold
+        # so softer trailing syllables don't prematurely start the end-of-speech countdown.
         self._utterance.extend(frame)
         self._utterance_ms += FRAME_MS
 
-        if rms >= self._speech_rms:
+        if rms >= self._continue_rms:
             self._active_speech_ms += FRAME_MS
             self._trailing_silence_ms = 0
         else:
