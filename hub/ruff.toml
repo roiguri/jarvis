@@ -48,3 +48,4 @@ known-first-party = ["jarvis_app_backend"]
 "triggers".msg = "hub/ must not import agent/ package 'triggers'."
 "turn_budget".msg = "hub/ must not import agent/ module 'turn_budget'."
 "turn_context".msg = "hub/ must not import agent/ module 'turn_context'."
+"voice".msg = "hub/ must not import agent/ package 'voice'."
