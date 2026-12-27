@@ -72,6 +72,7 @@ async def test_gemini_stt_transcribes_wav_with_minimal_thinking_and_hint() -> No
     assert wav_part.inline_data.mime_type == "audio/wav"
     assert wav_part.inline_data.data[:4] == b"RIFF"
     assert "Room: Kitchen" in prompt_text
+    assert "NEVER translate" in prompt_text
     assert kwargs["config"].thinking_config.thinking_level.value.lower() == "minimal"
 
 
