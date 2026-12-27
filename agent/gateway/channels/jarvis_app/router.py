@@ -85,7 +85,8 @@ class JarvisAppInboundRouter:
         resolve_attachment: ResolveAttachment | None = None,
         on_device_signal: Callable[[str, str, dict | None], Awaitable[None]] | None = None,
         on_signals_sync: Callable[[list[dict]], Awaitable[None]] | None = None,
-        on_live_session: Callable[[str, str | None, str | None], Awaitable[None]] | None = None,
+        on_live_session: Callable[[str, str | None, str | None, str | None], Awaitable[None]]
+        | None = None,
         on_live_typed: Callable[[str, list[str], str | None], Awaitable[bool]] | None = None,
     ) -> None:
         self._channel = channel
@@ -278,6 +279,7 @@ class JarvisAppInboundRouter:
             return
         voice = update.get("voice")
         call_id = update.get("call_id")
+        mode = update.get("mode")
         prev = self._live_task
         if prev is not None and not prev.done():
             prev.cancel()
@@ -286,7 +288,7 @@ class JarvisAppInboundRouter:
             if prev is not None and not prev.done():
                 with contextlib.suppress(asyncio.CancelledError, TimeoutError, Exception):
                     await asyncio.wait_for(asyncio.shield(prev), timeout=2.0)
-            await self._on_live_session(session_id, voice, call_id)
+            await self._on_live_session(session_id, voice, call_id, mode)
 
         self._live_task = asyncio.create_task(_run_after_prev())
 

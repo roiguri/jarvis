@@ -69,6 +69,9 @@ data class LiveUiState(
     val uploadingAttachment: Boolean = false,
     val attachmentNotice: String? = null,
     val lastSharedPhotoUri: String? = null,
+    /** Pipeline mode: photo is uploaded and held until the user speaks or taps to send. */
+    val photoStaged: Boolean = false,
+    val activeMode: LiveMode = LiveMode.GEMINI_LIVE,
 ) {
     val isActive: Boolean
         get() = state != LiveState.IDLE && state != LiveState.ERROR

@@ -247,6 +247,16 @@ def test_live_session_requested_update_and_live_bot_send() -> None:
         voice="Charon",
     )
     assert update.voice == "Charon"
+    assert update.mode is None
+
+    pipeline_update = LiveSessionRequestedUpdate(
+        update_id=43,
+        type="live_session_requested",
+        session_id="live_01J0000000000000000000001",
+        voice="Charon",
+        mode="pipeline",
+    )
+    assert pipeline_update.mode == "pipeline"
 
     # Bot can record a live user transcript (no blocks)
     live_user = BotSendRequest(

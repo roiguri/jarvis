@@ -22,6 +22,7 @@ from jarvis_app_backend.live.relay import (
     WS_CLOSE_UNKNOWN_SESSION,
     LiveRelay,
     sanitize_call_id,
+    sanitize_mode,
     sanitize_voice,
 )
 from jarvis_app_backend.push.db import upsert_registration
@@ -81,6 +82,38 @@ def test_sanitize_voice() -> None:
     assert sanitize_voice(None) is None
     assert sanitize_voice("bad voice!") is None
     assert sanitize_voice("a" * 33) is None
+
+
+def test_sanitize_mode() -> None:
+    assert sanitize_mode("gemini_live") == "gemini_live"
+    assert sanitize_mode("  pipeline ") == "pipeline"
+    assert sanitize_mode("") is None
+    assert sanitize_mode(None) is None
+    assert sanitize_mode("bad mode!") is None
+    assert sanitize_mode("a" * 33) is None
+
+
+def test_client_ws_enqueues_sanitized_mode_in_update(live_env) -> None:
+    app.state.live_relay = LiveRelay(connect_timeout_s=0.1)
+    with TestClient(app) as client:
+        with client.websocket_connect(
+            "/v1/live?voice=Charon&mode=pipeline",
+            headers={"Authorization": f"Bearer {live_env['device_token']}"},
+        ) as ws:
+            with pytest.raises(WebSocketDisconnect):
+                ws.receive_text()
+
+        resp = client.get(
+            "/bot/v1/updates",
+            params={"offset": 0, "timeout": 0},
+            headers={"Authorization": f"Bearer {live_env['agent_token']}"},
+        )
+        assert resp.status_code == 200
+        updates = resp.json()
+        assert len(updates) == 1
+        assert updates[0]["type"] == "live_session_requested"
+        assert updates[0]["voice"] == "Charon"
+        assert updates[0]["mode"] == "pipeline"
 
 
 def test_ws_auth_rejects_unauthorized_client_and_agent(live_env) -> None:

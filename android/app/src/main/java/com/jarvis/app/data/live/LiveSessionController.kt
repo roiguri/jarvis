@@ -132,9 +132,11 @@ class LiveSessionController(
                 _uiState.update { it.copy(state = LiveState.ERROR, errorMessage = "Not signed in.") }
                 return@launch
             }
-            val resolvedVoice = voice
-                ?: runCatching { preferencesStore?.prefs?.first()?.voice }.getOrNull()
-                ?: defaultVoice
+            val livePrefs = runCatching { preferencesStore?.prefs?.first() }.getOrNull()
+            val resolvedVoice = voice ?: livePrefs?.voice ?: defaultVoice
+            val resolvedLiveMode = livePrefs?.mode ?: LiveMode.GEMINI_LIVE
+            val resolvedMode = resolvedLiveMode.wireValue
+            _uiState.update { it.copy(activeMode = resolvedLiveMode) }
             if (manualStop || gen != sessionGen) return@launch
             // Wait for any previous AudioRecord/AudioTrack teardown to finish before opening a new one.
             pendingStopJob?.join()
@@ -143,7 +145,7 @@ class LiveSessionController(
             if (sseJob == null || sseJob?.isActive != true) {
                 sseJob = scope.launch { eventStream.run() }
             }
-            connectInternal(session.connection.baseUrl, session.token, resolvedVoice)
+            connectInternal(session.connection.baseUrl, session.token, resolvedVoice, resolvedMode)
         }
     }
 
@@ -236,13 +238,19 @@ class LiveSessionController(
             when (outcome) {
                 is NetworkOutcome.Success -> {
                     val sent = sendImageAttachment(outcome.body.id)
-                    if (sent) main.launch { expectReply() }
-                    val notice = if (sent) "Photo shared with Jarvis" else "Live session not ready"
+                    val isPipeline = _uiState.value.activeMode == LiveMode.PIPELINE
+                    if (sent && !isPipeline) main.launch { expectReply() }
+                    val notice = when {
+                        !sent -> "Live session not ready"
+                        isPipeline -> "Photo ready — ask about it"
+                        else -> "Photo shared with Jarvis"
+                    }
                     _uiState.update {
                         it.copy(
                             uploadingAttachment = false,
                             attachmentNotice = notice,
                             lastSharedPhotoUri = if (sent) uriStr else it.lastSharedPhotoUri,
+                            photoStaged = if (sent) isPipeline else it.photoStaged,
                         )
                     }
                     delay(2_600L)
@@ -290,7 +298,7 @@ class LiveSessionController(
         }
     }
 
-    private fun connectInternal(baseUrl: String, token: String, voice: String) {
+    private fun connectInternal(baseUrl: String, token: String, voice: String, mode: String) {
         val engine = audioEngine ?: LiveAudioEngine(
             context = context,
             onMicChunk = { pcm -> client.sendMicPcm(pcm) },
@@ -326,6 +334,7 @@ class LiveSessionController(
             token = token,
             voice = voice,
             callId = callId,
+            mode = mode,
             onAudioOut = { pcm24k ->
                 audioEngine?.writePlayback(pcm24k)
                 if (!_uiState.value.onHold) {
@@ -352,14 +361,20 @@ class LiveSessionController(
                 }
                 main.launch { handleControlEvent(event) }
             },
-            onClosed = { code, _ -> main.launch { onSocketClosed(code, baseUrl, token, voice) } },
+            onClosed = { code, _ -> main.launch { onSocketClosed(code, baseUrl, token, voice, mode) } },
             onFailure = { _, statusCode ->
-                main.launch { onSocketFailure(statusCode, baseUrl, token, voice) }
+                main.launch { onSocketFailure(statusCode, baseUrl, token, voice, mode) }
             },
         )
     }
 
-    private fun onSocketFailure(statusCode: Int?, baseUrl: String, token: String, voice: String) {
+    private fun onSocketFailure(
+        statusCode: Int?,
+        baseUrl: String,
+        token: String,
+        voice: String,
+        mode: String,
+    ) {
         if (manualStop) return
         if (statusCode == 401 || statusCode == 403) {
             teardownInternal()
@@ -368,10 +383,16 @@ class LiveSessionController(
             }
             return
         }
-        maybeReconnect(baseUrl, token, voice)
+        maybeReconnect(baseUrl, token, voice, mode)
     }
 
-    private fun onSocketClosed(code: Int, baseUrl: String, token: String, voice: String) {
+    private fun onSocketClosed(
+        code: Int,
+        baseUrl: String,
+        token: String,
+        voice: String,
+        mode: String,
+    ) {
         if (manualStop) return
         if (code == LiveSessionClient.CLOSE_AGENT_UNAVAILABLE) {
             teardownInternal()
@@ -382,7 +403,7 @@ class LiveSessionController(
             teardownInternal()
             _uiState.value = LiveUiState(state = LiveState.IDLE)
         } else {
-            maybeReconnect(baseUrl, token, voice)
+            maybeReconnect(baseUrl, token, voice, mode)
         }
     }
 
@@ -417,6 +438,7 @@ class LiveSessionController(
                         cur.copy(
                             userCaption = nextUser.takeLast(600),
                             assistantCaption = if (freshUser) "" else cur.assistantCaption,
+                            photoStaged = false,
                         )
                     }
                     expectReply()
@@ -457,7 +479,13 @@ class LiveSessionController(
             is LiveControlEvent.ToolStatus -> {
                 if (event.state == "running") {
                     replyWait.cancel()
-                    _uiState.update { it.copy(state = LiveState.THINKING, activeToolName = event.name) }
+                    _uiState.update {
+                        it.copy(
+                            state = LiveState.THINKING,
+                            activeToolName = event.name,
+                            photoStaged = if (event.name == "ask_jarvis") false else it.photoStaged,
+                        )
+                    }
                 } else {
                     _uiState.update {
                         it.copy(
@@ -492,7 +520,7 @@ class LiveSessionController(
         }
     }
 
-    private fun maybeReconnect(baseUrl: String, token: String, voice: String) {
+    private fun maybeReconnect(baseUrl: String, token: String, voice: String, mode: String) {
         if (reconnectAttempts >= 1) {
             teardownInternal()
             _uiState.update {
@@ -503,12 +531,20 @@ class LiveSessionController(
         reconnectAttempts += 1
         replyWait.cancel()
         val gen = sessionGen
-        _uiState.update { it.copy(state = LiveState.RECONNECTING, mood = LiveMood.NEUTRAL) }
+        _uiState.update {
+            it.copy(
+                state = LiveState.RECONNECTING,
+                mood = LiveMood.NEUTRAL,
+                photoStaged = false,
+                uploadingAttachment = false,
+                lastSharedPhotoUri = if (it.photoStaged) null else it.lastSharedPhotoUri,
+            )
+        }
         reconnectJob?.cancel()
         reconnectJob = main.launch {
             delay(1_200L)
             if (!manualStop && gen == sessionGen) {
-                connectInternal(baseUrl, token, voice)
+                connectInternal(baseUrl, token, voice, mode)
             }
         }
     }
@@ -530,7 +566,16 @@ class LiveSessionController(
         sseJob = null
         endCall()
         _uiState.update {
-            it.copy(mood = LiveMood.NEUTRAL, onHold = false, idleSecondsLeft = null, callStartedAtMillis = 0L, audioOptions = emptyList())
+            it.copy(
+                mood = LiveMood.NEUTRAL,
+                onHold = false,
+                idleSecondsLeft = null,
+                callStartedAtMillis = 0L,
+                audioOptions = emptyList(),
+                photoStaged = false,
+                uploadingAttachment = false,
+                lastSharedPhotoUri = null,
+            )
         }
         pendingStopJob = scope.launch(Dispatchers.IO) {
             wsToClose?.close(1000, "client_closed")
@@ -651,8 +696,26 @@ class LiveSessionController(
         }
     }
 
+    fun sendStagedPhotos(): Boolean {
+        if (!_uiState.value.photoStaged) return false
+        idleWatchdog.touch()
+        val payload = buildJsonObject { put("type", "send_pending_photos") }.toString()
+        val sent = client.sendJson(payload)
+        if (sent) {
+            _uiState.update { it.copy(photoStaged = false, attachmentNotice = null) }
+            main.launch { expectReply() }
+        }
+        return sent
+    }
+
     fun dismissSharedPhoto() {
-        _uiState.update { it.copy(lastSharedPhotoUri = null, attachmentNotice = null) }
+        if (_uiState.value.photoStaged) {
+            val payload = buildJsonObject { put("type", "clear_pending_photos") }.toString()
+            client.sendJson(payload)
+        }
+        _uiState.update {
+            it.copy(lastSharedPhotoUri = null, attachmentNotice = null, photoStaged = false)
+        }
     }
 
     companion object {

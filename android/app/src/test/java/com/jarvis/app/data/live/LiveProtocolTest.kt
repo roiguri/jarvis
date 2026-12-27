@@ -14,6 +14,27 @@ class LiveProtocolTest {
     }
 
     @Test
+    fun buildLiveWsUrlCarriesModeWhenGiven() {
+        assertEquals(
+            "wss://hub.example.ts.net/v1/live?voice=Charon&call_id=c_0f9a8b7c6d5e4f30&mode=pipeline",
+            LiveSessionClient.buildLiveWsUrl(
+                "https://hub.example.ts.net",
+                "Charon",
+                "c_0f9a8b7c6d5e4f30",
+                "pipeline",
+            ),
+        )
+        assertEquals(
+            "wss://hub.example.ts.net/v1/live?voice=Charon&mode=gemini_live",
+            LiveSessionClient.buildLiveWsUrl(
+                "https://hub.example.ts.net",
+                "Charon",
+                mode = "gemini_live",
+            ),
+        )
+    }
+
+    @Test
     fun buildLiveWsUrlConvertsSchemesAndEncodesVoice() {
         assertEquals(
             "wss://hub.example.ts.net/v1/live?voice=Charon",

@@ -26,6 +26,18 @@ enum class LiveAvatarFraming(val storageValue: String, val label: String) {
     }
 }
 
+/** Voice engine mode for Jarvis Live calls (forwarded verbatim to the agent via Hub). */
+enum class LiveMode(val wireValue: String, val label: String) {
+    GEMINI_LIVE("gemini_live", "Live"),
+    PIPELINE("pipeline", "Pipeline"),
+    ;
+
+    companion object {
+        fun fromStorage(raw: String?): LiveMode =
+            entries.firstOrNull { it.wireValue == raw } ?: GEMINI_LIVE
+    }
+}
+
 /** One selectable Gemini 4 Live voice with its bundled instant-play preview sample. */
 data class LiveVoiceOption(
     val id: String,
@@ -57,13 +69,14 @@ data class LivePreferences(
     val voice: String = DEFAULT_LIVE_VOICE,
     val framing: LiveAvatarFraming = LiveAvatarFraming.BUST,
     val captionsEnabled: Boolean = true,
+    val mode: LiveMode = LiveMode.GEMINI_LIVE,
 )
 
 /**
  * Device-local preferences for Jarvis Live Mode.
  *
- * Stored on-device via Preferences DataStore so voice, avatar framing, and caption visibility
- * persist across app restarts without touching server state.
+ * Stored on-device via Preferences DataStore so voice, avatar framing, caption visibility,
+ * and Live engine mode persist across app restarts without touching server state.
  */
 interface LivePreferencesStore {
     val prefs: Flow<LivePreferences>
@@ -71,6 +84,7 @@ interface LivePreferencesStore {
     suspend fun setVoice(voice: String)
     suspend fun setFraming(framing: LiveAvatarFraming)
     suspend fun setCaptionsEnabled(enabled: Boolean)
+    suspend fun setMode(mode: LiveMode)
 }
 
 internal val livePreferencesCorruptionHandler =
@@ -93,6 +107,7 @@ class DataStoreLivePreferencesStore internal constructor(
                 voice = resolveLiveVoice(store[VOICE]),
                 framing = LiveAvatarFraming.fromStorage(store[FRAMING]),
                 captionsEnabled = store[CAPTIONS_ENABLED] ?: true,
+                mode = LiveMode.fromStorage(store[MODE]),
             )
         }
 
@@ -109,9 +124,14 @@ class DataStoreLivePreferencesStore internal constructor(
         dataStore.edit { it[CAPTIONS_ENABLED] = enabled }
     }
 
+    override suspend fun setMode(mode: LiveMode) {
+        dataStore.edit { it[MODE] = mode.wireValue }
+    }
+
     private companion object {
         val VOICE = stringPreferencesKey("voice")
         val FRAMING = stringPreferencesKey("framing")
         val CAPTIONS_ENABLED = booleanPreferencesKey("captions_enabled")
+        val MODE = stringPreferencesKey("mode")
     }
 }

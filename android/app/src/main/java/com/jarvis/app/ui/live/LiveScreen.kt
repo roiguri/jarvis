@@ -22,6 +22,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -40,6 +41,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -53,25 +55,37 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.PI
+import kotlin.math.sin
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.ImageLoader
@@ -86,6 +100,8 @@ import com.jarvis.app.data.live.LiveState
 import com.jarvis.app.ui.chat.attachments.AttachSheet
 import com.jarvis.app.ui.chat.attachments.attachmentFileProviderUri
 import com.jarvis.app.ui.chat.attachments.newCameraCaptureFile
+import com.jarvis.app.ui.components.TouchTargetBox
+import com.jarvis.app.ui.components.rememberReducedMotion
 import com.jarvis.app.ui.theme.LocalJarvisColors
 
 /**
@@ -496,48 +512,103 @@ fun LiveScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
             ) {
                 if (ui.lastSharedPhotoUri != null) {
+                    val photoBg = when {
+                        ui.uploadingAttachment || ui.photoStaged -> MaterialTheme.colorScheme.surface
+                        else -> colors.successSurface
+                    }
+                    val photoBorder = when {
+                        ui.photoStaged -> MaterialTheme.colorScheme.primary
+                        ui.uploadingAttachment -> colors.borderCard
+                        else -> colors.successBorder
+                    }
+                    val photoTextColor = when {
+                        ui.uploadingAttachment || ui.photoStaged -> MaterialTheme.colorScheme.onSurface
+                        else -> colors.onSuccessSurface
+                    }
+                    val photoLabel = when {
+                        ui.uploadingAttachment -> "Sharing…"
+                        ui.photoStaged -> "Photo ready · Tap or ask"
+                        else -> "✓ Photo sent"
+                    }
+                    val canSendPhoto = ui.photoStaged && !ui.uploadingAttachment
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(
-                                if (ui.uploadingAttachment) MaterialTheme.colorScheme.surface else colors.successSurface,
-                            )
-                            .border(
-                                1.dp,
-                                if (ui.uploadingAttachment) colors.borderCard else colors.successBorder,
-                                RoundedCornerShape(999.dp),
-                            )
-                            .padding(start = 4.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+                            .height(48.dp)
+                            .drawBehind {
+                                val pillH = LIVE_DOCK_PILL_HEIGHT.toPx()
+                                val top = (size.height - pillH) / 2f
+                                val strokeW = 1.dp.toPx()
+                                val radius = CornerRadius(pillH / 2f, pillH / 2f)
+                                drawRoundRect(
+                                    color = photoBg,
+                                    topLeft = Offset(0f, top),
+                                    size = Size(size.width, pillH),
+                                    cornerRadius = radius,
+                                )
+                                drawRoundRect(
+                                    color = photoBorder,
+                                    topLeft = Offset(strokeW / 2f, top + strokeW / 2f),
+                                    size = Size(size.width - strokeW, pillH - strokeW),
+                                    cornerRadius = radius,
+                                    style = Stroke(width = strokeW),
+                                )
+                            },
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
                     ) {
-                        AsyncImage(
-                            model = ui.lastSharedPhotoUri,
-                            contentDescription = "Shared photo",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(28.dp)
-                                .clip(CircleShape),
-                        )
-                        Text(
-                            text = if (ui.uploadingAttachment) "Sharing…" else "✓ Photo sent",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (ui.uploadingAttachment) MaterialTheme.colorScheme.onSurface else colors.onSuccessSurface,
-                        )
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .clickable { controller.dismissSharedPhoto() },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = "×",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = colors.textTertiary,
-                            )
+                        TouchTargetBox(
+                            onClick = { controller.sendStagedPhotos() },
+                            enabled = canSendPhoto,
+                            minWidth = 48.dp,
+                            minHeight = 48.dp,
+                        ) { rippleModifier ->
+                            Row(
+                                modifier = Modifier
+                                    .height(LIVE_DOCK_PILL_HEIGHT)
+                                    .clip(RoundedCornerShape(topStart = 999.dp, bottomStart = 999.dp))
+                                    .then(rippleModifier)
+                                    .padding(start = 8.dp, end = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            ) {
+                                AsyncImage(
+                                    model = ui.lastSharedPhotoUri,
+                                    contentDescription = "Shared photo",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(24.dp)
+                                        .clip(CircleShape),
+                                )
+                                Text(
+                                    text = photoLabel,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = photoTextColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = 180.dp),
+                                )
+                            }
+                        }
+                        TouchTargetBox(
+                            onClick = { controller.dismissSharedPhoto() },
+                            minWidth = 48.dp,
+                            minHeight = 48.dp,
+                            modifier = Modifier.semantics { contentDescription = "Dismiss shared photo" },
+                        ) { rippleModifier ->
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .then(rippleModifier),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = "×",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = colors.textTertiary,
+                                )
+                            }
                         }
                     }
                 }
@@ -558,6 +629,17 @@ fun LiveScreen(
                     modifier = Modifier.weight(1f, fill = false),
                 )
             }
+
+            // Quiet centered mic capture soundwave right above LiveActionBar (zero overlap with
+            // subtitles or dock pills, and fixed height so Jarvis never shifts).
+            LiveMicSoundwave(
+                micLevel = if (ui.muted || ui.onHold || ui.state == LiveState.SPEAKING) 0f else ui.micLevel,
+                active = ui.isActive && !ui.muted && !ui.onHold,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(22.dp)
+                    .graphicsLayer { alpha = subtitleAlpha },
+            )
 
             // Reserves the exact closed LiveActionBar (70dp) + system nav bar footprint.
             Spacer(Modifier.height(70.dp + navBarHeightDp))
@@ -663,6 +745,85 @@ fun LiveScreen(
                         if (trayOpen) MaterialTheme.colorScheme.surface
                         else MaterialTheme.colorScheme.background,
                     ),
+            )
+        }
+    }
+}
+
+private val MIC_WAVE_WEIGHTS = floatArrayOf(0.36f, 0.54f, 0.76f, 0.94f, 1.0f, 0.94f, 0.76f, 0.54f, 0.36f)
+
+/**
+ * Quiet reactive mic-capture soundwave strip for Live Mode.
+ *
+ * Rests as subtle flat dots when quiet and smoothly ripples in height as soon as speech crosses
+ * [LiveSessionController.VOICE_LEVEL]. Runs its frame clock only while actively hearing speech so
+ * idle silence costs zero animation frames.
+ */
+@Composable
+private fun LiveMicSoundwave(
+    micLevel: Float,
+    active: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalJarvisColors.current
+    val reducedMotion = rememberReducedMotion()
+    val hearing = active && micLevel > LiveSessionController.VOICE_LEVEL
+    val boosted = if (hearing) {
+        ((micLevel - LiveSessionController.VOICE_LEVEL) / 0.35f).coerceIn(0.18f, 1f)
+    } else {
+        0f
+    }
+    val smoothEnergyState = animateFloatAsState(
+        targetValue = boosted,
+        animationSpec = tween(durationMillis = if (hearing) 70 else 180),
+        label = "liveMicWaveEnergy",
+    )
+    val phaseState = remember { mutableFloatStateOf(0f) }
+    val twoPi = (2.0 * PI).toFloat()
+    LaunchedEffect(hearing, reducedMotion) {
+        if (!hearing || reducedMotion) return@LaunchedEffect
+        var lastMs = withFrameMillis { it }
+        while (true) {
+            val nowMs = withFrameMillis { it }
+            val dtSec = ((nowMs - lastMs).coerceIn(0L, 100L)) / 1000f
+            lastMs = nowMs
+            phaseState.floatValue = (phaseState.floatValue + dtSec * 9.5f) % twoPi
+        }
+    }
+
+    val successColor = colors.success
+    val idleColor = colors.textQuaternary
+
+    // Draw inside Canvas so animated energy/phase reads happen only during draw (zero per-frame
+    // recomposition/layout overhead alongside Filament JarvisAvatar3D).
+    Canvas(modifier = modifier) {
+        val energy = smoothEnergyState.value
+        val phase = phaseState.floatValue
+        val barColor = when {
+            energy > 0.05f -> successColor.copy(alpha = (0.45f + 0.55f * energy).coerceIn(0f, 1f))
+            active -> idleColor.copy(alpha = 0.45f)
+            else -> idleColor.copy(alpha = 0.2f)
+        }
+        val barWidthPx = 2.5.dp.toPx()
+        val gapPx = 4.dp.toPx()
+        val totalW = MIC_WAVE_WEIGHTS.size * barWidthPx + (MIC_WAVE_WEIGHTS.size - 1) * gapPx
+        val startX = (size.width - totalW) / 2f
+        val corner = CornerRadius(barWidthPx / 2f, barWidthPx / 2f)
+
+        MIC_WAVE_WEIGHTS.forEachIndexed { idx, weight ->
+            val ripple = if (!reducedMotion && energy > 0.05f) {
+                0.68f + 0.32f * sin(phase + idx * 0.85f)
+            } else {
+                1f
+            }
+            val barHeightPx = (3f + 15f * energy * weight * ripple).dp.toPx()
+            val x = startX + idx * (barWidthPx + gapPx)
+            val y = (size.height - barHeightPx) / 2f
+            drawRoundRect(
+                color = barColor,
+                topLeft = Offset(x, y),
+                size = Size(barWidthPx, barHeightPx),
+                cornerRadius = corner,
             )
         }
     }

@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.jarvis.app.data.live.LiveAvatarFraming
+import com.jarvis.app.data.live.LiveMode
 import com.jarvis.app.data.live.LivePreferences
 import com.jarvis.app.data.live.LivePreferencesStore
 import com.jarvis.app.data.session.SessionRepository
@@ -112,6 +113,10 @@ class SettingsViewModel(
 
     fun toggleLiveCaptions(enabled: Boolean) {
         viewModelScope.launch { livePreferencesStore.setCaptionsEnabled(enabled) }
+    }
+
+    fun selectLiveMode(mode: LiveMode) {
+        viewModelScope.launch { livePreferencesStore.setMode(mode) }
     }
 
     fun toggleNextAlarm(enabled: Boolean) {
