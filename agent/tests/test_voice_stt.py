@@ -58,7 +58,9 @@ def test_clean_transcript_filters_noise_and_keeps_english_hebrew(
 
 @pytest.mark.asyncio
 async def test_gemini_stt_transcribes_wav_with_minimal_thinking_and_hint() -> None:
-    gen = AsyncMock(return_value=SimpleNamespace(text="Hey Jarvis, turn off the מזגן."))
+    gen = AsyncMock(
+        return_value=SimpleNamespace(text='{"transcript": "Hey Jarvis, turn off the מזגן."}')
+    )
     fake_client = SimpleNamespace(aio=SimpleNamespace(models=SimpleNamespace(generate_content=gen)))
     stt = GeminiSTT(client=fake_client, model="gemini-3-flash-preview")
 
@@ -72,8 +74,12 @@ async def test_gemini_stt_transcribes_wav_with_minimal_thinking_and_hint() -> No
     assert wav_part.inline_data.mime_type == "audio/wav"
     assert wav_part.inline_data.data[:4] == b"RIFF"
     assert "Room: Kitchen" in prompt_text
-    assert "NEVER translate" in prompt_text
-    assert kwargs["config"].thinking_config.thinking_level.value.lower() == "minimal"
+    cfg = kwargs["config"]
+    assert "NEVER answer" in cfg.system_instruction
+    assert "NEVER translate" in cfg.system_instruction
+    assert cfg.response_mime_type == "application/json"
+    assert cfg.max_output_tokens == 96
+    assert cfg.thinking_config.thinking_level.value.lower() == "minimal"
 
 
 @pytest.mark.asyncio
