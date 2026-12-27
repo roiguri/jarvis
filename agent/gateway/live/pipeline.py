@@ -1,14 +1,15 @@
 """One-brain Jarvis Live engine (`VAD -> STT -> ask_jarvis -> TTS`).
 
-Implements the same `LiveEngine` protocol and wire framing (`0x01` 16 kHz mic
-PCM up, `0x02` 24 kHz voice PCM down, JSON control events) as `GeminiLiveCall`,
-but sends transcribed utterances directly through Jarvis's LangGraph brain via
-`LiveCallbacks.run_pipeline_turn` and streams the reply through `TTSProvider`
-using the same prebuilt Jarvis voice (e.g. `Charon`).
+Implements `LiveEngine` over any `LiveTransport` (`0x01` 16 kHz mic PCM up,
+`0x02` 24 kHz voice PCM down, JSON control events), sending transcribed
+utterances directly through Jarvis's LangGraph brain via
+`LiveCallbacks.run_pipeline_turn` and streaming the reply through `TTSProvider`
+using the requested prebuilt voice (e.g. `Charon`).
 
 Gateway boundary rule: never imports `agent.py`, `episodes`, `live_session.py`,
-or `main.py` — all domain hooks arrive via `LiveCallbacks`, and speech
-primitives live in the standalone `voice` package.
+`main.py`, or any concrete channel under `gateway/channels/`. Domain hooks arrive
+via `LiveCallbacks`, socket I/O via `LiveTransport`, and optional chat-timeline
+or attachment hooks via `on_timeline` / `fetch_attachment`.
 """
 
 from __future__ import annotations
@@ -17,28 +18,28 @@ import asyncio
 import contextlib
 import json
 import logging
-import re
 import time
 from collections import deque
 from dataclasses import dataclass, field
 from typing import Any
 
-from websockets.exceptions import ConnectionClosed
-
 from gateway.base import LiveCallbacks
-from gateway.channels.jarvis_app.client import HubClient
-from gateway.channels.jarvis_app.live_mood import MoodReader
+from gateway.live.mood import MoodReader
+from gateway.live.transport import (
+    ATT_ID_RE,
+    FRAME_MIC_PCM_16K,
+    FRAME_VOICE_PCM_24K,
+    TOOL_FAILURE_ANSWER,
+    AttachmentFetcher,
+    LiveTransport,
+    TimelinePoster,
+)
 from voice.stt import STTProvider
 from voice.tts import TTSProvider, split_sentences, strip_markdown_for_speech
 from voice.vad import UtteranceDetector
 
 logger = logging.getLogger(__name__)
 
-FRAME_MIC_PCM_16K = 0x01
-FRAME_VOICE_PCM_24K = 0x02
-
-TOOL_FAILURE_ANSWER = "I couldn't finish that one — something went wrong on my side."
-_ATT_ID_RE = re.compile(r"^att_[0-9A-HJKMNP-TV-Z]{26}$")
 _FINISH_TURN_TIMEOUT_S = 15.0
 _PCM24K_BYTES_PER_SEC = 48_000
 _PLAYBACK_PREBUFFER_S = 0.35
@@ -64,29 +65,31 @@ class _SttSlot:
 
 
 class PipelineLiveCall:
-    """One Hub Live WebSocket session driven by `VAD -> STT -> ask_jarvis -> TTS`."""
+    """One Live WebSocket session driven by `VAD -> STT -> ask_jarvis -> TTS`."""
 
     def __init__(
         self,
         *,
-        hub: HubClient,
-        hub_ws: Any,
+        transport: LiveTransport,
         callbacks: LiveCallbacks,
         voice: str,
         vad: UtteranceDetector,
         stt: STTProvider,
         tts: TTSProvider,
+        on_timeline: TimelinePoster | None = None,
+        fetch_attachment: AttachmentFetcher | None = None,
         genai_client: Any | None = None,
         ready_model: str = "pipeline",
         pace_playback: bool = True,
     ) -> None:
-        self._hub = hub
-        self._hub_ws = hub_ws
+        self._transport = transport
         self._callbacks = callbacks
         self._voice = voice
         self._vad = vad
         self._stt = stt
         self._tts = tts
+        self._on_timeline = on_timeline
+        self._fetch_attachment = fetch_attachment
         self._ready_model = ready_model
         self._pace_playback = pace_playback
         self.closed = asyncio.Event()
@@ -112,7 +115,7 @@ class PipelineLiveCall:
 
     async def run(self) -> None:
         await self._send_json({"type": "ready", "voice": self._voice, "model": self._ready_model})
-        reader_task = asyncio.create_task(self._hub_reader())
+        reader_task = asyncio.create_task(self._transport_reader())
         worker_task = asyncio.create_task(self._turn_worker())
         try:
             await asyncio.wait({reader_task, worker_task}, return_when=asyncio.FIRST_COMPLETED)
@@ -137,8 +140,8 @@ class PipelineLiveCall:
             await asyncio.gather(*list(self._bg_tasks), return_exceptions=True)
 
         # Signal `_turn_worker` to stop once any in-flight `ask_jarvis` turn or mid-TTS
-        # cancellation finishes posting its outcome to Hub Chat. Shield the worker instead
-        # of cancelling an active `run_owner_turn` coroutine so `_owner_turn_lock` is never
+        # cancellation finishes posting its outcome to the timeline. Shield the worker instead
+        # of cancelling an active `run_owner_turn` coroutine so the per-thread lock is never
         # released while a worker thread is still running.
         self._turn_queue.put_nowait(None)
         if not worker_task.done():
@@ -159,18 +162,15 @@ class PipelineLiveCall:
 
     # -- Inbound WS pump ---------------------------------------------------------------
 
-    async def _hub_reader(self) -> None:
-        try:
-            async for raw in self._hub_ws:
-                if self.closed.is_set():
-                    return
-                if isinstance(raw, (bytes, bytearray)):
-                    if len(raw) > 1 and raw[0] == FRAME_MIC_PCM_16K:
-                        self._on_mic_pcm(bytes(raw[1:]))
-                elif isinstance(raw, str):
-                    await self._on_client_json(raw)
-        except ConnectionClosed:
-            return
+    async def _transport_reader(self) -> None:
+        async for raw in self._transport.receive():
+            if self.closed.is_set():
+                return
+            if isinstance(raw, (bytes, bytearray)):
+                if len(raw) > 1 and raw[0] == FRAME_MIC_PCM_16K:
+                    self._on_mic_pcm(bytes(raw[1:]))
+            elif isinstance(raw, str):
+                await self._on_client_json(raw)
 
     def _on_mic_pcm(self, pcm16k: bytes) -> None:
         events = self._vad.feed(pcm16k, speaking=self._is_speaking)
@@ -209,7 +209,7 @@ class PipelineLiveCall:
         msg_type = msg.get("type")
         if msg_type == "image_attachment":
             att_id = str(msg.get("attachment_id", "")).strip()
-            if not _ATT_ID_RE.match(att_id):
+            if not ATT_ID_RE.match(att_id):
                 logger.warning(
                     "ignoring invalid pipeline live image attachment_id: %r", att_id[:40]
                 )
@@ -238,14 +238,16 @@ class PipelineLiveCall:
             )
 
     async def _persist_attachment(self, att_id: str) -> tuple[str, str] | None:
-        if not _ATT_ID_RE.match(att_id):
+        if not ATT_ID_RE.match(att_id):
+            return None
+        if self._fetch_attachment is None or self._callbacks.save_attachment is None:
             return None
         try:
-            raw_bytes = await self._hub.download_attachment(att_id)
+            raw_bytes = await self._fetch_attachment(att_id)
         except Exception:
             logger.exception("failed to download live image %s", att_id)
             return None
-        if self._callbacks.save_attachment is None:
+        if not raw_bytes:
             return None
         try:
             return await self._callbacks.save_attachment(raw_bytes, "image/jpeg", att_id)
@@ -367,7 +369,7 @@ class PipelineLiveCall:
         cleaned = (text or "").strip()
         if not cleaned or self.closed.is_set():
             return False
-        # Proactive sends are already on Hub and in the thread; voice them directly.
+        # Proactive sends are already on the timeline and in the thread; voice them directly.
         self._turn_queue.put_nowait(_PendingTurn(seq=self._turn_seq, text=cleaned, proactive=True))
         return True
 
@@ -473,8 +475,8 @@ class PipelineLiveCall:
         if not answer:
             return
 
-        # If Roi spoke again while `ask_jarvis` was running, this turn is already committed
-        # to `threads.sqlite` and `episodes.sqlite`. Post its authoritative answer to Hub Chat
+        # If the caller spoke again while `ask_jarvis` was running, this turn is already committed
+        # to `threads.sqlite` and `episodes.sqlite`. Post its authoritative answer to the timeline
         # so nothing is lost, skip stale TTS, and let the superseding turn run immediately.
         if self.closed.is_set() or self._turn_seq > item.seq:
             await self._post_timeline("assistant", answer)
@@ -586,20 +588,15 @@ class PipelineLiveCall:
         if self._tts_task is not None and not self._tts_task.done():
             self._tts_task.cancel()
 
-    # -- Transport & Hub helpers -------------------------------------------------------
+    # -- Transport & optional timeline helpers -----------------------------------------
 
     async def _post_timeline(
         self, role: str, text: str | None, attachment_ids: list[str] | None = None
     ) -> None:
-        if not text and not attachment_ids:
+        if self._on_timeline is None or (not text and not attachment_ids):
             return
-        payload: dict[str, Any] = {"role": role, "meta": {"source": "live"}}
-        if text:
-            payload["text"] = text
-        if attachment_ids:
-            payload["attachment_ids"] = attachment_ids
         try:
-            await self._hub.send_message(payload)
+            await self._on_timeline(role, text, attachment_ids)
         except Exception:
             logger.warning("failed to post pipeline live message (role=%s)", role, exc_info=True)
 
@@ -610,7 +607,7 @@ class PipelineLiveCall:
         if self.closed.is_set():
             return
         try:
-            await self._hub_ws.send(json.dumps(payload))
+            await self._transport.send_json(payload)
         except Exception:
             self.closed.set()
 
@@ -618,6 +615,6 @@ class PipelineLiveCall:
         if self.closed.is_set():
             return
         try:
-            await self._hub_ws.send(data)
+            await self._transport.send_bytes(data)
         except Exception:
             self.closed.set()

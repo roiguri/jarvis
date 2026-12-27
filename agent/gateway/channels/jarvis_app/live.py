@@ -31,9 +31,9 @@ import math
 import os
 import re
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import Any, Protocol, runtime_checkable
+from typing import Any
 
 from google import genai
 from google.genai import types
@@ -47,8 +47,25 @@ except ImportError:
 
 from gateway.base import LiveCallbacks as LiveCallbacks
 from gateway.channels.jarvis_app.client import HubClient
-from gateway.channels.jarvis_app.live_mood import MoodReader
-from gateway.channels.jarvis_app.live_pipeline import PipelineLiveCall
+from gateway.live.mood import MoodReader
+from gateway.live.pipeline import PipelineLiveCall
+from gateway.live.transport import (
+    ATT_ID_RE as _ATT_ID_RE,
+)
+from gateway.live.transport import (
+    FRAME_MIC_PCM_16K as FRAME_MIC_PCM_16K,
+)
+from gateway.live.transport import (
+    FRAME_VOICE_PCM_24K as FRAME_VOICE_PCM_24K,
+)
+from gateway.live.transport import (
+    TOOL_FAILURE_ANSWER as TOOL_FAILURE_ANSWER,
+)
+from gateway.live.transport import (
+    AttachmentFetcher,
+    LiveEngine,
+    TimelinePoster,
+)
 from voice.stt import GeminiSTT, STTProvider
 from voice.tts import GeminiTTS, TTSProvider
 from voice.vad import EnergyUtteranceDetector, UtteranceDetector
@@ -60,9 +77,6 @@ DEFAULT_LIVE_VOICE = "Charon"
 MODE_GEMINI_LIVE = "gemini_live"
 MODE_PIPELINE = "pipeline"
 DEFAULT_LIVE_MODE = MODE_GEMINI_LIVE
-
-FRAME_MIC_PCM_16K = 0x01
-FRAME_VOICE_PCM_24K = 0x02
 
 WS_CLOSE_UNKNOWN_SESSION = 4404
 
@@ -80,13 +94,6 @@ _MAX_GEMINI_RECONNECTS = 3
 # seconds through the same resume path a GoAway takes, so resumption can be proven in a minute
 # instead of waiting out Gemini's ~10 min connection limit. Unset everywhere else.
 ROTATE_AFTER_ENV = "JARVIS_LIVE_ROTATE_AFTER_S"
-
-# Spoken and posted when Jarvis's own turn fails. The exception goes to the log only: its text
-# is internal detail, not something to read aloud or keep in the timeline.
-TOOL_FAILURE_ANSWER = "I couldn't finish that one — something went wrong on my side."
-
-# Same ULID shape Hub issues for attachments (prevents path-traversal on WS attachment_id).
-_ATT_ID_RE = re.compile(r"^att_[0-9A-HJKMNP-TV-Z]{26}$")
 
 # Non-target scripts (CJK, Japanese kana, Hangul, Cyrillic, Arabic) that unconstrained multilingual
 # ASR occasionally hallucinates on room hiss or short Hebrew/English utterances.
@@ -354,17 +361,52 @@ class _Turn:
         return done
 
 
-@runtime_checkable
-class LiveEngine(Protocol):
-    """Transport-facing voice engine run by `JarvisLiveBridge` for one Hub WS session."""
+class HubLiveTransport:
+    """`LiveTransport` adapter over an outbound `websockets` connection to Hub."""
 
-    closed: asyncio.Event
+    def __init__(self, hub_ws: Any) -> None:
+        self._hub_ws = hub_ws
 
-    async def run(self) -> None: ...
+    async def receive(self) -> AsyncIterator[bytes | str]:
+        try:
+            async for raw in self._hub_ws:
+                yield raw
+        except ConnectionClosed:
+            return
 
-    async def inject_proactive(self, text: str, *, event: str | None = None) -> bool: ...
+    async def send_json(self, payload: dict[str, Any]) -> None:
+        await self._hub_ws.send(json.dumps(payload))
 
-    async def inject_typed(self, text: str, image_ids: list[str], quoted: str | None) -> bool: ...
+    async def send_bytes(self, data: bytes) -> None:
+        await self._hub_ws.send(data)
+
+
+def _make_hub_timeline_poster(hub: HubClient) -> TimelinePoster:
+    """Mirror finalized Live turns into Hub's chat timeline."""
+
+    async def _post(role: str, text: str | None, attachment_ids: list[str] | None = None) -> None:
+        if not text and not attachment_ids:
+            return
+        payload: dict[str, Any] = {"role": role, "meta": {"source": "live"}}
+        if text:
+            payload["text"] = text
+        if attachment_ids:
+            payload["attachment_ids"] = attachment_ids
+        try:
+            await hub.send_message(payload)
+        except Exception:
+            logger.warning("failed to post live timeline message (role=%s)", role, exc_info=True)
+
+    return _post
+
+
+def _make_hub_attachment_fetcher(hub: HubClient) -> AttachmentFetcher:
+    """Download mid-call photo attachments from Hub."""
+
+    async def _fetch(att_id: str) -> bytes | None:
+        return await hub.download_attachment(att_id)
+
+    return _fetch
 
 
 @dataclass(frozen=True)
@@ -1074,13 +1116,14 @@ class JarvisLiveBridge:
         tts = self._tts_provider or GeminiTTS(api_key=self._api_key)
         genai_client = self._genai_client_factory(self._api_key) if self._api_key else None
         return PipelineLiveCall(
-            hub=ctx.hub,
-            hub_ws=ctx.hub_ws,
+            transport=HubLiveTransport(ctx.hub_ws),
             callbacks=ctx.callbacks,
             voice=ctx.voice,
             vad=self._vad_factory(),
             stt=stt,
             tts=tts,
+            on_timeline=_make_hub_timeline_poster(ctx.hub),
+            fetch_attachment=_make_hub_attachment_fetcher(ctx.hub),
             genai_client=genai_client,
             ready_model=f"pipeline:{getattr(tts, 'model', 'tts')}",
         )

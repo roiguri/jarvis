@@ -19,7 +19,7 @@ from gateway.channels.jarvis_app.live import (
     JarvisLiveBridge,
     LiveEngine,
 )
-from gateway.channels.jarvis_app.live_pipeline import PipelineLiveCall
+from gateway.live.pipeline import PipelineLiveCall
 from voice.vad import BYTES_PER_MS, EnergyUtteranceDetector
 
 

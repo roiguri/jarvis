@@ -46,9 +46,9 @@ Owning code: [`hub/jarvis_app_backend/live/`](../../hub/jarvis_app_backend/live/
 
 ## 2. Agent Layer — Pluggable `LiveEngine` (`gemini_live` & `pipeline`)
 
-Owning code: [`agent/gateway/channels/jarvis_app/live.py`](../../agent/gateway/channels/jarvis_app/live.py), [`agent/gateway/channels/jarvis_app/live_pipeline.py`](../../agent/gateway/channels/jarvis_app/live_pipeline.py), [`agent/voice/`](../../agent/voice/), [`agent/live_session.py`](../../agent/live_session.py), [`agent/prompts/voice.md`](../../agent/prompts/voice.md), [`agent/prompts/live_gemini.md`](../../agent/prompts/live_gemini.md), [`agent/prompts/live_pipeline.md`](../../agent/prompts/live_pipeline.md), [`agent/gateway/base.py`](../../agent/gateway/base.py).
+Owning code: [`agent/gateway/live/`](../../agent/gateway/live/) (`transport.py`, `gemini.py`, `pipeline.py`, `mood.py`), [`agent/gateway/channels/jarvis_app/live.py`](../../agent/gateway/channels/jarvis_app/live.py) (`JarvisLiveBridge` + `HubLiveTransport`), [`agent/voice/`](../../agent/voice/), [`agent/live_session.py`](../../agent/live_session.py), [`agent/prompts/voice.md`](../../agent/prompts/voice.md), [`agent/prompts/live_gemini.md`](../../agent/prompts/live_gemini.md), [`agent/prompts/live_pipeline.md`](../../agent/prompts/live_pipeline.md), [`agent/gateway/base.py`](../../agent/gateway/base.py).
 
-- **Gateway boundary:** `gateway/channels/jarvis_app/live*.py` never imports `agent.py`, `live_session.py`, `episodes`, or `main.py`. Host domain hooks are injected via `LiveCallbacks` (`gateway/base.py`) from `agent/main.py`, which owns `_owner_turn_lock`. Speech primitives (`EnergyUtteranceDetector`, `GeminiSTT`, `GeminiTTS`) live standalone under `agent/voice/`.
+- **Gateway & channel boundary:** `gateway/live/` never imports `agent.py`, `live_session.py`, `episodes`, `main.py`, or any concrete channel under `gateway/channels/`. Channels implement the 3-method `LiveTransport` protocol (`receive`, `send_json`, `send_bytes`) and optionally pass `on_timeline` / `fetch_attachment` hooks (`HubLiveTransport` in `gateway/channels/jarvis_app/live.py`). Host domain hooks are injected via `LiveCallbacks` (`gateway/base.py`) from `agent/main.py`, which owns per-thread locks. Speech primitives (`EnergyUtteranceDetector`, `GeminiSTT`, `GeminiTTS`) live standalone under `agent/voice/`.
 - **Pluggable `LiveEngine` dispatch (`JarvisLiveBridge`):**
   - Selects the engine per session from `mode` (`gemini_live` default, or `pipeline`; unknown values fall back safely to `gemini_live`), sharing the exact same `0x01`/`0x02` PCM + JSON wire protocol, `MoodReader`, and voice names (`Charon`, etc.).
   - **Shared voice prompt split:** `agent/prompts/voice.md` holds mode-agnostic spoken-conversation rules (persona, brevity, plain prose / no markdown, English+Hebrew, ASR mishearing fixes); `live_gemini.md` adds `ask_jarvis` delegation rules for `gemini_live`, and `live_pipeline.md` adds verbatim-TTS rules for `pipeline`.
@@ -70,12 +70,12 @@ Owning code: [`agent/gateway/channels/jarvis_app/live.py`](../../agent/gateway/c
 - **Artifact-First Single-Ingress for Live photos:**
   - Every photo entering a Live call — whether via in-call WS `image_attachment` or typed Chat `inject_typed()` — is persisted immediately into Jarvis's canonical `file_store` through `LiveCallbacks.save_attachment` (`file_attachments.save_attachments` + `file_worker.kick()`, idempotent on `(jarvis-app, origin_id)`) before fanning out to Gemini Live vision.
   - Same-turn `ask_jarvis` calls receive the saved `file_ids` directly via `run_owner_turn(..., files=records)` so LangGraph inspects the full-resolution image inline; voice-only turns (including silent photo shares) flush the canonical `[file:…]` marker into `threads.sqlite` and `episodes.sqlite` before any follow-up `ask_jarvis` drains `TurnRecorder`, keeping Live and text attachments on one shared store.
-- **Moods ([`live_mood.py`](../../agent/gateway/channels/jarvis_app/live_mood.py)):**
+- **Moods ([`mood.py`](../../agent/gateway/live/mood.py)):**
   - While Jarvis speaks, `MoodReader` sends the reply's transcript so far, plus the owner's last words as context, to a Gemini Decision model (`client.aio.decisions`), and emits `{"type":"mood","mood":"happy|concerned|surprised|unsure"}`. Neutral is never sent.
   - It reads the words actually spoken, not the `ask_jarvis` answer, so a mood can only appear on its own reply. Gemini sends speech about a second ahead of real time and the phone plays frames in order, so the face changes with the words around it.
   - The first mood holds for the whole reply, and only `concerned` can replace it, so mixed news ends up concerned. A slow, failed or low-confidence check stays neutral, and speech never waits.
 - **ASR guardrails:**
-  - `gateway/channels/jarvis_app/live.py` drops non-target scripts (`_has_unexpected_script`: CJK, kana, Hangul, Cyrillic, Arabic) from Live subtitles, Hub timeline posts, and memory persistence when Gemini hallucinates on background noise.
+  - `gateway/live/gemini.py` drops non-target scripts (`_has_unexpected_script`: CJK, kana, Hangul, Cyrillic, Arabic) from Live subtitles, timeline posts, and memory persistence when Gemini hallucinates on background noise.
 
 ### Memory & History Persistence
 
