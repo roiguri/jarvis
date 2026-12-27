@@ -222,6 +222,8 @@ def _client_for(scope: str):
     ``agent.llm`` (e.g. via ``use_llm``), honor that fake across every scope."""
     if llm is not _DEFAULT_LLM:
         return llm
+    if scope == "user" and turn_context.current_source() == "live_pipeline":
+        return llm_clients.get_client("live_pipeline")
     return llm_clients.get_client(scope if scope in llm_clients.PROFILES else "user")
 
 
@@ -240,6 +242,8 @@ _HEARTBEAT_MD_PATH = os.path.join(_MEMORY_DIR, "HEARTBEAT.md")
 _PROMPTS_DIR = os.path.join(os.path.dirname(__file__), "prompts")
 _AGENTS_PATH = os.path.join(_PROMPTS_DIR, "AGENTS.md")
 _HEARTBEAT_PROMPT_PATH = os.path.join(_PROMPTS_DIR, "heartbeat.md")
+_VOICE_PROMPT_PATH = os.path.join(_PROMPTS_DIR, "voice.md")
+_LIVE_PIPELINE_PROMPT_PATH = os.path.join(_PROMPTS_DIR, "live_pipeline.md")
 
 # Size targets for the injected memory files, in chars. Keeping them under is
 # the nightly consolidation's job; writes are never refused for size. The
@@ -482,6 +486,17 @@ def build_system_prompt(
     else:
         parts.append(_USER_FRAMING)
         parts.append(episodes_today.background_today(_dt.datetime.now(_dt.UTC)))
+        if turn_context.current_source() == "live_pipeline":
+            voice_block = "\n".join(
+                p
+                for p in (
+                    load_or_blank(_VOICE_PROMPT_PATH),
+                    load_or_blank(_LIVE_PIPELINE_PROMPT_PATH),
+                )
+                if p
+            )
+            if voice_block:
+                parts.append(voice_block)
 
     parts.append(registry.compact_skill_list(scope, active_skills))
     return "\n\n".join(p for p in parts if p)
@@ -947,6 +962,7 @@ def ask_jarvis(
     _thread_token = turn_context.CURRENT_THREAD_ID.set(thread_id)
     _channel_token = turn_context.CURRENT_CHANNEL.set(channel)
     _trigger_token = turn_context.CURRENT_TRIGGER.set(trigger)
+    _source_token = turn_context.CURRENT_SOURCE.set(source)
     _tracker_token = turn_budget.TRACKER.set(tracker)
     telemetry.record_turn_start(
         thread_id=thread_id,
@@ -957,14 +973,19 @@ def ask_jarvis(
         trigger_id=getattr(trigger, "id", None),
         due_tasks=heartbeat_due_tasks if scope == "heartbeat" else None,
     )
-    episode_source = source or (
-        "chat"
-        if scope == "user"
-        else "dream"
-        if scope == "dream"
-        else "wake"
-        if trigger is not None
-        else "heartbeat"
+    episode_source = (
+        "live"
+        if source == "live_pipeline"
+        else source
+        or (
+            "chat"
+            if scope == "user"
+            else "dream"
+            if scope == "dream"
+            else "wake"
+            if trigger is not None
+            else "heartbeat"
+        )
     )
     episodes_record.turn_input(
         turn_id=turn_id,
@@ -1134,6 +1155,7 @@ def ask_jarvis(
         turn_context.CURRENT_THREAD_ID.reset(_thread_token)
         turn_context.CURRENT_CHANNEL.reset(_channel_token)
         turn_context.CURRENT_TRIGGER.reset(_trigger_token)
+        turn_context.CURRENT_SOURCE.reset(_source_token)
         turn_budget.TRACKER.reset(_tracker_token)
     return outcome
 

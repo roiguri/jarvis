@@ -48,12 +48,17 @@ except ImportError:
 from gateway.base import LiveCallbacks as LiveCallbacks
 from gateway.channels.jarvis_app.client import HubClient
 from gateway.channels.jarvis_app.live_mood import MoodReader
+from gateway.channels.jarvis_app.live_pipeline import PipelineLiveCall
+from voice.stt import GeminiSTT, STTProvider
+from voice.tts import GeminiTTS, TTSProvider
+from voice.vad import EnergyUtteranceDetector, UtteranceDetector
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_LIVE_MODEL = "gemini-4-live"
 DEFAULT_LIVE_VOICE = "Charon"
 MODE_GEMINI_LIVE = "gemini_live"
+MODE_PIPELINE = "pipeline"
 DEFAULT_LIVE_MODE = MODE_GEMINI_LIVE
 
 FRAME_MIC_PCM_16K = 0x01
@@ -991,6 +996,9 @@ class JarvisLiveBridge:
         genai_client_factory: Callable[[str], Any] | None = None,
         clock: Callable[[], float] = time.monotonic,
         engines: dict[str, LiveEngineFactory] | None = None,
+        vad_factory: Callable[[], UtteranceDetector] = EnergyUtteranceDetector,
+        stt_provider: STTProvider | None = None,
+        tts_provider: TTSProvider | None = None,
     ) -> None:
         self._hub = hub_client
         self._callbacks = callbacks
@@ -999,12 +1007,16 @@ class JarvisLiveBridge:
         self._ws_connector = ws_connector
         self._genai_client_factory = genai_client_factory or self._default_genai_client
         self._clock = clock
+        self._vad_factory = vad_factory
+        self._stt_provider = stt_provider
+        self._tts_provider = tts_provider
         rotate = os.getenv(ROTATE_AFTER_ENV, "").strip()
         self._rotate_after_s = _parse_rotate_after(rotate)
         self._calls: dict[str, CallMemory] = {}
         self._active: LiveEngine | None = None
         self._engines: dict[str, LiveEngineFactory] = {
             MODE_GEMINI_LIVE: self._build_gemini_engine,
+            MODE_PIPELINE: self._build_pipeline_engine,
             **(engines or {}),
         }
 
@@ -1057,6 +1069,22 @@ class JarvisLiveBridge:
             rotate_after_s=self._rotate_after_s,
         )
 
+    async def _build_pipeline_engine(self, ctx: LiveEngineContext) -> LiveEngine:
+        stt = self._stt_provider or GeminiSTT(api_key=self._api_key)
+        tts = self._tts_provider or GeminiTTS(api_key=self._api_key)
+        genai_client = self._genai_client_factory(self._api_key) if self._api_key else None
+        return PipelineLiveCall(
+            hub=ctx.hub,
+            hub_ws=ctx.hub_ws,
+            callbacks=ctx.callbacks,
+            voice=ctx.voice,
+            vad=self._vad_factory(),
+            stt=stt,
+            tts=tts,
+            genai_client=genai_client,
+            ready_model=f"pipeline:{getattr(tts, 'model', 'tts')}",
+        )
+
     async def run_session(
         self,
         session_id: str,
@@ -1070,7 +1098,11 @@ class JarvisLiveBridge:
         one (or once it has expired) the session starts fresh with a newly built prompt.
         """
         chosen_mode, factory = self._resolve_mode(mode)
-        if factory == self._build_gemini_engine and not self._api_key:
+        needs_gemini_key = factory == self._build_gemini_engine or (
+            factory == self._build_pipeline_engine
+            and (self._stt_provider is None or self._tts_provider is None)
+        )
+        if needs_gemini_key and not self._api_key:
             logger.error("live session %s aborted: GOOGLE_API_KEY not configured", session_id)
             return
         chosen_voice = (voice or DEFAULT_LIVE_VOICE).strip() or DEFAULT_LIVE_VOICE
