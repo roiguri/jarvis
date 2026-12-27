@@ -494,3 +494,125 @@ def test_pipeline_prompt_and_llm_profile_selection(monkeypatch: pytest.MonkeyPat
         assert client.thinking_level == "minimal"
     finally:
         llm_mod.clear_cache()
+
+
+@pytest.mark.asyncio
+async def test_pipeline_coalesces_split_sentence_when_user_continues_during_stt() -> None:
+    ws = _QueueHubWS()
+    hub = _hub_client()
+    stt1_started = asyncio.Event()
+    release_stt1 = asyncio.Event()
+    calls = 0
+
+    class _CoalescingSTT:
+        async def transcribe(self, pcm16k: bytes, *, sample_rate: int = 16_000, hint=None) -> str:
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                stt1_started.set()
+                await release_stt1.wait()
+                return "Well, I'm mostly working on Jarvis"
+            return "and also on some project."
+
+    tts = _FakeTTS()
+    run_pipeline = AsyncMock(return_value="Sounds like a busy Sunday!")
+    callbacks = LiveCallbacks(
+        build_prompt=AsyncMock(return_value=""),
+        run_turn=AsyncMock(),
+        record_turns=AsyncMock(return_value=0),
+        run_pipeline_turn=run_pipeline,
+    )
+    bridge = JarvisLiveBridge(
+        hub,
+        callbacks,
+        api_key="",
+        ws_connector=_connector(ws),
+        vad_factory=_fast_vad,
+        stt_provider=_CoalescingSTT(),
+        tts_provider=tts,
+    )
+
+    task = asyncio.create_task(bridge.run_session("live_coal", mode=MODE_PIPELINE))
+    await _wait_until(lambda: any(m["type"] == "ready" for m in ws.json_messages()))
+
+    # Clause 1 finishes -> STT #1 starts.
+    ws.push(_mic_frame(2000, 200))
+    ws.push(_mic_frame(0, 200))
+    await asyncio.wait_for(stt1_started.wait(), timeout=2.0)
+
+    # While STT #1 is still running, Roi starts speaking clause 2 (VAD is now recording!).
+    ws.push(_mic_frame(2000, 200))
+    await _wait_until(lambda: bridge._active._vad.is_recording)
+
+    # Now STT #1 finishes while clause 2 is still being spoken -> must hold clause 1!
+    release_stt1.set()
+    await asyncio.sleep(0.05)
+    run_pipeline.assert_not_awaited()
+
+    # Clause 2 ends -> STT #2 runs and both clauses merge into ONE single ask_jarvis call.
+    ws.push(_mic_frame(0, 200))
+    await _wait_until(lambda: any(m["type"] == "turn_complete" for m in ws.json_messages()))
+    ws.close()
+    await task
+
+    run_pipeline.assert_awaited_once_with(
+        "Well, I'm mostly working on Jarvis and also on some project.", []
+    )
+    assert len(tts.spoken) == 1
+
+
+@pytest.mark.asyncio
+async def test_pipeline_paces_tts_playback_so_barge_in_cancels_before_turn_complete() -> None:
+    ws = _QueueHubWS()
+    hub = _hub_client()
+    stt = _FakeSTT(["Tell me a story", "Stop"])
+
+    class _LongAudioTTS:
+        model = "long-tts"
+
+        async def synthesize(self, text: str, *, voice: str = "Charon"):
+            # Yield ~1.2s of 24 kHz PCM16 across 4 chunks (~0.3s each) on first turn.
+            if "story" in text.lower():
+                for _ in range(4):
+                    yield b"\x01\x02" * 7_200  # 14,400 bytes = 0.3s
+            else:
+                yield b"\x01\x02" * 20
+
+    run_pipeline = AsyncMock(side_effect=["Here is a long story for you.", "Okay, stopping."])
+    callbacks = LiveCallbacks(
+        build_prompt=AsyncMock(return_value=""),
+        run_turn=AsyncMock(),
+        record_turns=AsyncMock(return_value=0),
+        run_pipeline_turn=run_pipeline,
+    )
+    bridge = JarvisLiveBridge(
+        hub,
+        callbacks,
+        api_key="",
+        ws_connector=_connector(ws),
+        vad_factory=_fast_vad,
+        stt_provider=stt,
+        tts_provider=_LongAudioTTS(),
+    )
+
+    task = asyncio.create_task(bridge.run_session("live_pace", mode=MODE_PIPELINE))
+    await _wait_until(lambda: any(m["type"] == "ready" for m in ws.json_messages()))
+
+    # Start turn 1 -> audio starts streaming and stays in speaking state while pacing.
+    ws.push(_mic_frame(2000, 200))
+    ws.push(_mic_frame(0, 200))
+    await _wait_until(lambda: len(ws.audio_frames()) >= 1)
+    assert bridge._active._is_speaking is True
+    assert not any(m["type"] == "turn_complete" for m in ws.json_messages())
+
+    # Barge in mid-playback -> cancels paced playback cleanly before turn_complete!
+    ws.push(_mic_frame(3000, 200))
+    await _wait_until(lambda: any(m["type"] == "interrupted" for m in ws.json_messages()))
+    ws.push(_mic_frame(0, 200))
+
+    await _wait_until(lambda: any(m["type"] == "turn_complete" for m in ws.json_messages()))
+    ws.close()
+    await task
+
+    assert run_pipeline.await_count == 2
+    assert any(m["type"] == "interrupted" for m in ws.json_messages())
