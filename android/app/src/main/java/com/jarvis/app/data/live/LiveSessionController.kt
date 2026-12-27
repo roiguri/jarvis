@@ -250,7 +250,7 @@ class LiveSessionController(
                             uploadingAttachment = false,
                             attachmentNotice = notice,
                             lastSharedPhotoUri = if (sent) uriStr else it.lastSharedPhotoUri,
-                            photoStaged = sent && isPipeline,
+                            photoStaged = if (sent) isPipeline else it.photoStaged,
                         )
                     }
                     delay(2_600L)
@@ -531,7 +531,15 @@ class LiveSessionController(
         reconnectAttempts += 1
         replyWait.cancel()
         val gen = sessionGen
-        _uiState.update { it.copy(state = LiveState.RECONNECTING, mood = LiveMood.NEUTRAL) }
+        _uiState.update {
+            it.copy(
+                state = LiveState.RECONNECTING,
+                mood = LiveMood.NEUTRAL,
+                photoStaged = false,
+                uploadingAttachment = false,
+                lastSharedPhotoUri = if (it.photoStaged) null else it.lastSharedPhotoUri,
+            )
+        }
         reconnectJob?.cancel()
         reconnectJob = main.launch {
             delay(1_200L)
@@ -558,7 +566,16 @@ class LiveSessionController(
         sseJob = null
         endCall()
         _uiState.update {
-            it.copy(mood = LiveMood.NEUTRAL, onHold = false, idleSecondsLeft = null, callStartedAtMillis = 0L, audioOptions = emptyList())
+            it.copy(
+                mood = LiveMood.NEUTRAL,
+                onHold = false,
+                idleSecondsLeft = null,
+                callStartedAtMillis = 0L,
+                audioOptions = emptyList(),
+                photoStaged = false,
+                uploadingAttachment = false,
+                lastSharedPhotoUri = null,
+            )
         }
         pendingStopJob = scope.launch(Dispatchers.IO) {
             wsToClose?.close(1000, "client_closed")

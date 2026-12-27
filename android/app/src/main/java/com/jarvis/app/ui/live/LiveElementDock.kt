@@ -1,7 +1,6 @@
 package com.jarvis.app.ui.live
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -34,7 +33,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,6 +58,7 @@ import com.jarvis.app.data.model.FormBlock
 import com.jarvis.app.ui.chat.blocks.BlockTapState
 import com.jarvis.app.ui.chat.blocks.ConfirmationBlockCard
 import com.jarvis.app.ui.chat.blocks.FormBlockCard
+import com.jarvis.app.ui.components.TouchTargetBox
 import com.jarvis.app.ui.theme.LocalJarvisColors
 import kotlinx.coroutines.delay
 
@@ -187,64 +194,96 @@ fun LiveElementDock(
                     item.kind == LiveElementKind.REMINDER -> colors.success
                     else -> MaterialTheme.colorScheme.primary
                 }
+                val pillBg = if (item.isResolved) colors.successSurface else MaterialTheme.colorScheme.surface
+                val pillBorder = if (item.isResolved) colors.successBorder else colors.borderCard
                 Row(
                     modifier = Modifier
-                        .height(LIVE_DOCK_PILL_HEIGHT)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(
-                            if (item.isResolved) colors.successSurface else MaterialTheme.colorScheme.surface,
-                        )
-                        .border(
-                            1.dp,
-                            if (item.isResolved) colors.successBorder else colors.borderCard,
-                            RoundedCornerShape(999.dp),
-                        )
-                        .clickable {
+                        .height(48.dp)
+                        .drawBehind {
+                            val pillH = LIVE_DOCK_PILL_HEIGHT.toPx()
+                            val top = (size.height - pillH) / 2f
+                            val strokeW = 1.dp.toPx()
+                            val radius = CornerRadius(pillH / 2f, pillH / 2f)
+                            drawRoundRect(
+                                color = pillBg,
+                                topLeft = Offset(0f, top),
+                                size = Size(size.width, pillH),
+                                cornerRadius = radius,
+                            )
+                            drawRoundRect(
+                                color = pillBorder,
+                                topLeft = Offset(strokeW / 2f, top + strokeW / 2f),
+                                size = Size(size.width - strokeW, pillH - strokeW),
+                                cornerRadius = radius,
+                                style = Stroke(width = strokeW),
+                            )
+                        },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TouchTargetBox(
+                        onClick = {
                             onCardsPointed(setOf(item.serverId))
                             activeItemServerId = item.serverId
+                        },
+                        minWidth = 48.dp,
+                        minHeight = 48.dp,
+                    ) { rippleModifier ->
+                        Row(
+                            modifier = Modifier
+                                .height(LIVE_DOCK_PILL_HEIGHT)
+                                .clip(RoundedCornerShape(topStart = 999.dp, bottomStart = 999.dp))
+                                .then(rippleModifier)
+                                .padding(start = 12.dp, end = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        ) {
+                            if (item.isResolved) {
+                                Text(
+                                    text = "✓",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = colors.success,
+                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(dotColor),
+                                )
+                            }
+                            Text(
+                                text = item.label,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (item.isResolved) colors.onSuccessSurface else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = LocalTextStyle.current.copy(textDirection = TextDirection.Content),
+                                modifier = Modifier.widthIn(max = 180.dp),
+                            )
                         }
-                        .padding(start = 12.dp, end = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                ) {
-                    if (item.isResolved) {
-                        Text(
-                            text = "✓",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = colors.success,
-                        )
-                    } else {
+                    }
+                    TouchTargetBox(
+                        onClick = { onCloseCard(item.serverId) },
+                        minWidth = 48.dp,
+                        minHeight = 48.dp,
+                        modifier = Modifier.semantics { contentDescription = "Close ${item.label}" },
+                    ) { rippleModifier ->
                         Box(
                             modifier = Modifier
-                                .size(7.dp)
+                                .size(34.dp)
                                 .clip(CircleShape)
-                                .background(dotColor),
-                        )
-                    }
-                    Text(
-                        text = item.label,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (item.isResolved) colors.onSuccessSurface else MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = LocalTextStyle.current.copy(textDirection = TextDirection.Content),
-                        modifier = Modifier.widthIn(max = 180.dp),
-                    )
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .clickable { onCloseCard(item.serverId) },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = "×",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = colors.textTertiary,
-                        )
+                                .then(rippleModifier),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "×",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = colors.textTertiary,
+                            )
+                        }
                     }
                 }
             }

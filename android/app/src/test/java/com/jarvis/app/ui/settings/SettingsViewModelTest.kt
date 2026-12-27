@@ -366,6 +366,9 @@ class SettingsViewModelTest {
 
         vm.toggleLiveCaptions(false)
         assertFalse(vm.livePrefs.value.captionsEnabled)
+
+        vm.selectLiveMode(com.jarvis.app.data.live.LiveMode.PIPELINE)
+        assertEquals(com.jarvis.app.data.live.LiveMode.PIPELINE, vm.livePrefs.value.mode)
     }
 
     @Test

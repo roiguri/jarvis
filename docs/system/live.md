@@ -83,7 +83,7 @@ Owning code: [`agent/gateway/channels/jarvis_app/live.py`](../../agent/gateway/c
 |---|---|---|---|
 | **Voice-only turn** | User + assistant posted on `turn_complete` (`meta.source="live"`) | Appended via `live_session.flush_live_turns()` (`as_node="llm"`) | Written with `source="live"` |
 | **Photo share (voice-only / silent)** | Photo linked via `attachment_ids` (`meta.source="live"`) | `[file:…]` marker + spoken ack flushed via `flush_live_turns()` | Written with `source="live"` + blob indexed in `file_store` |
-| **`ask_jarvis` tool turn** | Spoken user words (+ `attachment_ids`) posted before run; Live's actual spoken answer posted on `turn_complete` (falls back to `ask_jarvis`'s answer only if the call closes unvoiced) | Written natively by `ask_jarvis()` (owner words + rewrite + inline `files` + tool steps + full answer) | Written natively by `ask_jarvis()` with `source="live"` |
+| **`ask_jarvis` tool turn** | Spoken user words (+ `attachment_ids`) posted before run; Live's actual spoken answer posted on `turn_complete` (falls back to `ask_jarvis`'s answer only if the call closes unvoiced) | Written natively by `ask_jarvis()` (owner words + rewrite + inline `files` + tool steps + full answer) | Written natively by `ask_jarvis()` with `source="live"` (`live_pipeline` maps to `"live"`) |
 | **Typed chat message** | User message already on timeline; spoken answer posted (`meta.source="live"`) | Written via `flush_live_turns()` (with `[file:…]` markers) or `ask_jarvis()` | Written with `source="live"` |
 | **Proactive voicing** | Not double-posted (already on Hub via `JarvisAppChannel`) | Already in thread | Already in episodes |
 | **Mid-sentence hang-up** | Partial spoken turn saved with `…` on `_finish()` (and any unvoiced `ask_jarvis` result posted as fallback) | Flushed before exit | Recorded with `source="live"` |
@@ -100,8 +100,10 @@ Owning code: [`android/app/src/main/java/com/jarvis/app/data/live/`](../../andro
   - **Idle watchdog (`LiveIdleWatchdog`):** 5 min silence → chime + 30s warning → auto hang-up (paused while on hold).
   - **Auth & reconnect:** One automatic reconnect preserving `call_id`; HTTP `401`/`403` skips reconnect and surfaces `"Session expired. Please sign in again."`.
 - **UI & navigation (`LiveScreen`, `LiveActionBar`, `LiveElementDock`, `LiveCallChip`):**
+  - `SettingsScreen` includes a `Voice engine` selector (`Live` / `Pipeline`, persisted in `LivePreferencesStore` as `LiveMode`, forwarded on `WSS /v1/live?...&mode=...`).
   - `LiveActionBar` + full-bleed `AttachSheet`/`AudioRouteSheet` overlay the subtitle slot at `BottomCenter` so opening menus never resizes Jarvis.
-  - `LiveElementDock` surfaces mid-call confirmations, forms, proactive updates, and media attachments reusing `ConfirmationBlockCard`/`FormBlockCard` via `BlockActionCoordinator`.
+  - `LiveMicSoundwave` renders a subtle fixed-height (`22.dp`) `Canvas` mic-capture strip directly above `LiveActionBar` in both modes (honoring `rememberReducedMotion()`).
+  - `LiveElementDock` surfaces mid-call confirmations, forms, proactive updates, and media attachments reusing `ConfirmationBlockCard`/`FormBlockCard` via `BlockActionCoordinator`, sharing `LIVE_DOCK_PILL_HEIGHT = 40.dp` visual pill height (with `48.dp` `TouchTargetBox` hit areas) with the photo pill (which supports **Stage & Speak** tap-to-send / dismiss in `Pipeline` mode).
   - **Cards belong to one call:** the dock shows only what was sent since the call started. Forms never expire, so an unanswered one would otherwise return in every later call; it stays answerable in the chat thread. `LiveSessionController.cards` holds the call's starting point and the closed and pointed-at cards, so they survive leaving and returning to the screen.
   - `LiveCallChip` projects only header-relevant fields (`LiveCallChipModel`) so root `JarvisNavHost` never recomposes on mic-level or caption ticks.
 - **3D Filament Avatar (`JarvisAvatar3D`):**
