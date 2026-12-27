@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import io
+import struct
+import wave
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -21,8 +24,10 @@ from voice.tts import (
 )
 
 
-def _audio_response(pcm: bytes) -> SimpleNamespace:
-    part = SimpleNamespace(inline_data=SimpleNamespace(data=pcm))
+def _audio_response(
+    pcm: bytes, *, mime_type: str = "audio/L16;codec=pcm;rate=24000"
+) -> SimpleNamespace:
+    part = SimpleNamespace(inline_data=SimpleNamespace(data=pcm, mime_type=mime_type))
     return SimpleNamespace(candidates=[SimpleNamespace(content=SimpleNamespace(parts=[part]))])
 
 
@@ -99,11 +104,43 @@ async def test_gemini_tts_pipelines_sentences_and_chunks_pcm() -> None:
         chunks.append(chunk)
 
     assert len(calls) == 2
+    assert calls[0]["contents"] == "I turned off the kitchen lights now."
+    assert calls[1]["contents"] == "Also set the bedroom AC to twenty two."
     assert all(len(c) <= 40 for c in chunks)
     assert b"".join(chunks) == (bytes([1]) * 100) + (bytes([2]) * 100)
     cfg = calls[0]["config"]
     assert cfg.response_modalities == [types.Modality.AUDIO]
     assert cfg.speech_config.voice_config.prebuilt_voice_config.voice_name == "Puck"
+
+
+@pytest.mark.asyncio
+async def test_gemini_tts_unwraps_wav_and_strips_c2pa_trailer() -> None:
+    pcm_payload = b"\x10\x00\x20\x00" * 50  # 200 bytes clean 24 kHz mono PCM16
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(24_000)
+        wf.writeframes(pcm_payload)
+    # Append a trailing C2PA/SynthID RIFF metadata chunk just like gemini-3.8-*-tts.
+    trailer_body = b"Applied imperceptible SynthID watermark. c2pa.edited"
+    if len(trailer_body) % 2:
+        trailer_body += b"\x00"
+    trailer_chunk = b"JUMBF"[:4] + struct.pack("<I", len(trailer_body)) + trailer_body
+    wav_with_trailer = bytearray(buf.getvalue())
+    wav_with_trailer.extend(trailer_chunk)
+    # Update RIFF size header so the container is a valid RIFF WAV with a trailing chunk.
+    struct.pack_into("<I", wav_with_trailer, 4, len(wav_with_trailer) - 8)
+
+    async def _fake_gen(**kwargs):
+        return _audio_response(bytes(wav_with_trailer), mime_type="audio/wav")
+
+    fake_client = SimpleNamespace(
+        aio=SimpleNamespace(models=SimpleNamespace(generate_content=_fake_gen))
+    )
+    tts = GeminiTTS(client=fake_client, chunk_bytes=64)
+    chunks = [chunk async for chunk in tts.synthesize("Hello Roi, the lights are off.")]
+    assert b"".join(chunks) == pcm_payload
 
 
 @pytest.mark.asyncio
