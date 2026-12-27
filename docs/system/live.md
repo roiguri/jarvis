@@ -46,11 +46,11 @@ Owning code: [`hub/jarvis_app_backend/live/`](../../hub/jarvis_app_backend/live/
 
 ## 2. Agent Layer — Two-Brain Bridge & Resumption
 
-Owning code: [`agent/gateway/channels/jarvis_app/live.py`](../../agent/gateway/channels/jarvis_app/live.py), [`agent/live_session.py`](../../agent/live_session.py), [`agent/prompts/live.md`](../../agent/prompts/live.md), [`agent/gateway/base.py`](../../agent/gateway/base.py).
+Owning code: [`agent/gateway/channels/jarvis_app/live.py`](../../agent/gateway/channels/jarvis_app/live.py), [`agent/live_session.py`](../../agent/live_session.py), [`agent/prompts/voice.md`](../../agent/prompts/voice.md), [`agent/prompts/live_gemini.md`](../../agent/prompts/live_gemini.md), [`agent/gateway/base.py`](../../agent/gateway/base.py).
 
 - **Gateway boundary:** `gateway/channels/jarvis_app/live.py` never imports `agent.py`, `live_session.py`, `episodes`, or `main.py`. Host domain hooks are injected via `LiveCallbacks` (`gateway/base.py`) from `agent/main.py`, which owns `_owner_turn_lock`.
 - **Two-brain split:**
-  - **Gemini Live** handles real-time speech, greetings, small talk, and short clarifying questions. Its prompt is assembled per call by `live_session.build_live_system_prompt()` using the canonical `_turn_stamp(now)` time format, `SOUL.md`, `USER.md`, `_memory_index()`, `episodes_today.background_today()`, the last 12 thread messages (excluding compaction summaries), plain-language `registry.capability_lines()`, and hot-reloaded `agent/prompts/live.md`.
+  - **Gemini Live** handles real-time speech, greetings, small talk, and short clarifying questions. Its prompt is assembled per call by `live_session.build_live_system_prompt()` using the canonical `_turn_stamp(now)` time format, `SOUL.md`, `USER.md`, `_memory_index()`, `episodes_today.background_today()`, the last 12 thread messages (excluding compaction summaries), plain-language `registry.capability_lines()`, and hot-reloaded `agent/prompts/voice.md` + `agent/prompts/live_gemini.md`.
   - **`ask_jarvis` (`NON_BLOCKING` tool)** delegates all facts, memory lookups, and actions to Jarvis's LangGraph brain via `run_owner_turn(..., channel="jarvis-app", source="live")`. Confirmations and forms route to the phone's `AppConfirmationUI` / `LiveElementDock`.
 - **Long calls & resumption:**
   - Gemini session resumption + sliding-window context compression keep calls running past Gemini's ~10 min `GoAway` limit.
