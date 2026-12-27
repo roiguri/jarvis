@@ -1321,3 +1321,27 @@ async def test_bridge_unknown_mode_falls_back_to_gemini_live() -> None:
 
     assert len(fake_live.configs) == 1
     assert "ready" in hub_ws.json_types()
+
+
+@pytest.mark.asyncio
+async def test_bridge_aborts_gemini_live_without_api_key_and_resets_call_memory_on_mode_change() -> (
+    None
+):
+    ws_called = False
+
+    @asynccontextmanager
+    async def _never_connect(_url, additional_headers=None):
+        nonlocal ws_called
+        ws_called = True
+        yield _FakeHubWS([])
+
+    bridge = JarvisLiveBridge(_hub_client(), _callbacks(), api_key="", ws_connector=_never_connect)
+    await bridge.run_session("live_nokey", mode="gemini_live")
+    assert ws_called is False
+
+    mem1 = await bridge._memory_for("call_switch", "Charon", mode="gemini_live")
+    mem1.resume_handle = "handle_old"
+    mem2 = await bridge._memory_for("call_switch", "Charon", mode="custom")
+    assert mem2 is not mem1
+    assert mem2.mode == "custom"
+    assert mem2.resume_handle is None
