@@ -52,13 +52,14 @@ class LiveSessionClient(
         token: String,
         voice: String,
         callId: String?,
+        mode: String? = null,
         onAudioOut: (ByteArray) -> Unit,
         onControl: (LiveControlEvent) -> Unit,
         onClosed: (code: Int, reason: String) -> Unit,
         onFailure: (Throwable, statusCode: Int?) -> Unit,
     ) {
         close()
-        val wsUrl = buildLiveWsUrl(baseUrl, voice, callId)
+        val wsUrl = buildLiveWsUrl(baseUrl, voice, callId, mode)
         val request = Request.Builder()
             .url(wsUrl)
             .header("Authorization", "Bearer $token")
@@ -136,7 +137,12 @@ class LiveSessionClient(
 
         /** [callId] is this phone's id for the whole call, sent again on every reconnect so the
          * agent resumes the same Gemini session instead of starting a new conversation. */
-        fun buildLiveWsUrl(baseUrl: String, voice: String, callId: String? = null): String {
+        fun buildLiveWsUrl(
+            baseUrl: String,
+            voice: String,
+            callId: String? = null,
+            mode: String? = null,
+        ): String {
             val trimmed = baseUrl.trimEnd('/')
             val wsBase = when {
                 trimmed.startsWith("https://") -> "wss://" + trimmed.removePrefix("https://")
@@ -145,7 +151,10 @@ class LiveSessionClient(
             }
             val encodedVoice = URLEncoder.encode(voice, StandardCharsets.UTF_8.name())
             val callParam = callId?.let { "&call_id=" + URLEncoder.encode(it, StandardCharsets.UTF_8.name()) }.orEmpty()
-            return "$wsBase/v1/live?voice=$encodedVoice$callParam"
+            val modeParam = mode?.takeIf { it.isNotBlank() }
+                ?.let { "&mode=" + URLEncoder.encode(it, StandardCharsets.UTF_8.name()) }
+                .orEmpty()
+            return "$wsBase/v1/live?voice=$encodedVoice$callParam$modeParam"
         }
 
         fun parseControlEvent(raw: String, json: Json = Json { ignoreUnknownKeys = true }): LiveControlEvent? {

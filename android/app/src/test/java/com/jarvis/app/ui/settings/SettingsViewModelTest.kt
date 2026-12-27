@@ -2,6 +2,7 @@ package com.jarvis.app.ui.settings
 
 import com.jarvis.app.data.auth.SignInResult
 import com.jarvis.app.data.live.LiveAvatarFraming
+import com.jarvis.app.data.live.LiveMode
 import com.jarvis.app.data.live.LivePreferences
 import com.jarvis.app.data.live.LivePreferencesStore
 import com.jarvis.app.data.network.NetworkOutcome
@@ -64,6 +65,9 @@ class SettingsViewModelTest {
         }
         override suspend fun setCaptionsEnabled(enabled: Boolean) {
             state.value = state.value.copy(captionsEnabled = enabled)
+        }
+        override suspend fun setMode(mode: LiveMode) {
+            state.value = state.value.copy(mode = mode)
         }
     }
 

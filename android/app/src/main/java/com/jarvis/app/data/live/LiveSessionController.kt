@@ -132,9 +132,9 @@ class LiveSessionController(
                 _uiState.update { it.copy(state = LiveState.ERROR, errorMessage = "Not signed in.") }
                 return@launch
             }
-            val resolvedVoice = voice
-                ?: runCatching { preferencesStore?.prefs?.first()?.voice }.getOrNull()
-                ?: defaultVoice
+            val livePrefs = runCatching { preferencesStore?.prefs?.first() }.getOrNull()
+            val resolvedVoice = voice ?: livePrefs?.voice ?: defaultVoice
+            val resolvedMode = livePrefs?.mode?.wireValue ?: LiveMode.GEMINI_LIVE.wireValue
             if (manualStop || gen != sessionGen) return@launch
             // Wait for any previous AudioRecord/AudioTrack teardown to finish before opening a new one.
             pendingStopJob?.join()
@@ -143,7 +143,7 @@ class LiveSessionController(
             if (sseJob == null || sseJob?.isActive != true) {
                 sseJob = scope.launch { eventStream.run() }
             }
-            connectInternal(session.connection.baseUrl, session.token, resolvedVoice)
+            connectInternal(session.connection.baseUrl, session.token, resolvedVoice, resolvedMode)
         }
     }
 
@@ -290,7 +290,7 @@ class LiveSessionController(
         }
     }
 
-    private fun connectInternal(baseUrl: String, token: String, voice: String) {
+    private fun connectInternal(baseUrl: String, token: String, voice: String, mode: String) {
         val engine = audioEngine ?: LiveAudioEngine(
             context = context,
             onMicChunk = { pcm -> client.sendMicPcm(pcm) },
@@ -326,6 +326,7 @@ class LiveSessionController(
             token = token,
             voice = voice,
             callId = callId,
+            mode = mode,
             onAudioOut = { pcm24k ->
                 audioEngine?.writePlayback(pcm24k)
                 if (!_uiState.value.onHold) {
@@ -352,14 +353,20 @@ class LiveSessionController(
                 }
                 main.launch { handleControlEvent(event) }
             },
-            onClosed = { code, _ -> main.launch { onSocketClosed(code, baseUrl, token, voice) } },
+            onClosed = { code, _ -> main.launch { onSocketClosed(code, baseUrl, token, voice, mode) } },
             onFailure = { _, statusCode ->
-                main.launch { onSocketFailure(statusCode, baseUrl, token, voice) }
+                main.launch { onSocketFailure(statusCode, baseUrl, token, voice, mode) }
             },
         )
     }
 
-    private fun onSocketFailure(statusCode: Int?, baseUrl: String, token: String, voice: String) {
+    private fun onSocketFailure(
+        statusCode: Int?,
+        baseUrl: String,
+        token: String,
+        voice: String,
+        mode: String,
+    ) {
         if (manualStop) return
         if (statusCode == 401 || statusCode == 403) {
             teardownInternal()
@@ -368,10 +375,16 @@ class LiveSessionController(
             }
             return
         }
-        maybeReconnect(baseUrl, token, voice)
+        maybeReconnect(baseUrl, token, voice, mode)
     }
 
-    private fun onSocketClosed(code: Int, baseUrl: String, token: String, voice: String) {
+    private fun onSocketClosed(
+        code: Int,
+        baseUrl: String,
+        token: String,
+        voice: String,
+        mode: String,
+    ) {
         if (manualStop) return
         if (code == LiveSessionClient.CLOSE_AGENT_UNAVAILABLE) {
             teardownInternal()
@@ -382,7 +395,7 @@ class LiveSessionController(
             teardownInternal()
             _uiState.value = LiveUiState(state = LiveState.IDLE)
         } else {
-            maybeReconnect(baseUrl, token, voice)
+            maybeReconnect(baseUrl, token, voice, mode)
         }
     }
 
@@ -492,7 +505,7 @@ class LiveSessionController(
         }
     }
 
-    private fun maybeReconnect(baseUrl: String, token: String, voice: String) {
+    private fun maybeReconnect(baseUrl: String, token: String, voice: String, mode: String) {
         if (reconnectAttempts >= 1) {
             teardownInternal()
             _uiState.update {
@@ -508,7 +521,7 @@ class LiveSessionController(
         reconnectJob = main.launch {
             delay(1_200L)
             if (!manualStop && gen == sessionGen) {
-                connectInternal(baseUrl, token, voice)
+                connectInternal(baseUrl, token, voice, mode)
             }
         }
     }

@@ -43,6 +43,7 @@ class LivePreferencesStoreTest {
         assertEquals(DEFAULT_LIVE_VOICE, prefs.voice)
         assertEquals(LiveAvatarFraming.BUST, prefs.framing)
         assertTrue(prefs.captionsEnabled)
+        assertEquals(LiveMode.GEMINI_LIVE, prefs.mode)
     }
 
     @Test
@@ -63,11 +64,13 @@ class LivePreferencesStoreTest {
         dataStore.edit {
             it[stringPreferencesKey("voice")] = "NotARealVoice"
             it[stringPreferencesKey("framing")] = "cinematic"
+            it[stringPreferencesKey("mode")] = "future_engine"
         }
 
         val prefs = DataStoreLivePreferencesStore(dataStore).prefs.first()
         assertEquals(DEFAULT_LIVE_VOICE, prefs.voice)
         assertEquals(LiveAvatarFraming.BUST, prefs.framing)
+        assertEquals(LiveMode.GEMINI_LIVE, prefs.mode)
     }
 
     @Test
@@ -89,5 +92,10 @@ class LivePreferencesStoreTest {
         assertFalse(store.prefs.first().captionsEnabled)
         store.setCaptionsEnabled(true)
         assertTrue(store.prefs.first().captionsEnabled)
+
+        store.setMode(LiveMode.PIPELINE)
+        assertEquals(LiveMode.PIPELINE, store.prefs.first().mode)
+        store.setMode(LiveMode.GEMINI_LIVE)
+        assertEquals(LiveMode.GEMINI_LIVE, store.prefs.first().mode)
     }
 }

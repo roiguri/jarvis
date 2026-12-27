@@ -57,6 +57,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.jarvis.app.BuildConfig
 import com.jarvis.app.data.live.LIVE_VOICE_OPTIONS
 import com.jarvis.app.data.live.LiveAvatarFraming
+import com.jarvis.app.data.live.LiveMode
 import com.jarvis.app.data.live.LivePreferences
 import com.jarvis.app.data.theme.ThemeChoice
 import com.jarvis.app.ui.components.CONTENT_MAX_WIDTH
@@ -143,6 +144,7 @@ fun SettingsScreen(
                     onOpenVoicePicker = { showVoicePicker = true },
                     onSelectFraming = viewModel::selectLiveFraming,
                     onToggleCaptions = viewModel::toggleLiveCaptions,
+                    onSelectMode = viewModel::selectLiveMode,
                 )
 
                 SectionLabel("DEVICE")
@@ -185,6 +187,7 @@ private fun LiveSettingsCard(
     onOpenVoicePicker: () -> Unit,
     onSelectFraming: (LiveAvatarFraming) -> Unit,
     onToggleCaptions: (Boolean) -> Unit,
+    onSelectMode: (LiveMode) -> Unit,
 ) {
     val colors = LocalJarvisColors.current
     val voiceTagline = LIVE_VOICE_OPTIONS.firstOrNull { it.id == prefs.voice }?.tagline
@@ -331,6 +334,52 @@ private fun LiveSettingsCard(
             Switch(
                 checked = prefs.captionsEnabled,
                 onCheckedChange = null,
+            )
+        }
+
+        HorizontalDivider(
+            color = colors.borderCard,
+            modifier = Modifier.padding(start = TILE_INDENT, end = 15.dp),
+        )
+
+        // 4. Live engine mode row (Live | Pipeline)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .padding(horizontal = 15.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(13.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(ICON_TILE)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.chipBackground),
+                contentAlignment = Alignment.Center,
+            ) {
+                SvgGlyph(pathData = GLYPH_VOICE_WAVE, size = 19.dp, tint = colors.iconPrimary)
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Voice engine",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+                Text(
+                    text = "Gemini Live or one-brain pipeline",
+                    fontSize = 12.5.sp,
+                    lineHeight = 16.sp,
+                    color = colors.textSecondary,
+                )
+            }
+            SegmentedSwitch(
+                options = listOf(LiveMode.GEMINI_LIVE.label, LiveMode.PIPELINE.label),
+                selectedIndex = if (prefs.mode == LiveMode.PIPELINE) 1 else 0,
+                onSelect = { idx ->
+                    onSelectMode(if (idx == 1) LiveMode.PIPELINE else LiveMode.GEMINI_LIVE)
+                },
             )
         }
     }

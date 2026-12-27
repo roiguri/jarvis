@@ -29,6 +29,7 @@ WS_CLOSE_MESSAGE_TOO_BIG = 1009
 
 _VOICE_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 _CALL_ID_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
+_MODE_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 
 
 def sanitize_voice(raw: str | None) -> str | None:
@@ -38,6 +39,17 @@ def sanitize_voice(raw: str | None) -> str | None:
         return None
     cleaned = raw.strip()
     if not cleaned or not _VOICE_RE.match(cleaned):
+        return None
+    return cleaned
+
+
+def sanitize_mode(raw: str | None) -> str | None:
+    """Validate optional Live engine mode hint by charset/length only — Hub stays
+    dumb on agent engine names."""
+    if not raw:
+        return None
+    cleaned = raw.strip()
+    if not cleaned or not _MODE_RE.match(cleaned):
         return None
     return cleaned
 

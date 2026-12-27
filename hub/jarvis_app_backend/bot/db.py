@@ -155,9 +155,12 @@ def enqueue_live_session_update(
     session_id: str,
     voice: str | None = None,
     call_id: str | None = None,
+    mode: str | None = None,
 ) -> int:
     """Queue a client Live voice session request for the agent to attach via WS."""
-    payload = json.dumps({"session_id": session_id, "voice": voice, "call_id": call_id})
+    payload = json.dumps(
+        {"session_id": session_id, "voice": voice, "call_id": call_id, "mode": mode}
+    )
     cur = conn.execute(
         "INSERT INTO bot_updates (type, payload) VALUES (?, ?)",
         ("live_session_requested", payload),

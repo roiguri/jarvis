@@ -495,11 +495,11 @@ async def test_bridge_4404_stale_session_is_harmless() -> None:
 
 @pytest.mark.asyncio
 async def test_router_dispatches_live_session_immediately_with_call_id() -> None:
-    started: list[tuple[str, str | None, str | None]] = []
+    started: list[tuple[str, str | None, str | None, str | None]] = []
     ready = asyncio.Event()
 
-    async def _on_live(sid: str, voice: str | None, call_id: str | None) -> None:
-        started.append((sid, voice, call_id))
+    async def _on_live(sid: str, voice: str | None, call_id: str | None, mode: str | None) -> None:
+        started.append((sid, voice, call_id, mode))
         ready.set()
 
     router = JarvisAppInboundRouter(
@@ -515,10 +515,11 @@ async def test_router_dispatches_live_session_immediately_with_call_id() -> None
             "session_id": "live_abc",
             "voice": "Charon",
             "call_id": "call_9",
+            "mode": "pipeline",
         }
     )
     await asyncio.wait_for(ready.wait(), timeout=2.0)
-    assert started == [("live_abc", "Charon", "call_9")]
+    assert started == [("live_abc", "Charon", "call_9", "pipeline")]
 
 
 @pytest.mark.asyncio

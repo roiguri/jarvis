@@ -61,6 +61,8 @@ class LiveSessionRequestedUpdate(BaseModel):
     # The phone's id for the whole call, unchanged across its reconnects; the agent uses it to
     # resume the same Gemini session. `None` from a client that does not send one.
     call_id: str | None = None
+    # Optional Live engine mode hint (e.g. "gemini_live" | "pipeline"); Hub forwards verbatim.
+    mode: str | None = None
 
 
 BotUpdate = Annotated[
