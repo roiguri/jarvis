@@ -69,7 +69,7 @@ class MoodReader:
         self._warned = False
 
     def heard(self, text: str) -> None:
-        """Words from the owner. They stay the context until he speaks again, because an
+        """Words from the caller. They stay the context until they speak again, because an
         `ask_jarvis` answer is spoken a whole turn after the question."""
         if self._heard_done:
             self._heard = ""

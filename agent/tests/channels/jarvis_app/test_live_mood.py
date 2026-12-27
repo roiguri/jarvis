@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from gateway.channels.jarvis_app.live_mood import MoodReader
+from gateway.live.mood import MoodReader
 
 
 class _FakeDecisions:
@@ -137,7 +137,7 @@ async def test_failures_stay_neutral_and_are_logged_once(caplog) -> None:
 
 @pytest.mark.asyncio
 async def test_slow_check_times_out_to_neutral(monkeypatch) -> None:
-    monkeypatch.setattr("gateway.channels.jarvis_app.live_mood._CHECK_TIMEOUT_S", 0.01)
+    monkeypatch.setattr("gateway.live.mood._CHECK_TIMEOUT_S", 0.01)
     reader, sent = _reader(_FakeDecisions(("happy", 0.99), gate=asyncio.Event()))
     reader.spoke("one two three four")
     await asyncio.sleep(0.05)
