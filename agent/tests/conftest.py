@@ -92,7 +92,9 @@ def clean_logs():
         os.remove(pending_mirrors.CURSOR_PATH)
     import compaction
     import dream
+    import principals
 
+    principals.set_registry(None)
     for path in (compaction.STATE_PATH, dream.STATE_PATH):
         if os.path.exists(path):
             os.remove(path)

@@ -56,6 +56,8 @@ def turn_input(
     attachments: list[str] | None = None,
     meta: dict | None = None,
     ts: str | None = None,
+    actor_id: str | None = None,
+    tier: str | None = None,
 ) -> None:
     def write():
         # Each attachment is its file marker, one per line after the message.
@@ -72,13 +74,23 @@ def turn_input(
                 source=source,
                 meta=meta,
                 content=text,
+                actor_id=actor_id,
+                tier=tier,
             )
 
     _guarded("turn input", write)
 
 
 def turn_steps(
-    *, turn_id: str, thread_id: str, scope: str, channel: str | None, source: str, messages: list
+    *,
+    turn_id: str,
+    thread_id: str,
+    scope: str,
+    channel: str | None,
+    source: str,
+    messages: list,
+    actor_id: str | None = None,
+    tier: str | None = None,
 ) -> None:
     """Record this turn's model steps. ``messages`` is the turn's slice of the
     thread (from its first input message on); input messages are skipped —
@@ -87,7 +99,13 @@ def turn_steps(
 
     def write():
         common = dict(
-            turn_id=turn_id, thread_id=thread_id, scope=scope, channel=channel, source=source
+            turn_id=turn_id,
+            thread_id=thread_id,
+            scope=scope,
+            channel=channel,
+            source=source,
+            actor_id=actor_id,
+            tier=tier,
         )
         ts = store.now_iso()
         with store.write() as con:
@@ -160,14 +178,29 @@ def notification(event: str, text: str, metadata: dict | None = None) -> None:
     _guarded("notification", write)
 
 
-def slash_command(*, thread_id: str, channel: str | None, command: str, reply: str) -> None:
+def slash_command(
+    *,
+    thread_id: str,
+    channel: str | None,
+    command: str,
+    reply: str,
+    actor_id: str | None = None,
+    tier: str | None = None,
+) -> None:
     def write():
         ts = store.now_iso()
+        role = "caller" if tier and tier != "owner" else "owner"
         common = dict(
-            ts=ts, thread_id=thread_id, scope="user", channel=channel, source="slash_command"
+            ts=ts,
+            thread_id=thread_id,
+            scope="user",
+            channel=channel,
+            source="slash_command",
+            actor_id=actor_id,
+            tier=tier,
         )
         with store.write() as con:
-            store.insert(con, role="owner", content=command, **common)
+            store.insert(con, role=role, content=command, **common)
             store.insert(con, role="jarvis", content=reply, **common)
 
     _guarded("slash command", write)

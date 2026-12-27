@@ -41,6 +41,7 @@ known-first-party = ["jarvis_app_backend"]
 "memory_suggestions".msg = "hub/ must not import agent/ module 'memory_suggestions'."
 "observability".msg = "hub/ must not import agent/ package 'observability'."
 "pending_mirrors".msg = "hub/ must not import agent/ module 'pending_mirrors'."
+"principals".msg = "hub/ must not import agent/ module 'principals'."
 "reply_context".msg = "hub/ must not import agent/ module 'reply_context'."
 "signals".msg = "hub/ must not import agent/ package 'signals'."
 "timeutils".msg = "hub/ must not import agent/ module 'timeutils'."

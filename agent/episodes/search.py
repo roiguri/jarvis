@@ -13,6 +13,7 @@ import re
 from datetime import UTC, date, datetime, timedelta
 
 from episodes import store
+from episodes.today import caller_label
 from timeutils import ISRAEL_TZ
 
 KINDS = ("all", "chat", "notifications", "background")
@@ -89,6 +90,8 @@ def _render_line(row: dict, cap: int) -> str:
     role, content = row["role"], row["content"]
     if role == "owner":
         return f"You: {_cut(content, cap)}"
+    if role == "caller":
+        return f"{caller_label(row)}: {_cut(content, cap)}"
     if role == "jarvis":
         return f"Jarvis: {_cut(content, cap)}"
     if role == "jarvis_sent":
@@ -182,12 +185,12 @@ def _render_group(key: str, matched: list[dict]) -> list[str]:
         ]
     turn = store.rows("SELECT * FROM episodes WHERE turn_id = ? ORDER BY id", (key,))
     matched_ids = {r["id"] for r in matched}
-    inputs = [r for r in turn if r["role"] in ("owner", "system")]
+    inputs = [r for r in turn if r["role"] in ("owner", "caller", "system")]
     replies = [r for r in turn if r["role"] == "jarvis"]
     keep = {r["id"] for r in inputs[:1]} | {r["id"] for r in replies[-1:]} | matched_ids
     lines = [header]
     for r in turn:
         if r["id"] in keep:
-            cap = _LINE_CAP if r["role"] in ("owner", "jarvis", "system") else _RESULT_CAP
+            cap = _LINE_CAP if r["role"] in ("owner", "caller", "jarvis", "system") else _RESULT_CAP
             lines.append(_render_line(r, cap))
     return lines

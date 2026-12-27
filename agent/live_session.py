@@ -123,11 +123,12 @@ def flush_live_turns(
     turns: list[tuple[str, str]],
     *,
     channel: str | None = None,
+    caller=None,
 ) -> int:
     """Persist voice-only Live exchanges into both the episode store and the
     LangGraph SQLite checkpointer (`as_node="llm"`).
 
-    Must be called under `_owner_turn_lock` (via `asyncio.to_thread`) so writes
+    Must be called under the thread lock (via `asyncio.to_thread`) so writes
     never race with `ask_jarvis()` or compaction. Returns the number of turns
     flushed.
     """
@@ -136,6 +137,8 @@ def flush_live_turns(
         return 0
     now = _dt.datetime.now(_dt.UTC)
     stamp = _agent._turn_stamp(now)
+    actor_id = getattr(caller, "id", None)
+    tier = getattr(caller, "tier", None)
     batch: list = []
     for user_text, assistant_text in cleaned:
         turn_id = uuid4().hex
@@ -148,6 +151,8 @@ def flush_live_turns(
             source="live",
             content=user_text,
             ts=now.isoformat(),
+            actor_id=actor_id,
+            tier=tier,
         )
         ai_msg = AIMessage(content=assistant_text)
         episodes_record.turn_steps(
@@ -157,6 +162,8 @@ def flush_live_turns(
             channel=channel,
             source="live",
             messages=[ai_msg],
+            actor_id=actor_id,
+            tier=tier,
         )
         batch.append(HumanMessage(content=f"{stamp} {user_text}"))
         batch.append(ai_msg)

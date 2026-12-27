@@ -27,6 +27,7 @@ def derive(root: str) -> dict:
         # them; derived here only (never .env, which is copied between instances).
         "FILES_DIR": os.path.join(root, "jarvis_files"),
         "ENV_FILE": os.path.join(root, "secrets", ".env"),
+        "PRINCIPALS_FILE": os.path.join(root, "secrets", "principals.yaml"),
         "INSTANCE": os.path.basename(root),  # log label only: "app", "jarvis_staging"
     }
 
@@ -60,6 +61,7 @@ MEMORY_DIR = _paths["MEMORY_DIR"]
 DATA_DIR = _paths["DATA_DIR"]
 FILES_DIR = _paths["FILES_DIR"]
 ENV_FILE = _paths["ENV_FILE"]
+PRINCIPALS_FILE = _paths["PRINCIPALS_FILE"]
 INSTANCE = _paths["INSTANCE"]
 
 # Primary conversational model (user & dream profiles) and background model

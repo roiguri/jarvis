@@ -42,6 +42,14 @@ CURRENT_TRIGGER: ContextVar[object | None] = ContextVar("current_trigger", defau
 # thinking profile for direct-voice turns without forking the graph.
 CURRENT_SOURCE: ContextVar[str | None] = ContextVar("current_source", default=None)
 
+# The resolved Caller for the running turn (principals.Caller, typed loosely
+# to keep this module import-free); None outside a turn or on system turns.
+CURRENT_CALLER: ContextVar[object | None] = ContextVar("current_caller", default=None)
+
+# The channel-native reply target (e.g. Telegram chat_id string) for the
+# running turn; None when replies default to the owner's thread/chat.
+CURRENT_REPLY_TARGET: ContextVar[str | None] = ContextVar("current_reply_target", default=None)
+
 
 def current_scope() -> str:
     """The running turn's scope, defaulting to 'user' outside a turn."""
@@ -66,3 +74,13 @@ def current_trigger():
 def current_source() -> str | None:
     """The running turn's source tag, or None outside a turn."""
     return CURRENT_SOURCE.get()
+
+
+def current_caller():
+    """The resolved Caller for the running turn, or None."""
+    return CURRENT_CALLER.get()
+
+
+def current_reply_target() -> str | None:
+    """The channel-native reply target for the running turn, or None."""
+    return CURRENT_REPLY_TARGET.get()

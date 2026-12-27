@@ -53,7 +53,10 @@ class TelegramHost:
         """Bring the Telegram channel fully up: build + initialize the PTB
         Application, attach the live bot, bind the shared outbox loop, start
         the confirmation sweeper, publish the command menu, begin polling."""
-        application = ApplicationBuilder().token(self._token).build()
+        # Allow concurrent updates so an owner DM or confirmation tap never
+        # stalls behind an in-flight household group turn; per-thread locks in
+        # main.py serialize turns on the same thread.
+        application = ApplicationBuilder().token(self._token).concurrent_updates(True).build()
         # Slash commands flow through handle_text so the gateway's
         # try_handle_command can short-circuit them before the agent —
         # no separate CommandHandler needed.

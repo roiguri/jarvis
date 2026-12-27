@@ -61,12 +61,7 @@ async def _help(inbound: InboundMessage, args: list[str]) -> str:
 async def _clear(inbound: InboundMessage, args: list[str]) -> str:
     import agent
 
-    def _wipe() -> None:
-        with agent.conn:
-            agent.conn.execute("DELETE FROM checkpoints WHERE thread_id = ?", (inbound.thread_id,))
-            agent.conn.execute("DELETE FROM writes WHERE thread_id = ?", (inbound.thread_id,))
-
-    await asyncio.to_thread(_wipe)
+    await asyncio.to_thread(agent.clear_thread, inbound.thread_id)
     return "Conversation reset. Starting fresh."
 
 

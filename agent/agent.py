@@ -309,6 +309,11 @@ _USER_FRAMING = (
     "You are in a live conversation with Roi — be direct and proactive, "
     "and reply in your own voice."
 )
+_HOUSEHOLD_FRAMING = (
+    "You are answering a shared household surface (not necessarily Roi personally). "
+    "Be helpful and concise in your own voice, do not assume the speaker is Roi, and "
+    "do not modify Roi's personal memory files (USER.md, MEMORY.md)."
+)
 _HEARTBEAT_FRAMING = (
     "You are a scheduled background tick, not a live chat — be terse and act "
     "only on tasks that are due."
@@ -335,12 +340,12 @@ def _today_israel() -> str:
     return _dt.datetime.now(_dt.UTC).astimezone(_ISRAEL_TZ).strftime("%Y-%m-%d")
 
 
-def _turn_stamp(now: _dt.datetime) -> str:
+def _turn_stamp(now: _dt.datetime, *, is_household: bool = False) -> str:
     """The turn's time, prefixed to its input once at turn start. Formatted
     from ``now`` and never from the clock, so every call in the turn sees the
-    same moment. Away mode (/tz) adds the owner's own clock."""
+    same moment. Away mode (/tz) adds the owner's own clock on owner turns."""
     stamp = now.astimezone(_ISRAEL_TZ).strftime("%A, %Y-%m-%d %H:%M Israel time")
-    away = owner_tz_name()
+    away = None if is_household else owner_tz_name()
     if away:
         local = now.astimezone(owner_tz()).strftime("%A, %Y-%m-%d %H:%M")
         stamp += f" | owner local: {local} {away}"
@@ -380,19 +385,17 @@ def _load_recent_user_chat(limit: int = 60) -> str:
     keep the prompt bounded.
     """
     from episodes import store as episode_store
-    from heartbeat import HEARTBEAT_THREAD_ID
 
     since = _today_israel_start_utc().isoformat()
     try:
         records = episode_store.rows(
             "SELECT ts, role, content FROM episodes "
             "WHERE ts >= ? "
-            "  AND thread_id IS NOT NULL AND thread_id != '' "
-            "  AND thread_id != ? AND thread_id NOT LIKE '%_test' "
+            "  AND thread_id = ? "
             "  AND role IN ('owner', 'jarvis', 'system') "
             "  AND (scope = 'user' OR scope IS NULL) "
             "ORDER BY ts ASC, id ASC",
-            (since, HEARTBEAT_THREAD_ID),
+            (since, OWNER_THREAD_ID),
         )
     except Exception:
         logger.exception("Failed to load recent user chat from episode store")
@@ -442,6 +445,8 @@ def build_system_prompt(
       carries the instruction and the material.
     All files are read per turn (edits take effect next turn, no restart).
     """
+    caller = turn_context.current_caller()
+    is_household = caller is not None and not caller.is_owner
     # Date only: the clock lives in the turn's input stamp (_turn_stamp), so
     # this prompt — rebuilt on every call — stays byte-stable through the day.
     lines = [
@@ -449,8 +454,8 @@ def build_system_prompt(
         f"[Active scope: {scope}]",
     ]
     # Away mode (/tz): the stamp carries the owner's clock; this line carries
-    # what to do with it. Home has no file and no line.
-    away = owner_tz_name()
+    # what to do with it. Home has no file and no line; household rooms stay in Israel time.
+    away = None if is_household else owner_tz_name()
     if away:
         lines.insert(1, f"[Owner timezone: {away} — times the owner speaks are local to them]")
     # Origin channel — a runtime value (no channel-name literal in this module),
@@ -458,6 +463,8 @@ def build_system_prompt(
     channel = turn_context.current_channel()
     if scope == "user" and channel:
         lines.append(f"[Channel: {channel}]")
+    if scope == "user" and is_household:
+        lines.append(f"[Caller: {caller.label}]")
     envelope = "\n".join(lines)
     parts = [
         envelope,
@@ -483,9 +490,13 @@ def build_system_prompt(
         parts.append(_load_yesterday_daily_log())
     elif scope == "dream":
         parts.append(_DREAM_FRAMING)
+    elif is_household:
+        parts.append(_HOUSEHOLD_FRAMING)
     else:
         parts.append(_USER_FRAMING)
-        parts.append(episodes_today.background_today(_dt.datetime.now(_dt.UTC)))
+        now_utc = _dt.datetime.now(_dt.UTC)
+        parts.append(episodes_today.background_today(now_utc))
+        parts.append(episodes_today.home_today(now_utc))
         if turn_context.current_source() == "live_pipeline":
             voice_block = "\n".join(
                 p
@@ -863,6 +874,47 @@ agent_executor = build_graph(memory)
 stateless_executor = build_graph()
 
 
+def clear_thread(thread_id: str) -> None:
+    """Clear a thread's LangGraph checkpoint state safely via SqliteSaver's lock."""
+    memory.delete_thread(thread_id)
+
+
+def maybe_reset_idle_thread(
+    thread_id: str, idle_minutes: int, now: _dt.datetime | None = None
+) -> bool:
+    """Clear an ephemeral thread's checkpoint after ``idle_minutes`` of silence.
+
+    Reads ``last_user_turn_at`` from the persisted checkpoint so the idle window
+    survives process restarts. Permanent history remains in ``episodes.sqlite``.
+    """
+    if idle_minutes <= 0:
+        return False
+    now = now or _dt.datetime.now(_dt.UTC)
+    try:
+        snap = agent_executor.get_state({"configurable": {"thread_id": thread_id}})
+        last_iso = (snap.values or {}).get("last_user_turn_at")
+    except Exception:
+        return False
+    if not last_iso:
+        return False
+    try:
+        last_dt = _dt.datetime.fromisoformat(last_iso)
+    except ValueError:
+        return False
+    if last_dt.tzinfo is None:
+        last_dt = last_dt.replace(tzinfo=_dt.UTC)
+    if (now - last_dt).total_seconds() >= idle_minutes * 60:
+        clear_thread(thread_id)
+        logger.info(
+            "Reset idle thread %s after %.1f min (limit %d min)",
+            thread_id,
+            (now - last_dt).total_seconds() / 60,
+            idle_minutes,
+        )
+        return True
+    return False
+
+
 def ask_jarvis(
     user_input: str,
     thread_id: str,
@@ -876,6 +928,8 @@ def ask_jarvis(
     initial_skills: set[str] | None = None,
     reply_to: ReplyContext | None = None,
     source: str | None = None,
+    caller=None,
+    reply_target: str | None = None,
 ) -> turn_budget.TurnOutcome:
     """
     Run one agent turn and classify how it ended.
@@ -915,16 +969,16 @@ def ask_jarvis(
     stateless = scope in ("heartbeat", "dream")
     executor = stateless_executor if stateless else agent_executor
     now = _dt.datetime.now(_dt.UTC)
+    is_household = caller is not None and not caller.is_owner
+    stamp = _turn_stamp(now, is_household=is_household)
+    if is_household:
+        stamp = f"{stamp} [Caller: {caller.label}]"
     raw_input = user_input
     if reply_to is not None:
         quoted = reply_context.format_reply_context(reply_to)
-        user_input = (
-            f"{_turn_stamp(now)}\n{quoted}\n\n{user_input}"
-            if user_input
-            else f"{_turn_stamp(now)}\n{quoted}"
-        )
+        user_input = f"{stamp}\n{quoted}\n\n{user_input}" if user_input else f"{stamp}\n{quoted}"
     else:
-        user_input = f"{_turn_stamp(now)} {user_input}"
+        user_input = f"{stamp} {user_input}"
     tracker = turn_budget.TurnTracker(turn_budget.POLICIES.get(scope, turn_budget.POLICIES["user"]))
     config = {
         "configurable": {"thread_id": thread_id},
@@ -963,6 +1017,8 @@ def ask_jarvis(
     _channel_token = turn_context.CURRENT_CHANNEL.set(channel)
     _trigger_token = turn_context.CURRENT_TRIGGER.set(trigger)
     _source_token = turn_context.CURRENT_SOURCE.set(source)
+    _caller_token = turn_context.CURRENT_CALLER.set(caller)
+    _reply_target_token = turn_context.CURRENT_REPLY_TARGET.set(reply_target)
     _tracker_token = turn_budget.TRACKER.set(tracker)
     telemetry.record_turn_start(
         thread_id=thread_id,
@@ -987,19 +1043,29 @@ def ask_jarvis(
             else "heartbeat"
         )
     )
+    actor_id = getattr(caller, "id", None)
+    tier = getattr(caller, "tier", None)
+    input_meta: dict = {}
+    if trigger is not None:
+        input_meta.update({"trigger": trigger.id, "task": getattr(trigger.action, "task", None)})
+    if is_household:
+        input_meta["display_name"] = caller.display_name
+        if caller.room:
+            input_meta["room"] = caller.room
+    default_role = ("caller" if is_household else "owner") if scope == "user" else "system"
     episodes_record.turn_input(
         turn_id=turn_id,
         thread_id=thread_id,
         scope=scope,
         channel=channel,
-        role=input_role or ("owner" if scope == "user" else "system"),
+        role=input_role or default_role,
         source=episode_source,
         content=raw_input,
         ts=now.isoformat(),
         attachments=[f.marker() for f in files or []],
-        meta={"trigger": trigger.id, "task": getattr(trigger.action, "task", None)}
-        if trigger is not None
-        else None,
+        meta=input_meta or None,
+        actor_id=actor_id,
+        tier=tier,
     )
 
     mirror_block = mirror_cursor = None
@@ -1148,6 +1214,8 @@ def ask_jarvis(
                 channel=channel,
                 source=episode_source,
                 messages=turn_slice,
+                actor_id=actor_id,
+                tier=tier,
             )
         telemetry.record_turn_end(active_skills_end=active_end, no_action=no_action)
         telemetry.TURN_ID.reset(_tid_token)
@@ -1156,6 +1224,8 @@ def ask_jarvis(
         turn_context.CURRENT_CHANNEL.reset(_channel_token)
         turn_context.CURRENT_TRIGGER.reset(_trigger_token)
         turn_context.CURRENT_SOURCE.reset(_source_token)
+        turn_context.CURRENT_CALLER.reset(_caller_token)
+        turn_context.CURRENT_REPLY_TARGET.reset(_reply_target_token)
         turn_budget.TRACKER.reset(_tracker_token)
     return outcome
 
