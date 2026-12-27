@@ -998,7 +998,7 @@ class JarvisLiveBridge:
         self._hub = hub_client
         self._callbacks = callbacks
         self._model = model or os.getenv("JARVIS_LIVE_MODEL", DEFAULT_LIVE_MODEL)
-        self._api_key = api_key or os.getenv("GOOGLE_API_KEY", "")
+        self._api_key = os.getenv("GOOGLE_API_KEY", "") if api_key is None else api_key
         self._ws_connector = ws_connector
         self._genai_client_factory = genai_client_factory or self._default_genai_client
         self._clock = clock
