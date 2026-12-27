@@ -40,6 +40,8 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -53,11 +55,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -70,8 +74,10 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.sin
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.ImageLoader
@@ -496,18 +502,32 @@ fun LiveScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
             ) {
                 if (ui.lastSharedPhotoUri != null) {
+                    val photoBg = when {
+                        ui.uploadingAttachment || ui.photoStaged -> MaterialTheme.colorScheme.surface
+                        else -> colors.successSurface
+                    }
+                    val photoBorder = when {
+                        ui.photoStaged -> MaterialTheme.colorScheme.primary
+                        ui.uploadingAttachment -> colors.borderCard
+                        else -> colors.successBorder
+                    }
+                    val photoTextColor = when {
+                        ui.uploadingAttachment || ui.photoStaged -> MaterialTheme.colorScheme.onSurface
+                        else -> colors.onSuccessSurface
+                    }
+                    val photoLabel = when {
+                        ui.uploadingAttachment -> "Sharing…"
+                        ui.photoStaged -> "Photo ready · Tap or ask"
+                        else -> "✓ Photo sent"
+                    }
                     Row(
                         modifier = Modifier
+                            .height(LIVE_DOCK_PILL_HEIGHT)
                             .clip(RoundedCornerShape(999.dp))
-                            .background(
-                                if (ui.uploadingAttachment) MaterialTheme.colorScheme.surface else colors.successSurface,
-                            )
-                            .border(
-                                1.dp,
-                                if (ui.uploadingAttachment) colors.borderCard else colors.successBorder,
-                                RoundedCornerShape(999.dp),
-                            )
-                            .padding(start = 4.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+                            .background(photoBg)
+                            .border(1.dp, photoBorder, RoundedCornerShape(999.dp))
+                            .clickable(enabled = ui.photoStaged) { controller.sendStagedPhotos() }
+                            .padding(start = 8.dp, end = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(7.dp),
                     ) {
@@ -516,18 +536,21 @@ fun LiveScreen(
                             contentDescription = "Shared photo",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
-                                .size(28.dp)
+                                .size(24.dp)
                                 .clip(CircleShape),
                         )
                         Text(
-                            text = if (ui.uploadingAttachment) "Sharing…" else "✓ Photo sent",
+                            text = photoLabel,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (ui.uploadingAttachment) MaterialTheme.colorScheme.onSurface else colors.onSuccessSurface,
+                            color = photoTextColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 180.dp),
                         )
                         Box(
                             modifier = Modifier
-                                .size(48.dp)
+                                .size(36.dp)
                                 .clip(CircleShape)
                                 .clickable { controller.dismissSharedPhoto() },
                             contentAlignment = Alignment.Center,
@@ -558,6 +581,17 @@ fun LiveScreen(
                     modifier = Modifier.weight(1f, fill = false),
                 )
             }
+
+            // Quiet centered mic capture soundwave right above LiveActionBar (zero overlap with
+            // subtitles or dock pills, and fixed height so Jarvis never shifts).
+            LiveMicSoundwave(
+                micLevel = if (ui.muted || ui.onHold || ui.state == LiveState.SPEAKING) 0f else ui.micLevel,
+                active = ui.isActive && !ui.muted && !ui.onHold,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(22.dp)
+                    .graphicsLayer { alpha = subtitleAlpha },
+            )
 
             // Reserves the exact closed LiveActionBar (70dp) + system nav bar footprint.
             Spacer(Modifier.height(70.dp + navBarHeightDp))
@@ -663,6 +697,74 @@ fun LiveScreen(
                         if (trayOpen) MaterialTheme.colorScheme.surface
                         else MaterialTheme.colorScheme.background,
                     ),
+            )
+        }
+    }
+}
+
+private val MIC_WAVE_WEIGHTS = floatArrayOf(0.36f, 0.54f, 0.76f, 0.94f, 1.0f, 0.94f, 0.76f, 0.54f, 0.36f)
+
+/**
+ * Quiet reactive mic-capture soundwave strip for Live Mode.
+ *
+ * Rests as subtle flat dots when quiet and smoothly ripples in height as soon as speech crosses
+ * [LiveSessionController.VOICE_LEVEL]. Runs its frame clock only while actively hearing speech so
+ * idle silence costs zero animation frames.
+ */
+@Composable
+private fun LiveMicSoundwave(
+    micLevel: Float,
+    active: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalJarvisColors.current
+    val hearing = active && micLevel > LiveSessionController.VOICE_LEVEL
+    val boosted = if (hearing) {
+        ((micLevel - LiveSessionController.VOICE_LEVEL) / 0.35f).coerceIn(0.18f, 1f)
+    } else {
+        0f
+    }
+    val smoothEnergy by animateFloatAsState(
+        targetValue = boosted,
+        animationSpec = tween(durationMillis = if (hearing) 70 else 180),
+        label = "liveMicWaveEnergy",
+    )
+    var phase by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(hearing) {
+        if (!hearing) return@LaunchedEffect
+        var lastMs = withFrameMillis { it }
+        while (true) {
+            val nowMs = withFrameMillis { it }
+            val dtSec = ((nowMs - lastMs).coerceIn(0L, 100L)) / 1000f
+            lastMs = nowMs
+            phase += dtSec * 9.5f
+        }
+    }
+
+    val barColor = when {
+        smoothEnergy > 0.05f -> colors.success.copy(alpha = (0.45f + 0.55f * smoothEnergy).coerceIn(0f, 1f))
+        active -> colors.textQuaternary.copy(alpha = 0.45f)
+        else -> colors.textQuaternary.copy(alpha = 0.2f)
+    }
+
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MIC_WAVE_WEIGHTS.forEachIndexed { idx, weight ->
+            val ripple = if (smoothEnergy > 0.05f) {
+                0.68f + 0.32f * sin(phase + idx * 0.85f)
+            } else {
+                1f
+            }
+            val heightDp = (3f + 15f * smoothEnergy * weight * ripple).dp
+            Box(
+                modifier = Modifier
+                    .width(2.5.dp)
+                    .height(heightDp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(barColor),
             )
         }
     }

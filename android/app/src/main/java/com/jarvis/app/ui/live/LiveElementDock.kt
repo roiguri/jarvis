@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -62,6 +61,9 @@ internal enum class LiveElementKind {
     REMINDER,
     MEDIA,
 }
+
+/** Shared visual pill height across both [LiveElementDock] cards and the Live photo pill. */
+internal val LIVE_DOCK_PILL_HEIGHT = 40.dp
 
 internal data class LiveElementChipItem(
     val serverId: Int,
@@ -173,8 +175,7 @@ fun LiveElementDock(
         Row(
             modifier = modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 4.dp),
+                .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -188,7 +189,7 @@ fun LiveElementDock(
                 }
                 Row(
                     modifier = Modifier
-                        .heightIn(min = 48.dp)
+                        .height(LIVE_DOCK_PILL_HEIGHT)
                         .clip(RoundedCornerShape(999.dp))
                         .background(
                             if (item.isResolved) colors.successSurface else MaterialTheme.colorScheme.surface,
@@ -202,7 +203,7 @@ fun LiveElementDock(
                             onCardsPointed(setOf(item.serverId))
                             activeItemServerId = item.serverId
                         }
-                        .padding(start = 12.dp, end = 4.dp),
+                        .padding(start = 12.dp, end = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
@@ -233,7 +234,7 @@ fun LiveElementDock(
                     )
                     Box(
                         modifier = Modifier
-                            .size(48.dp)
+                            .size(36.dp)
                             .clip(CircleShape)
                             .clickable { onCloseCard(item.serverId) },
                         contentAlignment = Alignment.Center,

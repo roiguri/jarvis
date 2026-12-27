@@ -134,7 +134,9 @@ class LiveSessionController(
             }
             val livePrefs = runCatching { preferencesStore?.prefs?.first() }.getOrNull()
             val resolvedVoice = voice ?: livePrefs?.voice ?: defaultVoice
-            val resolvedMode = livePrefs?.mode?.wireValue ?: LiveMode.GEMINI_LIVE.wireValue
+            val resolvedLiveMode = livePrefs?.mode ?: LiveMode.GEMINI_LIVE
+            val resolvedMode = resolvedLiveMode.wireValue
+            _uiState.update { it.copy(activeMode = resolvedLiveMode) }
             if (manualStop || gen != sessionGen) return@launch
             // Wait for any previous AudioRecord/AudioTrack teardown to finish before opening a new one.
             pendingStopJob?.join()
@@ -236,13 +238,19 @@ class LiveSessionController(
             when (outcome) {
                 is NetworkOutcome.Success -> {
                     val sent = sendImageAttachment(outcome.body.id)
-                    if (sent) main.launch { expectReply() }
-                    val notice = if (sent) "Photo shared with Jarvis" else "Live session not ready"
+                    val isPipeline = _uiState.value.activeMode == LiveMode.PIPELINE
+                    if (sent && !isPipeline) main.launch { expectReply() }
+                    val notice = when {
+                        !sent -> "Live session not ready"
+                        isPipeline -> "Photo ready — ask about it"
+                        else -> "Photo shared with Jarvis"
+                    }
                     _uiState.update {
                         it.copy(
                             uploadingAttachment = false,
                             attachmentNotice = notice,
                             lastSharedPhotoUri = if (sent) uriStr else it.lastSharedPhotoUri,
+                            photoStaged = sent && isPipeline,
                         )
                     }
                     delay(2_600L)
@@ -430,6 +438,7 @@ class LiveSessionController(
                         cur.copy(
                             userCaption = nextUser.takeLast(600),
                             assistantCaption = if (freshUser) "" else cur.assistantCaption,
+                            photoStaged = false,
                         )
                     }
                     expectReply()
@@ -470,7 +479,13 @@ class LiveSessionController(
             is LiveControlEvent.ToolStatus -> {
                 if (event.state == "running") {
                     replyWait.cancel()
-                    _uiState.update { it.copy(state = LiveState.THINKING, activeToolName = event.name) }
+                    _uiState.update {
+                        it.copy(
+                            state = LiveState.THINKING,
+                            activeToolName = event.name,
+                            photoStaged = if (event.name == "ask_jarvis") false else it.photoStaged,
+                        )
+                    }
                 } else {
                     _uiState.update {
                         it.copy(
@@ -664,8 +679,26 @@ class LiveSessionController(
         }
     }
 
+    fun sendStagedPhotos(): Boolean {
+        if (!_uiState.value.photoStaged) return false
+        idleWatchdog.touch()
+        val payload = buildJsonObject { put("type", "send_pending_photos") }.toString()
+        val sent = client.sendJson(payload)
+        if (sent) {
+            _uiState.update { it.copy(photoStaged = false, attachmentNotice = null) }
+            main.launch { expectReply() }
+        }
+        return sent
+    }
+
     fun dismissSharedPhoto() {
-        _uiState.update { it.copy(lastSharedPhotoUri = null, attachmentNotice = null) }
+        if (_uiState.value.photoStaged) {
+            val payload = buildJsonObject { put("type", "clear_pending_photos") }.toString()
+            client.sendJson(payload)
+        }
+        _uiState.update {
+            it.copy(lastSharedPhotoUri = null, attachmentNotice = null, photoStaged = false)
+        }
     }
 
     companion object {
