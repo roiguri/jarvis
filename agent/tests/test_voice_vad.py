@@ -157,3 +157,28 @@ def test_flush_returns_in_progress_utterance_only_when_long_enough() -> None:
     assert len(flushed) == 260 * BYTES_PER_MS
     assert not vad.is_recording
     assert FRAME_BYTES == 640
+
+
+def test_hysteresis_keeps_utterance_open_for_softer_continuation() -> None:
+    vad = EnergyUtteranceDetector(
+        speech_rms=0.015,
+        start_speech_ms=100,
+        silence_ms=300,
+        min_speech_ms=200,
+        pre_speech_ms=60,
+    )
+    # Soft level (~0.0122 RMS): below speech_rms (0.015), above default continue_rms (~0.00975).
+    # Must NOT open a new utterance from idle.
+    assert vad.feed(_pcm_constant(400, 400)) == []
+    assert not vad.is_recording
+
+    # Start speaking clearly, pause briefly (200 ms < 300 ms), then continue softly.
+    assert [e.kind for e in vad.feed(_pcm_constant(1600, 200))] == ["speech_start"]
+    assert vad.feed(_silence(200)) == []
+    assert vad.feed(_pcm_constant(400, 300)) == []
+    assert vad.is_recording  # Soft continuation reset the silence timer
+
+    # Only after a full 300 ms of true silence does the single utterance close.
+    done = vad.feed(_silence(300))
+    assert [e.kind for e in done] == ["utterance"]
+    assert not vad.is_recording
