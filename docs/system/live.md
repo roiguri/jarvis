@@ -8,7 +8,7 @@ Cross-component architecture and invariants for real-time two-way voice calls ac
 sequenceDiagram
     participant Phone as Android (LiveSessionController + Telecom)
     participant Hub as Hub (LiveRelay · dumb pipe)
-    participant Agent as Agent (JarvisLiveBridge + LiveCall)
+    participant Agent as Agent (JarvisLiveBridge + LiveEngine)
     participant Gemini as Gemini Live API
     participant Brain as Jarvis Brain (ask_jarvis)
 

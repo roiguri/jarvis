@@ -9,7 +9,7 @@ truth, reached through Gemini's single NON_BLOCKING tool, `ask_jarvis`.
   remembers per-call resume state (`call_id`) across reconnects.
 - `LiveEngine` is the transport-facing engine protocol implemented by each Live mode
   (`GeminiLiveCall` for two-brain Gemini Live; additional modes plug in via engine factories).
-- `GeminiLiveCall` (aliased as `LiveCall`) is one Hub socket's worth of Gemini Live call:
+- `GeminiLiveCall` is one Hub socket's worth of Gemini Live call:
   the current Gemini connection (swapped on GoAway or a dropped connection, using Gemini
   session resumption), the turn being assembled, and the tool tasks in flight.
 - `TurnRecorder` writes every finished turn exactly once, in order, to both the Hub timeline
@@ -975,9 +975,6 @@ class GeminiLiveCall:
             await self._hub_ws.send(data)
         except Exception:
             self.closed.set()
-
-
-LiveCall = GeminiLiveCall
 
 
 class JarvisLiveBridge:
