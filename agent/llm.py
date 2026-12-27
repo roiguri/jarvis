@@ -11,11 +11,14 @@ import it without circular dependencies.
 
 from __future__ import annotations
 
+import logging
 import os
 from dataclasses import dataclass, replace
 from typing import Any, Literal
 
 import config
+
+logger = logging.getLogger(__name__)
 
 ThinkingLevel = Literal["minimal", "low", "medium", "high"]
 _VALID_THINKING_LEVELS: frozenset[str] = frozenset({"minimal", "low", "medium", "high"})
@@ -182,6 +185,13 @@ def _resolve_profile(name: str) -> ModelProfile:
         return profile
     model = os.getenv(PIPELINE_MODEL_ENV, "").strip() or profile.model
     raw_thinking = os.getenv(PIPELINE_THINKING_ENV, "").strip().lower()
+    if raw_thinking and raw_thinking not in _VALID_THINKING_LEVELS:
+        logger.warning(
+            "ignoring invalid %s=%r (expected one of %s)",
+            PIPELINE_THINKING_ENV,
+            raw_thinking,
+            sorted(_VALID_THINKING_LEVELS),
+        )
     thinking: ThinkingLevel | None = (
         raw_thinking  # type: ignore[assignment]
         if raw_thinking in _VALID_THINKING_LEVELS

@@ -19,6 +19,7 @@ import json
 import logging
 import re
 import time
+from collections import deque
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -54,6 +55,14 @@ class _PendingTurn:
     quoted: str | None = None
 
 
+@dataclass
+class _SttSlot:
+    """Ordered slot preserving utterance chronology when concurrent STT calls finish out of order."""
+
+    done: bool = False
+    text: str = ""
+
+
 class PipelineLiveCall:
     """One Hub Live WebSocket session driven by `VAD -> STT -> ask_jarvis -> TTS`."""
 
@@ -86,6 +95,9 @@ class PipelineLiveCall:
         self._turn_queue: asyncio.Queue[_PendingTurn | None] = asyncio.Queue()
         self._deferred_turn: _PendingTurn | None = None
         self._stt_tasks: set[asyncio.Task[None]] = set()
+        self._stt_slots: deque[_SttSlot] = deque()
+        self._stt_thinking = False
+        self._bg_tasks: set[asyncio.Task[None]] = set()
         self._tts_task: asyncio.Task[None] | None = None
         self._active_turn_task: asyncio.Task[None] | None = None
 
@@ -118,23 +130,29 @@ class PipelineLiveCall:
                 task.cancel()
         if self._stt_tasks:
             await asyncio.gather(*list(self._stt_tasks), return_exceptions=True)
+        for task in list(self._bg_tasks):
+            if not task.done():
+                task.cancel()
+        if self._bg_tasks:
+            await asyncio.gather(*list(self._bg_tasks), return_exceptions=True)
 
-        # Let any already-running `ask_jarvis` turn finish and land on the Hub timeline.
-        if self._active_turn_task is not None and not self._active_turn_task.done():
-            try:
-                await asyncio.wait_for(
-                    asyncio.shield(self._active_turn_task), timeout=_FINISH_TURN_TIMEOUT_S
-                )
-            except TimeoutError:
-                self._active_turn_task.cancel()
-                with contextlib.suppress(asyncio.CancelledError, Exception):
-                    await self._active_turn_task
-
+        # Signal `_turn_worker` to stop once any in-flight `ask_jarvis` turn or mid-TTS
+        # cancellation finishes posting its outcome to Hub Chat. Shield the worker instead
+        # of cancelling an active `run_owner_turn` coroutine so `_owner_turn_lock` is never
+        # released while a worker thread is still running.
         self._turn_queue.put_nowait(None)
         if not worker_task.done():
-            worker_task.cancel()
-            with contextlib.suppress(asyncio.CancelledError, Exception):
-                await worker_task
+            try:
+                await asyncio.wait_for(asyncio.shield(worker_task), timeout=_FINISH_TURN_TIMEOUT_S)
+            except TimeoutError:
+                logger.warning(
+                    "pipeline live shutdown timed out after %.1fs waiting for active turn",
+                    _FINISH_TURN_TIMEOUT_S,
+                )
+                if self._active_turn_task is None or self._active_turn_task.done():
+                    worker_task.cancel()
+                    with contextlib.suppress(asyncio.CancelledError, Exception):
+                        await worker_task
 
         if self._mood is not None:
             await self._mood.close()
@@ -163,18 +181,25 @@ class PipelineLiveCall:
                 self._cancel_tts()
             elif ev.kind == "utterance" and ev.pcm:
                 spawned_utterance = True
-                task = asyncio.create_task(self._transcribe_and_enqueue(ev.pcm))
+                slot = _SttSlot()
+                self._stt_slots.append(slot)
+                self._stt_thinking = True
+                task = asyncio.create_task(self._transcribe_and_enqueue(ev.pcm, slot))
                 self._stt_tasks.add(task)
                 task.add_done_callback(self._stt_tasks.discard)
-        # If a prior clause was held while VAD detected a continuation that turned out to be
-        # a sub-threshold click (dropped without emitting an utterance), flush immediately.
-        if (
-            not spawned_utterance
-            and self._pending_spoken_parts
-            and not self._vad.is_recording
-            and not self._stt_tasks
-        ):
-            self._flush_pending_spoken()
+        # If VAD stopped recording after a sub-threshold click (dropped without an utterance)
+        # while a prior clause or STT thinking cue was held, flush or clear thinking now.
+        if not spawned_utterance and not self._vad.is_recording and not self._stt_slots:
+            if self._pending_spoken_parts:
+                self._flush_pending_spoken()
+                self._stt_thinking = False
+            elif self._stt_thinking and self._active_turn_task is None:
+                self._stt_thinking = False
+                bg = asyncio.create_task(
+                    self._send_json({"type": "tool_status", "state": "done", "name": "stt"})
+                )
+                self._bg_tasks.add(bg)
+                bg.add_done_callback(self._bg_tasks.discard)
 
     async def _on_client_json(self, raw: str) -> None:
         try:
@@ -190,8 +215,8 @@ class PipelineLiveCall:
                 )
                 return
             saved = await self._persist_attachment(att_id)
-            self._pending_attachments.append(att_id)
             if saved is not None:
+                self._pending_attachments.append(att_id)
                 self._pending_file_ids.append(saved[0])
         elif msg_type == "clear_pending_photos":
             self._take_pending_photos()
@@ -237,9 +262,6 @@ class PipelineLiveCall:
 
     # -- STT -> turn queue -------------------------------------------------------------
 
-    def _has_other_stt_running(self, current: asyncio.Task[Any] | None) -> bool:
-        return any(t is not current and not t.done() for t in self._stt_tasks)
-
     def _flush_pending_spoken(self) -> bool:
         if not self._pending_spoken_parts or self.closed.is_set():
             return False
@@ -250,6 +272,8 @@ class PipelineLiveCall:
             return False
         if len(parts) > 1:
             logger.info("pipeline coalesced %d spoken fragments into one turn", len(parts))
+        # If a previous reply started TTS while this STT was in flight, stop stale playback.
+        self._cancel_tts()
         attachments, file_ids = self._take_pending_photos()
         self._turn_seq += 1
         self._turn_queue.put_nowait(
@@ -262,7 +286,33 @@ class PipelineLiveCall:
         )
         return True
 
-    async def _transcribe_and_enqueue(self, pcm16k: bytes) -> None:
+    async def _drain_stt_slots(self) -> None:
+        while self._stt_slots and self._stt_slots[0].done:
+            ready = self._stt_slots.popleft()
+            if self.closed.is_set():
+                continue
+            if ready.text:
+                caption_chunk = f" {ready.text}" if self._pending_spoken_parts else ready.text
+                await self._send_json({"type": "transcript", "role": "user", "text": caption_chunk})
+                if self._mood is not None:
+                    self._mood.heard(ready.text)
+                self._pending_spoken_parts.append(ready.text)
+
+        if self.closed.is_set():
+            return
+        # If the user is already speaking a continuation clause (or an earlier STT slot is still
+        # running), hold completed clauses so all fragments merge in utterance order.
+        if self._vad.is_recording or self._stt_slots:
+            return
+
+        enqueued = self._flush_pending_spoken()
+        if enqueued:
+            self._stt_thinking = False
+        elif self._stt_thinking and self._active_turn_task is None:
+            self._stt_thinking = False
+            await self._send_json({"type": "tool_status", "state": "done", "name": "stt"})
+
+    async def _transcribe_and_enqueue(self, pcm16k: bytes, slot: _SttSlot) -> None:
         # Show thinking right as VAD closes the utterance so there is no dead gap during STT.
         await self._send_json({"type": "tool_status", "state": "running", "name": "stt"})
         t0 = time.monotonic()
@@ -271,6 +321,7 @@ class PipelineLiveCall:
         try:
             text = (await self._stt.transcribe(pcm16k)).strip()
         except asyncio.CancelledError:
+            slot.done = True
             raise
         except Exception:
             logger.exception("pipeline STT failed")
@@ -281,25 +332,9 @@ class PipelineLiveCall:
                 len(text),
                 audio_s,
             )
-
-        if self.closed.is_set():
-            return
-        if text:
-            caption_chunk = f" {text}" if self._pending_spoken_parts else text
-            await self._send_json({"type": "transcript", "role": "user", "text": caption_chunk})
-            if self._mood is not None:
-                self._mood.heard(text)
-            self._pending_spoken_parts.append(text)
-
-        # If the user is already speaking a continuation clause (or another STT is in flight),
-        # hold this clause so both merge into a single `ask_jarvis` turn instead of two replies.
-        current = asyncio.current_task()
-        if self._vad.is_recording or self._has_other_stt_running(current):
-            return
-
-        enqueued = self._flush_pending_spoken()
-        if not enqueued and self._active_turn_task is None:
-            await self._send_json({"type": "tool_status", "state": "done", "name": "stt"})
+        slot.text = text
+        slot.done = True
+        await self._drain_stt_slots()
 
     # -- LiveEngine injections ---------------------------------------------------------
 
@@ -473,7 +508,7 @@ class PipelineLiveCall:
         self._is_speaking = True
         spoken_so_far: list[str] = []
         interrupted = False
-        playback_start: float | None = None
+        playhead_end = 0.0
         sent_audio_s = 0.0
         loop = asyncio.get_running_loop()
         current_task: asyncio.Task[list[bytes]] | None = None
@@ -497,14 +532,13 @@ class PipelineLiveCall:
                 if self._mood is not None:
                     self._mood.spoke(sentence)
                 for pcm_chunk in chunks:
-                    if playback_start is None:
-                        playback_start = loop.time()
+                    now = loop.time()
+                    chunk_s = len(pcm_chunk) / _PCM24K_BYTES_PER_SEC
                     await self._send_bytes(bytes([FRAME_VOICE_PCM_24K]) + pcm_chunk)
-                    sent_audio_s += len(pcm_chunk) / _PCM24K_BYTES_PER_SEC
+                    sent_audio_s += chunk_s
+                    playhead_end = max(now, playhead_end) + chunk_s
                     if self._pace_playback:
-                        wait_s = (
-                            sent_audio_s - _PLAYBACK_PREBUFFER_S - (loop.time() - playback_start)
-                        )
+                        wait_s = playhead_end - _PLAYBACK_PREBUFFER_S - loop.time()
                         if wait_s > 0:
                             await asyncio.sleep(wait_s)
                         else:
@@ -513,8 +547,8 @@ class PipelineLiveCall:
                         await asyncio.sleep(0)
             # Keep `_is_speaking = True` until the client's buffered tail finishes playing so
             # barge-in stays responsive and speaker echo remains gated behind `barge_in_rms`.
-            if self._pace_playback and playback_start is not None:
-                tail_s = sent_audio_s - (loop.time() - playback_start)
+            if self._pace_playback and playhead_end > 0.0:
+                tail_s = playhead_end - loop.time()
                 if tail_s > 0:
                     await asyncio.sleep(tail_s)
         except asyncio.CancelledError:
@@ -524,10 +558,12 @@ class PipelineLiveCall:
             logger.exception("pipeline TTS failed")
         finally:
             for task in (current_task, next_task):
-                if task is not None and not task.done():
+                if task is None:
+                    continue
+                if not task.done():
                     task.cancel()
-                    with contextlib.suppress(asyncio.CancelledError, Exception):
-                        await task
+                with contextlib.suppress(asyncio.CancelledError, Exception):
+                    await task
             self._is_speaking = False
             logger.info(
                 "pipeline TTS done (%.2fs audio, interrupted=%s)", sent_audio_s, interrupted

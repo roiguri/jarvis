@@ -968,7 +968,7 @@ def ask_jarvis(
         thread_id=thread_id,
         scope=scope,
         active_skills_start=active_start,
-        model=getattr(llm, "model", None),
+        model=getattr(_client_for(scope), "model", None),
         channel=channel,
         trigger_id=getattr(trigger, "id", None),
         due_tasks=heartbeat_due_tasks if scope == "heartbeat" else None,

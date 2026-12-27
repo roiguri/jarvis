@@ -616,3 +616,204 @@ async def test_pipeline_paces_tts_playback_so_barge_in_cancels_before_turn_compl
 
     assert run_pipeline.await_count == 2
     assert any(m["type"] == "interrupted" for m in ws.json_messages())
+
+
+@pytest.mark.asyncio
+async def test_pipeline_out_of_order_stt_preserves_utterance_order() -> None:
+    ws = _QueueHubWS()
+    hub = _hub_client()
+    stt1_started = asyncio.Event()
+    release_stt1 = asyncio.Event()
+    calls = 0
+
+    class _SlowFirstSTT:
+        async def transcribe(self, pcm16k: bytes, *, sample_rate: int = 16_000, hint=None) -> str:
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                stt1_started.set()
+                await release_stt1.wait()
+                return "First clause"
+            return "second clause."
+
+    tts = _FakeTTS()
+    run_pipeline = AsyncMock(return_value="Got both in order.")
+    callbacks = LiveCallbacks(
+        build_prompt=AsyncMock(return_value=""),
+        run_turn=AsyncMock(),
+        record_turns=AsyncMock(return_value=0),
+        run_pipeline_turn=run_pipeline,
+    )
+    bridge = JarvisLiveBridge(
+        hub,
+        callbacks,
+        api_key="",
+        ws_connector=_connector(ws),
+        vad_factory=_fast_vad,
+        stt_provider=_SlowFirstSTT(),
+        tts_provider=tts,
+    )
+    task = asyncio.create_task(bridge.run_session("live_ooo", mode=MODE_PIPELINE))
+    await _wait_until(lambda: any(m["type"] == "ready" for m in ws.json_messages()))
+
+    # Utterance 1 starts slow STT #1.
+    ws.push(_mic_frame(2000, 200))
+    ws.push(_mic_frame(0, 200))
+    await asyncio.wait_for(stt1_started.wait(), timeout=2.0)
+
+    # Utterance 2 completes quickly BEFORE STT #1 returns.
+    ws.push(_mic_frame(2000, 200))
+    ws.push(_mic_frame(0, 200))
+    await asyncio.sleep(0.05)
+    run_pipeline.assert_not_awaited()
+
+    # Release STT #1 -> must emit/merge strictly as "First clause second clause."
+    release_stt1.set()
+    await _wait_until(lambda: any(m["type"] == "turn_complete" for m in ws.json_messages()))
+    ws.close()
+    await task
+
+    run_pipeline.assert_awaited_once_with("First clause second clause.", [])
+    user_transcripts = [
+        m["text"] for m in ws.json_messages() if m["type"] == "transcript" and m["role"] == "user"
+    ]
+    assert user_transcripts == ["First clause", " second clause."]
+
+
+@pytest.mark.asyncio
+async def test_pipeline_empty_stt_during_dropped_click_clears_tool_status() -> None:
+    ws = _QueueHubWS()
+    hub = _hub_client()
+    stt1_started = asyncio.Event()
+    release_stt1 = asyncio.Event()
+
+    class _EmptySTT:
+        async def transcribe(self, pcm16k: bytes, *, sample_rate: int = 16_000, hint=None) -> str:
+            stt1_started.set()
+            await release_stt1.wait()
+            return ""
+
+    callbacks = LiveCallbacks(
+        build_prompt=AsyncMock(return_value=""),
+        run_turn=AsyncMock(),
+        record_turns=AsyncMock(return_value=0),
+        run_pipeline_turn=AsyncMock(return_value="unused"),
+    )
+    bridge = JarvisLiveBridge(
+        hub,
+        callbacks,
+        api_key="",
+        ws_connector=_connector(ws),
+        vad_factory=_fast_vad,
+        stt_provider=_EmptySTT(),
+        tts_provider=_FakeTTS(),
+    )
+    task = asyncio.create_task(bridge.run_session("live_click", mode=MODE_PIPELINE))
+    await _wait_until(lambda: any(m["type"] == "ready" for m in ws.json_messages()))
+
+    # Start utterance 1 -> STT emits running.
+    ws.push(_mic_frame(2000, 200))
+    ws.push(_mic_frame(0, 200))
+    await asyncio.wait_for(stt1_started.wait(), timeout=2.0)
+
+    # Brief click starts recording (80 ms >= start_speech_ms=60, < min_speech_ms=120).
+    ws.push(_mic_frame(2000, 80))
+    await _wait_until(lambda: bridge._active._vad.is_recording)
+
+    # STT #1 returns "" while click is still recording -> holds thinking state.
+    release_stt1.set()
+    await asyncio.sleep(0.03)
+
+    # Silence drops the short click without emitting an utterance -> must emit tool_status done!
+    ws.push(_mic_frame(0, 200))
+    await _wait_until(
+        lambda: any(
+            m == {"type": "tool_status", "state": "done", "name": "stt"} for m in ws.json_messages()
+        )
+    )
+    ws.close()
+    await task
+
+
+@pytest.mark.asyncio
+async def test_pipeline_hangup_mid_brain_turn_still_posts_answer_to_hub() -> None:
+    ws = _QueueHubWS()
+    hub = _hub_client()
+    turn_started = asyncio.Event()
+    release_turn = asyncio.Event()
+
+    async def _slow_brain(text: str, file_ids: list[str]) -> str:
+        turn_started.set()
+        await release_turn.wait()
+        return "Committed answer after hangup."
+
+    callbacks = LiveCallbacks(
+        build_prompt=AsyncMock(return_value=""),
+        run_turn=AsyncMock(),
+        record_turns=AsyncMock(return_value=0),
+        run_pipeline_turn=_slow_brain,
+    )
+    bridge = JarvisLiveBridge(
+        hub,
+        callbacks,
+        api_key="",
+        ws_connector=_connector(ws),
+        vad_factory=_fast_vad,
+        stt_provider=_FakeSTT(["Run a slow tool"]),
+        tts_provider=_FakeTTS(),
+    )
+    task = asyncio.create_task(bridge.run_session("live_hangup", mode=MODE_PIPELINE))
+    await _wait_until(lambda: any(m["type"] == "ready" for m in ws.json_messages()))
+
+    ws.push(_mic_frame(2000, 200))
+    ws.push(_mic_frame(0, 200))
+    await asyncio.wait_for(turn_started.wait(), timeout=2.0)
+
+    # User hangs up while ask_jarvis is mid-flight; answer must still post to Hub Chat.
+    ws.close()
+    await asyncio.sleep(0.03)
+    release_turn.set()
+    await task
+
+    posted_assistant = [
+        c.args[0]["text"]
+        for c in hub.send_message.call_args_list
+        if c.args[0].get("role") == "assistant"
+    ]
+    assert posted_assistant == ["Committed answer after hangup."]
+
+
+@pytest.mark.asyncio
+async def test_pipeline_failed_photo_persist_does_not_stage_empty_attachment() -> None:
+    ws = _QueueHubWS()
+    hub = _hub_client(download_attachment=AsyncMock(side_effect=RuntimeError("hub 500")))
+    run_pipeline = AsyncMock(return_value="unused")
+    callbacks = LiveCallbacks(
+        build_prompt=AsyncMock(return_value=""),
+        run_turn=AsyncMock(),
+        record_turns=AsyncMock(return_value=0),
+        save_attachment=AsyncMock(return_value=("f_never", "[file]")),
+        run_pipeline_turn=run_pipeline,
+    )
+    bridge = JarvisLiveBridge(
+        hub,
+        callbacks,
+        api_key="",
+        ws_connector=_connector(ws),
+        vad_factory=_fast_vad,
+        stt_provider=_FakeSTT([]),
+        tts_provider=_FakeTTS(),
+    )
+    task = asyncio.create_task(bridge.run_session("live_failimg", mode=MODE_PIPELINE))
+    await _wait_until(lambda: any(m["type"] == "ready" for m in ws.json_messages()))
+
+    ws.push(
+        json.dumps({"type": "image_attachment", "attachment_id": "att_01HZX3K5V8Q2M4N6P7R9S0T1VY"})
+    )
+    await _wait_until(lambda: hub.download_attachment.await_count == 1)
+    ws.push(json.dumps({"type": "send_pending_photos"}))
+    await asyncio.sleep(0.05)
+    ws.close()
+    await task
+
+    run_pipeline.assert_not_awaited()

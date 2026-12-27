@@ -101,6 +101,7 @@ Deletion is blocked for files the system needs to exist; `SOUL.md` additionally 
 | `USER.md` | jarvis_memory | every turn | yes | yes | no |
 | `AGENTS.md` | **jarvis_code/prompts** | every turn | **no** (outside sandbox) | **no** (deploy only) | n/a |
 | `prompts/heartbeat.md` | **jarvis_code/prompts** | heartbeat scope only | **no** | **no** (deploy only) | n/a |
+| `prompts/voice.md`, `live_gemini.md`, `live_pipeline.md` | **jarvis_code/prompts** | Live voice sessions (`live_session.py` / `source="live_pipeline"`) | **no** | **no** (deploy only) | n/a |
 | `MEMORY.md` | jarvis_memory | every turn (both scopes, after USER.md) | yes | yes | no (delete blocked) |
 | `HEARTBEAT.md` | jarvis_memory | heartbeat scope only — **due task blocks only** (non-due collapse to a note; see [HEARTBEAT.md doc](HEARTBEAT.md)) | yes | task edits via `manage_heartbeat_task` (validated before write); raw `write_memory` rejected in code | no (delete of file blocked) |
 | `dream_preferences.md` | jarvis_memory | dream scope only (injected only when non-empty) | yes | yes (created lazily on owner feedback) | no |
