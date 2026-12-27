@@ -97,14 +97,17 @@ def _env_bool(name: str, default: bool) -> bool:
 
 
 WEBHOOK_ENABLED = _env_bool("JARVIS_WEBHOOK_ENABLED", False)
+LIVE_WS_ENABLED = _env_bool("JARVIS_LIVE_WS_ENABLED", False)
 HEARTBEAT_ENABLED = _env_bool("JARVIS_HEARTBEAT_ENABLED", False)
 REMINDERS_ENABLED = _env_bool("JARVIS_REMINDERS_ENABLED", False)
 
-# Only consulted when the webhook is enabled; a plain override, not derived from
-# the instance name (deriving would collide on a third instance).
+# Shared HTTP/WS server port (used when WEBHOOK_ENABLED or LIVE_WS_ENABLED is true).
+# `JARVIS_HTTP_PORT` takes precedence; `JARVIS_WEBHOOK_PORT` remains supported as a
+# backwards-compatible fallback so existing prod env needs no changes.
+_raw_port_name = "JARVIS_HTTP_PORT" if "JARVIS_HTTP_PORT" in os.environ else "JARVIS_WEBHOOK_PORT"
+_raw_port = os.environ.get(_raw_port_name, "8000")
 try:
-    WEBHOOK_PORT = int(os.environ.get("JARVIS_WEBHOOK_PORT", "8000"))
+    HTTP_PORT = int(_raw_port)
 except ValueError as err:
-    raise RuntimeError(
-        f"JARVIS_WEBHOOK_PORT={os.environ.get('JARVIS_WEBHOOK_PORT')!r} is not an integer."
-    ) from err
+    raise RuntimeError(f"{_raw_port_name}={_raw_port!r} is not an integer.") from err
+WEBHOOK_PORT = HTTP_PORT

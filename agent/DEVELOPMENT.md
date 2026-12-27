@@ -27,7 +27,7 @@ The canonical list of every environment variable — checked against live instan
 
 Non-secret runtime settings live in source rather than `.env`:
 
-- [`config.py`](config.py) — `JARVIS_ROOT` path derivation (`MEMORY_DIR`, `DATA_DIR`, `FILES_DIR`, `ENV_FILE`), model selection (`MODEL`, `BACKGROUND_MODEL`), and opt-in proactive toggles (`JARVIS_{WEBHOOK,HEARTBEAT,REMINDERS}_ENABLED`, `JARVIS_WEBHOOK_PORT`).
+- [`config.py`](config.py) — `JARVIS_ROOT` path derivation (`MEMORY_DIR`, `DATA_DIR`, `FILES_DIR`, `ENV_FILE`), model selection (`MODEL`, `BACKGROUND_MODEL`), and opt-in runtime toggles (`JARVIS_{WEBHOOK,LIVE_WS,HEARTBEAT,REMINDERS}_ENABLED`, `JARVIS_HTTP_PORT` with `JARVIS_WEBHOOK_PORT` fallback).
 - Subsystem constants (`MAX_MESSAGES`, `LLM_TEMPERATURE`, `TICK_INTERVAL_HOURS`, `SILENCE_SERIES` / `SILENCE_MOVIE`, retention windows) live in their owning modules (`agent.py`, `heartbeat_state.py`, `gateway/webhook/notifier.py`, `tools/core/history.py`) and are documented in [`docs/agent/architecture/`](../docs/agent/architecture/).
 
 ---

@@ -7,6 +7,7 @@ from uuid import uuid4
 
 import uvicorn
 from dotenv import load_dotenv
+from fastapi import FastAPI
 
 # Instance paths — first project import (validates JARVIS_ROOT, derives every path).
 import config
@@ -25,7 +26,7 @@ from gateway.commands import try_handle_command
 from gateway.factory import LiveCallbacks, build_stack, default_outbox
 from gateway.outbox import Outbox
 from gateway.webhook.notifier import MediaNotificationManager
-from gateway.webhook.server import create_webhook_app
+from gateway.webhook.server import create_webhook_router
 from heartbeat import run_heartbeat
 from observability import store as telemetry_store
 from signals import default_signal_store
@@ -119,36 +120,51 @@ async def process_inbound_message(inbound: InboundMessage) -> str | None:
     )
 
 
-async def _build_live_prompt() -> str:
-    async with _lock_for(OWNER_THREAD_ID):
+def _resolve_live_caller(caller=None):
+    return caller if caller is not None else principals.get_registry().owner_caller()
+
+
+async def _build_live_prompt(*, caller=None, channel: str = "jarvis-app") -> str:
+    resolved = _resolve_live_caller(caller)
+    if not resolved.is_owner:
+        raise ValueError(
+            "Gemini Live prompt assembly is owner-only; use run_pipeline_turn for non-owner callers"
+        )
+    async with _lock_for(resolved.thread_id):
         return await asyncio.to_thread(
-            live_session.build_live_system_prompt, OWNER_THREAD_ID, channel="jarvis-app"
+            live_session.build_live_system_prompt, resolved.thread_id, channel=channel
         )
 
 
-async def _record_live_turns(turns: list[tuple[str, str]]) -> int:
-    owner = principals.get_registry().owner_caller()
-    async with _lock_for(OWNER_THREAD_ID):
+async def _record_live_turns(
+    turns: list[tuple[str, str]], *, caller=None, channel: str = "jarvis-app"
+) -> int:
+    resolved = _resolve_live_caller(caller)
+    if not resolved.is_owner:
+        raise ValueError(
+            "Gemini Live turn recording is owner-only; use run_pipeline_turn for non-owner callers"
+        )
+    async with _lock_for(resolved.thread_id):
         return await asyncio.to_thread(
             live_session.flush_live_turns,
-            OWNER_THREAD_ID,
+            resolved.thread_id,
             turns,
-            channel="jarvis-app",
-            caller=owner,
+            channel=channel,
+            caller=resolved,
         )
 
 
 async def _save_live_attachment(
-    data: bytes, mime_type: str, origin_id: str
+    data: bytes, mime_type: str, origin_id: str, *, channel: str = "jarvis-app"
 ) -> tuple[str, str] | None:
     """Persist a Live-shared photo into the canonical file store (Artifact-First Single-Ingress).
 
-    Idempotent by `(jarvis-app, origin_id)` so re-delivery or later quoting reuses the same
+    Idempotent by `(channel, origin_id)` so re-delivery or later quoting reuses the same
     record. Returns `(file_id, marker)` or `None` if storage failed.
     """
 
     def _save() -> tuple[str, str] | None:
-        existing = file_store.get_by_origin("jarvis-app", origin_id)
+        existing = file_store.get_by_origin(channel, origin_id)
         if existing is not None and existing.state != "missing":
             return existing.id, existing.marker()
         records, notes = file_attachments.save_attachments(
@@ -158,7 +174,7 @@ async def _save_live_attachment(
                     "mime_type": mime_type,
                     "data": data,
                     "filename": None,
-                    "source": "jarvis-app",
+                    "source": channel,
                     "origin_id": origin_id,
                 }
             ]
@@ -175,9 +191,15 @@ async def _save_live_attachment(
 
 
 async def _run_live_owner_turn(
-    request_text: str, spoken: str, file_ids: list[str] | None = None
+    request_text: str,
+    spoken: str,
+    file_ids: list[str] | None = None,
+    *,
+    caller=None,
+    channel: str = "jarvis-app",
 ) -> str:
-    """Run a Live `ask_jarvis` tool call through the standard owner turn path."""
+    """Run a Live `ask_jarvis` tool call through the standard turn path."""
+    resolved = _resolve_live_caller(caller)
     records = None
     if file_ids:
         records = await asyncio.to_thread(
@@ -185,16 +207,23 @@ async def _run_live_owner_turn(
         )
     return await run_owner_turn(
         live_session.format_live_turn_input(request_text, spoken),
-        OWNER_THREAD_ID,
-        channel="jarvis-app",
+        resolved.thread_id,
+        channel=channel,
         files=records or None,
         source="live",
-        caller=principals.get_registry().owner_caller(),
+        caller=resolved,
     )
 
 
-async def _run_live_pipeline_turn(user_text: str, file_ids: list[str] | None = None) -> str:
-    """Run a Live one-brain pipeline turn directly through the standard owner turn path."""
+async def _run_live_pipeline_turn(
+    user_text: str,
+    file_ids: list[str] | None = None,
+    *,
+    caller=None,
+    channel: str = "jarvis-app",
+) -> str:
+    """Run a Live one-brain pipeline turn directly through the standard turn path."""
+    resolved = _resolve_live_caller(caller)
     records = None
     if file_ids:
         records = await asyncio.to_thread(
@@ -202,21 +231,69 @@ async def _run_live_pipeline_turn(user_text: str, file_ids: list[str] | None = N
         )
     return await run_owner_turn(
         user_text,
-        OWNER_THREAD_ID,
-        channel="jarvis-app",
+        resolved.thread_id,
+        channel=channel,
         files=records or None,
         source="live_pipeline",
-        caller=principals.get_registry().owner_caller(),
+        caller=resolved,
     )
 
 
-_LIVE_CALLBACKS = LiveCallbacks(
-    build_prompt=_build_live_prompt,
-    run_turn=_run_live_owner_turn,
-    record_turns=_record_live_turns,
-    save_attachment=_save_live_attachment,
-    run_pipeline_turn=_run_live_pipeline_turn,
-)
+def make_live_callbacks(*, caller=None, channel: str = "jarvis-app") -> LiveCallbacks:
+    """Build channel- and caller-scoped `LiveCallbacks` for any Live voice surface."""
+
+    async def _build_prompt() -> str:
+        return await _build_live_prompt(caller=caller, channel=channel)
+
+    async def _run_turn(request_text: str, spoken: str, file_ids: list[str]) -> str:
+        return await _run_live_owner_turn(
+            request_text, spoken, file_ids, caller=caller, channel=channel
+        )
+
+    async def _record_turns(turns: list[tuple[str, str]]) -> int:
+        return await _record_live_turns(turns, caller=caller, channel=channel)
+
+    async def _save_attachment(
+        data: bytes, mime_type: str, origin_id: str
+    ) -> tuple[str, str] | None:
+        return await _save_live_attachment(data, mime_type, origin_id, channel=channel)
+
+    async def _run_pipeline(user_text: str, file_ids: list[str]) -> str:
+        return await _run_live_pipeline_turn(user_text, file_ids, caller=caller, channel=channel)
+
+    return LiveCallbacks(
+        build_prompt=_build_prompt,
+        run_turn=_run_turn,
+        record_turns=_record_turns,
+        save_attachment=_save_attachment,
+        run_pipeline_turn=_run_pipeline,
+    )
+
+
+_LIVE_CALLBACKS = make_live_callbacks(channel="jarvis-app")
+
+
+def create_http_app(
+    *,
+    notifier: MediaNotificationManager | None = None,
+    webhook_enabled: bool | None = None,
+    live_ws_enabled: bool | None = None,
+) -> FastAPI | None:
+    """Build the Agent's shared FastAPI HTTP/WS server when any HTTP surface is enabled.
+
+    Returns `None` when both webhooks and Live WS are disabled so staging/local runs
+    without either surface bind no port.
+    """
+    use_webhook = config.WEBHOOK_ENABLED if webhook_enabled is None else webhook_enabled
+    use_live_ws = config.LIVE_WS_ENABLED if live_ws_enabled is None else live_ws_enabled
+    if not use_webhook and not use_live_ws:
+        return None
+    app = FastAPI(title="Jarvis Agent Server", docs_url=None, redoc_url=None)
+    if use_webhook:
+        if notifier is None:
+            raise ValueError("notifier is required when webhook_enabled is True")
+        app.include_router(create_webhook_router(notifier))
+    return app
 
 
 async def run_owner_turn(
@@ -325,6 +402,8 @@ def _running_provenance() -> dict:
             "heartbeat": config.HEARTBEAT_ENABLED,
             "reminders": config.REMINDERS_ENABLED,
             "webhook": config.WEBHOOK_ENABLED,
+            "live_ws": config.LIVE_WS_ENABLED,
+            "http_port": config.HTTP_PORT,
             "webhook_port": config.WEBHOOK_PORT,
         }
     except Exception:
@@ -341,6 +420,8 @@ def _running_provenance() -> dict:
             "heartbeat": config.HEARTBEAT_ENABLED,
             "reminders": config.REMINDERS_ENABLED,
             "webhook": config.WEBHOOK_ENABLED,
+            "live_ws": config.LIVE_WS_ENABLED,
+            "http_port": config.HTTP_PORT,
             "webhook_port": config.WEBHOOK_PORT,
         }
 
@@ -355,14 +436,16 @@ def _provenance_block(p: dict) -> str:
     sha = p["sha"] + (" (uncommitted)" if p["dirty"] else "")
     hb = "on" if p["heartbeat"] else "off"
     rem = "on" if p["reminders"] else "off"
-    wh = f"on :{p['webhook_port']}" if p["webhook"] else "off"
+    port = p.get("http_port", p["webhook_port"])
+    wh = f"on :{port}" if p["webhook"] else "off"
+    lws = f"on :{port}" if p.get("live_ws") else "off"
     block = (
         "Running code:\n"
         f"    branch    : {p['branch']} @ {sha}\n"
         f"    commit    : {p['subject']} — {p['date']}\n"
         f"    deploy    : {p['deploy']}\n"
         f"    root      : {p['root']}  (instance: {p['instance']})\n"
-        f"    proactive : heartbeat={hb} reminders={rem} webhook={wh}"
+        f"    proactive : heartbeat={hb} reminders={rem} webhook={wh} live_ws={lws}"
     )
     if p.get("detached"):
         block += (
@@ -489,16 +572,14 @@ async def main() -> None:
 
     notifier = MediaNotificationManager(default_outbox, llm_format=_llm_format)
 
-    # FastAPI webhook server — only when enabled. Staging runs without it, so it
-    # neither binds a port nor collides with prod's :8000. When off, the channel +
-    # scheduler still run and a stop-signal wait (below) owns the process lifecycle.
-    webhook_server = None
-    if config.WEBHOOK_ENABLED:
-        fastapi_app = create_webhook_app(notifier)
-        webhook_server = uvicorn.Server(
-            uvicorn.Config(
-                fastapi_app, host="0.0.0.0", port=config.WEBHOOK_PORT, log_level="warning"
-            )
+    # Shared FastAPI HTTP/WS server — started whenever webhooks or Live WS are enabled.
+    # Prod runs both on :8000; staging can run Live WS alone on :8001 (WEBHOOK_ENABLED=false)
+    # without colliding with prod's :8000. When both are off, a stop-signal wait owns lifecycle.
+    http_server = None
+    fastapi_app = create_http_app(notifier=notifier)
+    if fastapi_app is not None:
+        http_server = uvicorn.Server(
+            uvicorn.Config(fastapi_app, host="0.0.0.0", port=config.HTTP_PORT, log_level="warning")
         )
 
     # Init APScheduler and register the heartbeat job before the channel comes
@@ -550,19 +631,29 @@ async def main() -> None:
             )
         else:
             logger.info("Scheduler started. Heartbeat disabled.")
-        if webhook_server is not None:
+        if http_server is not None:
+            surfaces = [
+                name
+                for name, on in (
+                    ("webhook", config.WEBHOOK_ENABLED),
+                    ("live_ws", config.LIVE_WS_ENABLED),
+                )
+                if on
+            ]
             logger.info(
-                "Jarvis is online. Channel active. Webhook server on :%d.", config.WEBHOOK_PORT
+                "Jarvis is online. Channel active. HTTP server (%s) on :%d.",
+                "+".join(surfaces),
+                config.HTTP_PORT,
             )
         else:
-            logger.info("Jarvis is online. Channel active. Webhook disabled.")
+            logger.info("Jarvis is online. Channel active. HTTP server disabled.")
         # The full provenance block is the LAST startup line, so `journalctl -n`/
         # `systemctl status` show it in the tail without scrolling past boot noise.
         logger.info("%s", _provenance_block(provenance))
 
-        if webhook_server is not None:
+        if http_server is not None:
             # uvicorn owns the process lifecycle: serve() blocks until SIGINT/SIGTERM.
-            await webhook_server.serve()
+            await http_server.serve()
         else:
             # No webhook to block on — wait on a stop signal so the channel and
             # scheduler keep running, then fall through to graceful shutdown.

@@ -1,7 +1,7 @@
 import logging
 import re
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import APIRouter, FastAPI, HTTPException, Request
 
 from gateway.webhook.notifier import MediaNotificationManager
 
@@ -156,10 +156,10 @@ async def _process_jellyfin_payload(payload: dict, notifier: MediaNotificationMa
 # ---------------------------------------------------------------------------
 
 
-def create_webhook_app(notifier: MediaNotificationManager) -> FastAPI:
-    app = FastAPI(title="Jarvis Webhook Receiver", docs_url=None, redoc_url=None)
+def create_webhook_router(notifier: MediaNotificationManager) -> APIRouter:
+    router = APIRouter()
 
-    @app.post("/webhook/arr")
+    @router.post("/webhook/arr")
     async def arr_webhook(request: Request) -> dict:
         try:
             payload = await request.json()
@@ -221,7 +221,7 @@ def create_webhook_app(notifier: MediaNotificationManager) -> FastAPI:
         await notifier.dispatch_unknown_event(event_type, payload)
         return {"status": "unknown_event_forwarded", "event": event_type}
 
-    @app.post("/webhook/jellyfin")
+    @router.post("/webhook/jellyfin")
     async def jellyfin_webhook(request: Request) -> dict:
         try:
             payload = await request.json()
@@ -229,4 +229,10 @@ def create_webhook_app(notifier: MediaNotificationManager) -> FastAPI:
             raise HTTPException(status_code=400, detail="Invalid JSON payload") from err
         return await _process_jellyfin_payload(payload, notifier)
 
+    return router
+
+
+def create_webhook_app(notifier: MediaNotificationManager) -> FastAPI:
+    app = FastAPI(title="Jarvis Webhook Receiver", docs_url=None, redoc_url=None)
+    app.include_router(create_webhook_router(notifier))
     return app
