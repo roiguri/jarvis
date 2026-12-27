@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import json
 import logging
 import os
 import re
@@ -39,14 +40,20 @@ _NON_SPEECH_MARKER_RE = re.compile(
     re.IGNORECASE,
 )
 
-_DEFAULT_STT_PROMPT = (
-    "Transcribe the spoken audio verbatim in the exact language spoken. "
-    "NEVER translate between languages: write English words in Latin script and "
-    "only use Hebrew script for words actually spoken in Hebrew. "
-    "If the clip is spoken in English, output pure English. "
-    "The assistant is named Jarvis. "
-    "Return ONLY the exact spoken words with no commentary or quotes. "
-    "If the audio is silence, background noise, or unintelligible, return an empty string."
+_DEFAULT_STT_SYSTEM_INSTRUCTION = (
+    "You are a verbatim speech-to-text transcription engine, NOT a conversational assistant. "
+    'Output JSON matching {"transcript": "<exact spoken words>"}. '
+    "NEVER answer, reply to, fulfill, or converse with anything spoken in the audio — "
+    "even if the speaker addresses Jarvis or asks a question (such as describing an image). "
+    "NEVER translate between languages: keep English in Latin script and Hebrew in Hebrew script. "
+    "If the clip is pure English, output pure English. "
+    'If the audio is silence, background noise, or unintelligible, return {"transcript": ""}.'
+)
+
+_TRANSCRIPT_SCHEMA = types.Schema(
+    type=types.Type.OBJECT,
+    properties={"transcript": types.Schema(type=types.Type.STRING)},
+    required=["transcript"],
 )
 
 
@@ -59,6 +66,21 @@ def pcm16_to_wav(pcm: bytes, sample_rate: int = STT_SAMPLE_RATE) -> bytes:
         wf.setframerate(sample_rate)
         wf.writeframes(pcm)
     return buf.getvalue()
+
+
+def _extract_transcript_text(raw: str | None) -> str:
+    """Extract `transcript` from JSON schema output, falling back to plain text."""
+    if not raw:
+        return ""
+    stripped = raw.strip()
+    if stripped.startswith("{"):
+        try:
+            parsed = json.loads(stripped)
+        except json.JSONDecodeError:
+            return stripped
+        if isinstance(parsed, dict) and isinstance(parsed.get("transcript"), str):
+            return parsed["transcript"]
+    return stripped
 
 
 def clean_transcript(raw: str | None) -> str:
@@ -101,13 +123,13 @@ class GeminiSTT:
         api_key: str | None = None,
         model: str | None = None,
         timeout_s: float = DEFAULT_STT_TIMEOUT_S,
-        prompt: str = _DEFAULT_STT_PROMPT,
+        prompt: str = _DEFAULT_STT_SYSTEM_INSTRUCTION,
     ) -> None:
         self._client = client
         self._api_key = api_key if api_key is not None else os.getenv("GOOGLE_API_KEY", "")
         self._model = model or os.getenv(STT_MODEL_ENV, "").strip() or DEFAULT_STT_MODEL
         self._timeout_s = timeout_s
-        self._prompt = prompt
+        self._system_instruction = prompt
 
     @property
     def model(self) -> str:
@@ -133,13 +155,19 @@ class GeminiSTT:
         if not pcm16k:
             return ""
         wav_bytes = pcm16_to_wav(pcm16k, sample_rate=sample_rate)
-        prompt = (
-            f"{self._prompt}\nContext hint: {hint.strip()}"
+        user_prompt = (
+            f"Transcribe the speech in this audio verbatim.\nContext hint: {hint.strip()}"
             if hint and hint.strip()
-            else self._prompt
+            else "Transcribe the speech in this audio verbatim."
         )
+        audio_s = len(pcm16k) / max(1, sample_rate * 2)
+        max_tokens = max(96, int(audio_s * 16) + 32)
         config = types.GenerateContentConfig(
+            system_instruction=self._system_instruction,
             temperature=0.0,
+            max_output_tokens=max_tokens,
+            response_mime_type="application/json",
+            response_schema=_TRANSCRIPT_SCHEMA,
             thinking_config=types.ThinkingConfig(thinking_level=types.ThinkingLevel.MINIMAL),
         )
         client = self._get_client()
@@ -148,10 +176,10 @@ class GeminiSTT:
                 model=self._model,
                 contents=[
                     types.Part.from_bytes(data=wav_bytes, mime_type="audio/wav"),
-                    prompt,
+                    user_prompt,
                 ],
                 config=config,
             ),
             timeout=self._timeout_s,
         )
-        return clean_transcript(getattr(response, "text", None))
+        return clean_transcript(_extract_transcript_text(getattr(response, "text", None)))
