@@ -36,13 +36,24 @@ from gateway.live.transport import (
 )
 from voice.stt import STTProvider
 from voice.tts import TTSProvider, split_sentences, strip_markdown_for_speech
-from voice.vad import UtteranceDetector
+from voice.vad import FRAME_BYTES, UtteranceDetector, frame_rms
 
 logger = logging.getLogger(__name__)
 
 _FINISH_TURN_TIMEOUT_S = 15.0
 _PCM24K_BYTES_PER_SEC = 48_000
 _PLAYBACK_PREBUFFER_S = 0.35
+
+
+def _utterance_rms_stats(pcm16k: bytes) -> tuple[float, float]:
+    """Return `(mean_rms, peak_rms)` across 20 ms frames of 16 kHz mono PCM16."""
+    if not pcm16k:
+        return 0.0, 0.0
+    frame_values = [
+        frame_rms(pcm16k[offset : offset + FRAME_BYTES])
+        for offset in range(0, len(pcm16k), FRAME_BYTES)
+    ]
+    return sum(frame_values) / len(frame_values), max(frame_values)
 
 
 @dataclass
@@ -328,11 +339,14 @@ class PipelineLiveCall:
         except Exception:
             logger.exception("pipeline STT failed")
         else:
+            rms_mean, rms_peak = _utterance_rms_stats(pcm16k)
             logger.info(
-                "pipeline STT %.2fs (%d chars, audio %.2fs)",
+                "pipeline STT %.2fs (%d chars, audio %.2fs, rms_mean=%.4f rms_peak=%.4f)",
                 time.monotonic() - t0,
                 len(text),
                 audio_s,
+                rms_mean,
+                rms_peak,
             )
         slot.text = text
         slot.done = True
