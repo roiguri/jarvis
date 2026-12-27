@@ -182,3 +182,20 @@ def test_hysteresis_keeps_utterance_open_for_softer_continuation() -> None:
     done = vad.feed(_silence(300))
     assert [e.kind for e in done] == ["utterance"]
     assert not vad.is_recording
+
+
+def test_speaking_transition_resets_low_rms_pending_frames() -> None:
+    vad = EnergyUtteranceDetector(
+        speech_rms=0.015,
+        barge_in_rms=0.035,
+        start_speech_ms=100,
+        barge_in_ms=200,
+        silence_ms=300,
+        min_speech_ms=200,
+    )
+    # 80 ms of soft speech (< start_speech_ms=100) while idle sits in _pending_frames.
+    assert vad.feed(_pcm_constant(700, 80), speaking=False) == []
+    # Assistant starts speaking: a 120 ms loud burst (< barge_in_ms=200) must NOT carry over
+    # the earlier 80 ms soft frames to fire an early barge-in.
+    assert vad.feed(_pcm_constant(2600, 120), speaking=True) == []
+    assert not vad.is_recording
