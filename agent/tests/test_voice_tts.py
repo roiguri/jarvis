@@ -88,7 +88,7 @@ async def test_gemini_tts_pipelines_sentences_and_chunks_pcm() -> None:
     fake_client = SimpleNamespace(
         aio=SimpleNamespace(models=SimpleNamespace(generate_content=_fake_gen))
     )
-    tts = GeminiTTS(client=fake_client, model="gemini-2.5-flash-preview-tts", chunk_bytes=40)
+    tts = GeminiTTS(client=fake_client, model="gemini-3.8-flash-lite-tts", chunk_bytes=40)
 
     text = "I turned off the kitchen lights now. Also set the bedroom AC to twenty two."
     chunks: list[bytes] = []

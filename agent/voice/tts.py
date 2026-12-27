@@ -21,7 +21,7 @@ from google.genai import types
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_TTS_MODEL = "gemini-2.5-flash-preview-tts"
+DEFAULT_TTS_MODEL = "gemini-3.8-flash-lite-tts"
 TTS_MODEL_ENV = "JARVIS_TTS_MODEL"
 DEFAULT_TTS_VOICE = "Charon"
 TTS_SAMPLE_RATE = 24_000
