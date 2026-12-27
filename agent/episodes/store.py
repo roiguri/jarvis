@@ -47,7 +47,9 @@ CREATE TABLE IF NOT EXISTS episodes (
     source TEXT NOT NULL,
     tool_name TEXT,
     meta TEXT,
-    content TEXT NOT NULL
+    content TEXT NOT NULL,
+    actor_id TEXT,
+    tier TEXT
 );
 CREATE INDEX IF NOT EXISTS episodes_ts ON episodes(ts);
 CREATE INDEX IF NOT EXISTS episodes_turn ON episodes(turn_id);
@@ -81,6 +83,19 @@ def _open(path: str) -> sqlite3.Connection:
     return con
 
 
+def _migrate(con: sqlite3.Connection) -> None:
+    """Idempotent additive migrations for existing episode stores.
+
+    Runs after _SCHEMA so new columns exist before creating indexes on them.
+    """
+    cols = {row[1] for row in con.execute("PRAGMA table_info(episodes)")}
+    if "actor_id" not in cols:
+        con.execute("ALTER TABLE episodes ADD COLUMN actor_id TEXT")
+    if "tier" not in cols:
+        con.execute("ALTER TABLE episodes ADD COLUMN tier TEXT")
+    con.execute("CREATE INDEX IF NOT EXISTS episodes_tier_ts ON episodes(tier, ts)")
+
+
 def connect() -> sqlite3.Connection:
     """A connection with the schema in place. Callers close it."""
     with _INIT_LOCK:
@@ -90,6 +105,7 @@ def connect() -> sqlite3.Connection:
             with closing(_open(STORE_PATH)) as con:
                 con.execute("PRAGMA journal_mode = WAL")
                 con.executescript(_SCHEMA)
+                _migrate(con)
             _initialized.add(STORE_PATH)
     return _open(STORE_PATH)
 

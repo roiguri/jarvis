@@ -11,6 +11,7 @@ import mimetypes
 
 from telegram import Update
 
+import principals
 from gateway.base import InboundMessage, OnMessage
 from gateway.channels.telegram.channel import TelegramChannel
 
@@ -49,47 +50,94 @@ class TelegramInboundRouter:
         self._media_group_tasks: dict[str, asyncio.Task] = {}
         self._media_group_lock = asyncio.Lock()
 
-    def _authorized(self, user_id: int) -> bool:
+    def _resolve_caller(self, update: Update) -> principals.Caller | None:
+        msg = update.message
+        if msg is None:
+            logger.debug("Ignoring Telegram update without message (e.g. edited message)")
+            return None
+        if msg.from_user is None or update.effective_chat is None:
+            logger.warning("Ignoring Telegram update without sender or chat")
+            return None
+        user_id = msg.from_user.id
+        chat_id = update.effective_chat.id
+        chat_type = getattr(update.effective_chat, "type", None)
+        is_group = chat_type in ("group", "supergroup") or chat_id != user_id
+        reg = principals.get_registry()
+
+        if is_group:
+            # In groups, resolve strictly by chat_id — never fall through to
+            # sender_id or owner fallback, so an unmapped or supergroup-migrated
+            # group cannot leak an owner turn into a shared chat.
+            caller = reg.resolve(self._channel.name, sender_id=None, chat_id=str(chat_id))
+            if caller is None:
+                logger.warning(
+                    "Ignoring unmapped Telegram group chat_id=%s (user_id=%s)",
+                    chat_id,
+                    user_id,
+                )
+            return caller
+
+        if reg.configured or reg.has_entries(self._channel.name):
+            caller = reg.resolve(
+                self._channel.name,
+                sender_id=str(user_id),
+                chat_id=str(chat_id),
+            )
+            if caller is None:
+                logger.warning(
+                    "Unauthorized Telegram access attempt: user_id=%s chat_id=%s",
+                    user_id,
+                    chat_id,
+                )
+            return caller
+        # Fallback for isolated unit tests that construct the router without build_stack.
         if not self._channel.authorize(str(user_id)):
             logger.warning("Unauthorized access attempt from user ID: %s", user_id)
-            return False
-        return True
+            return None
+        return principals.OWNER_CALLER
 
     async def handle_text(self, update: Update, context) -> None:
-        msg = update.message
-        user_id = msg.from_user.id
-        if not self._authorized(user_id):
+        caller = self._resolve_caller(update)
+        if caller is None:
             return
+        msg = update.message
+        chat_id = update.effective_chat.id
         await self._dispatch(
             InboundMessage(
-                user_id=user_id,
-                chat_id=update.effective_chat.id,
-                thread_id=self._channel.owner_thread_id,
+                user_id=msg.from_user.id,
+                chat_id=chat_id,
+                thread_id=caller.thread_id,
                 user_text=msg.text or "",
+                caller=caller,
+                reply_target=str(chat_id),
             )
         )
 
     async def handle_photo(self, update: Update, context) -> None:
+        caller = self._resolve_caller(update)
+        if caller is None:
+            return
         msg = update.message
         user_id = msg.from_user.id
-        if not self._authorized(user_id):
-            return
+        chat_id = update.effective_chat.id
 
         media_group_id = msg.media_group_id
         if not media_group_id:
             attachment = await self._download(msg.photo[-1].file_id, "image", "image/jpeg")
             if not attachment:
                 await self._channel.send(
-                    str(update.effective_chat.id), "Failed to download media. Please try again."
+                    str(chat_id), "Failed to download media. Please try again."
                 )
                 return
             await self._dispatch(
                 InboundMessage(
                     user_id=user_id,
-                    chat_id=update.effective_chat.id,
-                    thread_id=self._channel.owner_thread_id,
+                    chat_id=chat_id,
+                    thread_id=caller.thread_id,
                     user_text=msg.caption or "",
                     attachments=[attachment],
+                    caller=caller,
+                    reply_target=str(chat_id),
                 )
             )
             return
@@ -99,7 +147,8 @@ class TelegramInboundRouter:
             if payload is None:
                 payload = {
                     "user_id": user_id,
-                    "chat_id": update.effective_chat.id,
+                    "chat_id": chat_id,
+                    "caller": caller,
                     "caption": msg.caption,
                     "items": [],
                 }
@@ -118,56 +167,59 @@ class TelegramInboundRouter:
             )
 
     async def handle_video(self, update: Update, context) -> None:
-        msg = update.message
-        user_id = msg.from_user.id
-        if not self._authorized(user_id):
+        caller = self._resolve_caller(update)
+        if caller is None:
             return
+        msg = update.message
+        chat_id = update.effective_chat.id
 
         mime_type = msg.video.mime_type or "video/mp4"
         attachment = await self._download(msg.video.file_id, "video", mime_type)
         if not attachment:
-            await self._channel.send(
-                str(update.effective_chat.id), "Failed to download media. Please try again."
-            )
+            await self._channel.send(str(chat_id), "Failed to download media. Please try again.")
             return
         await self._dispatch(
             InboundMessage(
-                user_id=user_id,
-                chat_id=update.effective_chat.id,
-                thread_id=self._channel.owner_thread_id,
+                user_id=msg.from_user.id,
+                chat_id=chat_id,
+                thread_id=caller.thread_id,
                 user_text=msg.caption or "",
                 attachments=[attachment],
+                caller=caller,
+                reply_target=str(chat_id),
             )
         )
 
     async def handle_voice(self, update: Update, context) -> None:
-        msg = update.message
-        user_id = msg.from_user.id
-        if not self._authorized(user_id):
+        caller = self._resolve_caller(update)
+        if caller is None:
             return
+        msg = update.message
+        chat_id = update.effective_chat.id
 
         mime_type = msg.voice.mime_type or "audio/ogg"
         attachment = await self._download(msg.voice.file_id, "audio", mime_type)
         if not attachment:
-            await self._channel.send(
-                str(update.effective_chat.id), "Failed to download media. Please try again."
-            )
+            await self._channel.send(str(chat_id), "Failed to download media. Please try again.")
             return
         await self._dispatch(
             InboundMessage(
-                user_id=user_id,
-                chat_id=update.effective_chat.id,
-                thread_id=self._channel.owner_thread_id,
+                user_id=msg.from_user.id,
+                chat_id=chat_id,
+                thread_id=caller.thread_id,
                 user_text=msg.caption or "",
                 attachments=[attachment],
+                caller=caller,
+                reply_target=str(chat_id),
             )
         )
 
     async def handle_document(self, update: Update, context) -> None:
-        msg = update.message
-        user_id = msg.from_user.id
-        if not self._authorized(user_id):
+        caller = self._resolve_caller(update)
+        if caller is None:
             return
+        msg = update.message
+        chat_id = update.effective_chat.id
 
         doc = msg.document
         # mime_type is client-supplied and may be absent — fall back to the
@@ -179,17 +231,17 @@ class TelegramInboundRouter:
 
         attachment = await self._download(doc.file_id, kind, mime_type, filename=doc.file_name)
         if not attachment:
-            await self._channel.send(
-                str(update.effective_chat.id), "Failed to download media. Please try again."
-            )
+            await self._channel.send(str(chat_id), "Failed to download media. Please try again.")
             return
         await self._dispatch(
             InboundMessage(
-                user_id=user_id,
-                chat_id=update.effective_chat.id,
-                thread_id=self._channel.owner_thread_id,
+                user_id=msg.from_user.id,
+                chat_id=chat_id,
+                thread_id=caller.thread_id,
                 user_text=msg.caption or "",
                 attachments=[attachment],
+                caller=caller,
+                reply_target=str(chat_id),
             )
         )
 
@@ -232,14 +284,17 @@ class TelegramInboundRouter:
                 )
                 return
 
+            caller = payload["caller"]
             user_text = payload["caption"] or ""
             await self._dispatch(
                 InboundMessage(
                     user_id=payload["user_id"],
                     chat_id=payload["chat_id"],
-                    thread_id=self._channel.owner_thread_id,
+                    thread_id=caller.thread_id,
                     user_text=user_text,
                     attachments=attachments,
+                    caller=caller,
+                    reply_target=str(payload["chat_id"]),
                 )
             )
         except asyncio.CancelledError:

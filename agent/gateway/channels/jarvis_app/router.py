@@ -20,6 +20,7 @@ from collections.abc import Awaitable, Callable
 
 from jarvis_bot_contract import BOT_CONTRACT_VERSION, ULID_BODY
 
+import principals
 import turn_context
 from gateway.apps import AppError, dispatch, list_apps
 from gateway.base import InboundMessage, OnMessage, ReplyContext, ResolveAttachment
@@ -464,7 +465,9 @@ class JarvisAppInboundRouter:
         (submission text logged before the turn) guarding against a re-run
         double-logging.
         """
-        await self._run_turn(render_submission(action.callback_id, action.values), [])
+        ran = await self._run_turn(render_submission(action.callback_id, action.values), [])
+        if not ran:
+            return
         try:
             await self._client.patch_message_state(action.message_id, "logged")
         except Exception:
@@ -479,18 +482,31 @@ class JarvisAppInboundRouter:
         attachments: list[dict],
         *,
         reply_to: ReplyContext | None = None,
-    ) -> None:
+    ) -> bool:
         # The hub carries no per-message user id (the bot token scopes the single
         # owner), so user_id/chat_id are placeholders — nothing downstream reads
         # them; the thread id is what namespaces the conversation.
+        reg = principals.get_registry()
+        caller = (
+            reg.resolve(self._channel.name, sender_id="*")
+            if (reg.configured or reg.has_entries(self._channel.name))
+            else principals.OWNER_CALLER
+        )
+        if caller is None:
+            logger.warning(
+                "jarvis-app message denied: no principal configured for %s", self._channel.name
+            )
+            return False
         inbound = InboundMessage(
             user_id=0,
             chat_id=0,
-            thread_id=self._channel.owner_thread_id,
+            thread_id=caller.thread_id,
             user_text=text,
             channel=self._channel.name,
             attachments=attachments,
             reply_to=reply_to,
+            caller=caller,
+            reply_target=caller.thread_id,
         )
         beat = asyncio.create_task(self._thinking_beat())
         try:
@@ -504,6 +520,7 @@ class JarvisAppInboundRouter:
             beat.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await beat
+        return True
 
     async def _build_reply_context(self, reply_raw: dict) -> ReplyContext:
         """Translate a hub `reply_to_message` object into a neutral ReplyContext.

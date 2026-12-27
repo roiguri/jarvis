@@ -13,7 +13,8 @@ import config
 import dream
 import heartbeat_state
 import live_session
-from agent import ask_jarvis, ask_jarvis_once, keep_db_small
+import principals
+from agent import ask_jarvis, ask_jarvis_once, keep_db_small, maybe_reset_idle_thread
 from episodes import record as episodes_record
 from files import attachments as file_attachments
 from files import startup as file_startup
@@ -59,22 +60,38 @@ logger = logging.getLogger(__name__)
 load_dotenv(config.ENV_FILE)
 
 
-# One turn at a time on the owner thread. Each channel serializes its own
-# updates, but nothing serialized Telegram against jarvis-app — harmless while
-# they wrote separate threads, a checkpoint race once both write "owner".
-_owner_turn_lock = asyncio.Lock()
+# One turn at a time per conversation thread. Different threads (e.g. "owner"
+# and "household:kitchen") run in parallel; same-thread turns serialize.
+_thread_locks: dict[str, asyncio.Lock] = {}
+
+
+def _lock_for(thread_id: str) -> asyncio.Lock:
+    lock = _thread_locks.get(thread_id)
+    if lock is None:
+        lock = asyncio.Lock()
+        _thread_locks[thread_id] = lock
+    return lock
 
 
 async def process_inbound_message(inbound: InboundMessage) -> str | None:
     """Domain-level processing: slash commands + agent call. No channel-specific parsing here."""
-    command_reply = await try_handle_command(inbound)
+    head = (inbound.user_text or "").strip().split(None, 1)
+    cmd_name = head[0].split("@", 1)[0].lower() if head else ""
+    if cmd_name in ("/clear", "/compact"):
+        async with _lock_for(inbound.thread_id):
+            command_reply = await try_handle_command(inbound)
+    else:
+        command_reply = await try_handle_command(inbound)
     if command_reply is not None:
+        caller = inbound.caller
         await asyncio.to_thread(
             episodes_record.slash_command,
             thread_id=inbound.thread_id,
             channel=inbound.channel or None,
             command=inbound.user_text,
             reply=command_reply,
+            actor_id=getattr(caller, "id", None),
+            tier=getattr(caller, "tier", None),
         )
         return command_reply
 
@@ -97,20 +114,27 @@ async def process_inbound_message(inbound: InboundMessage) -> str | None:
         files=records or None,
         turn_id=turn_id,
         reply_to=inbound.reply_to,
+        caller=inbound.caller,
+        reply_target=inbound.reply_target,
     )
 
 
 async def _build_live_prompt() -> str:
-    async with _owner_turn_lock:
+    async with _lock_for(OWNER_THREAD_ID):
         return await asyncio.to_thread(
             live_session.build_live_system_prompt, OWNER_THREAD_ID, channel="jarvis-app"
         )
 
 
 async def _record_live_turns(turns: list[tuple[str, str]]) -> int:
-    async with _owner_turn_lock:
+    owner = principals.get_registry().owner_caller()
+    async with _lock_for(OWNER_THREAD_ID):
         return await asyncio.to_thread(
-            live_session.flush_live_turns, OWNER_THREAD_ID, turns, channel="jarvis-app"
+            live_session.flush_live_turns,
+            OWNER_THREAD_ID,
+            turns,
+            channel="jarvis-app",
+            caller=owner,
         )
 
 
@@ -165,6 +189,7 @@ async def _run_live_owner_turn(
         channel="jarvis-app",
         files=records or None,
         source="live",
+        caller=principals.get_registry().owner_caller(),
     )
 
 
@@ -181,6 +206,7 @@ async def _run_live_pipeline_turn(user_text: str, file_ids: list[str] | None = N
         channel="jarvis-app",
         files=records or None,
         source="live_pipeline",
+        caller=principals.get_registry().owner_caller(),
     )
 
 
@@ -203,12 +229,16 @@ async def run_owner_turn(
     turn_id: str | None = None,
     reply_to: ReplyContext | None = None,
     source: str | None = None,
+    caller=None,
+    reply_target: str | None = None,
 ) -> str:
-    """One user-scope turn under the owner lock; the single path every
+    """One user-scope turn under its per-thread lock; the single path every
     conversational caller goes through. Returns the reply — for a turn that did
     not finish, the runtime's honest account of what happened and what already
     landed."""
-    async with _owner_turn_lock:
+    async with _lock_for(thread_id):
+        if caller is not None and not caller.is_owner:
+            await asyncio.to_thread(maybe_reset_idle_thread, thread_id, caller.idle_reset_minutes)
         outcome = await asyncio.to_thread(
             ask_jarvis,
             user_text,
@@ -219,8 +249,11 @@ async def run_owner_turn(
             turn_id=turn_id,
             reply_to=reply_to,
             source=source,
+            caller=caller,
+            reply_target=reply_target,
         )
-    _schedule_compaction(thread_id)
+    if thread_id == OWNER_THREAD_ID:
+        _schedule_compaction(thread_id)
     file_worker.kick()
     return outcome.text
 
@@ -230,7 +263,7 @@ _compacting: set[str] = set()
 
 def _schedule_compaction(thread_id: str) -> None:
     """After a turn, compact the thread in the background if it has grown past
-    the limit. Prepared (with its model call) outside the owner lock, applied
+    the limit. Prepared (with its model call) outside the thread lock, applied
     under it, and only if no turn changed the thread in between."""
     if thread_id in _compacting:
         return
@@ -247,7 +280,7 @@ def _schedule_compaction(thread_id: str) -> None:
         try:
             plan = await asyncio.to_thread(prepare)
             if plan is not None:
-                async with _owner_turn_lock:
+                async with _lock_for(thread_id):
                     await asyncio.to_thread(compaction.apply, plan)
         except Exception:
             logger.exception("Background compaction failed for %s", thread_id)

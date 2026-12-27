@@ -86,6 +86,10 @@ class InboundMessage:
     attachments: list[dict] = field(default_factory=list)
     # Populated when the user quoted/replied to an earlier message.
     reply_to: ReplyContext | None = None
+    # Resolved Caller from principals.py (typed loosely to keep gateway.base lean).
+    caller: object | None = None
+    # Channel-native destination for replies/reminders (e.g. chat_id string).
+    reply_target: str | None = None
 
 
 # Inbound handler contract: a channel produces an InboundMessage and awaits this

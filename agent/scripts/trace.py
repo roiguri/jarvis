@@ -183,7 +183,7 @@ def main(argv: list[str] | None = None) -> int:
         tools = store.rows("SELECT * FROM tool_calls WHERE turn_id = ? ORDER BY ts", (tid,))
         my_chat = episode_store.rows(
             "SELECT ts, role, content FROM episodes "
-            "WHERE turn_id = ? AND role IN ('owner', 'jarvis', 'system') "
+            "WHERE turn_id = ? AND role IN ('owner', 'caller', 'jarvis', 'system') "
             "ORDER BY ts ASC, id ASC",
             (tid,),
         )

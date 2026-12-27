@@ -19,6 +19,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Protocol
 
+import principals
 import turn_context
 from gateway import outbox as outbox_mod
 from gateway.base import Channel, LiveCallbacks, OnMessage, ResolveAttachment
@@ -247,6 +248,7 @@ def _build_telegram_stack(
 
     register_channel(channel, outbox)
     register_confirmation(channel.name, store)
+    principals.get_registry().register_fallback_owner(channel.name, str(owner_id))
     logger.info("Telegram stack built (owner_id=%d)", owner_id)
     return TelegramStack(
         channel=channel,
@@ -321,6 +323,7 @@ def _build_jarvis_app_stack(
 
     register_channel(channel, outbox)
     register_confirmation(channel.name, store)
+    principals.get_registry().register_fallback_owner(channel.name, "*")
     logger.info("jarvis-app stack built (owner=%s)", owner)
     return JarvisAppStack(
         channel=channel,

@@ -127,10 +127,12 @@ def _format_tool_call(row: dict, result_status: dict[str, str]) -> str:
 
 
 def conversation(day: date, until: datetime | None = None) -> str | None:
-    """The day's transcript, or None when the owner said nothing that day.
-    One-way notifications and earlier suggestion notes are left out; tool calls
-    appear as a compact one-line trail without tool result bodies."""
+    """The day's transcript, or None when neither the owner nor a household
+    surface said anything that day. One-way notifications and earlier
+    suggestion notes are left out; tool calls appear as a compact one-line
+    trail without tool result bodies."""
     import compaction
+    import daily_log
     from gateway.base import OWNER_THREAD_ID
 
     start, end = _day_bounds(day)
@@ -152,16 +154,23 @@ def conversation(day: date, until: datetime | None = None) -> str | None:
         if r["role"] in ("owner", "jarvis", "tool_call")
         or (r["role"] == "jarvis_sent" and not _drop_sent(r))
     ]
-    if not any(r["role"] == "owner" for r in kept):
+    has_owner = any(r["role"] == "owner" for r in kept)
+    household = daily_log._household_transcript(start, end)
+    if not has_owner and not household:
         return None
 
-    lines = [
-        _format_tool_call(r, result_status)
-        if r["role"] == "tool_call"
-        else compaction._transcript([r])
-        for r in kept
-    ]
-    return "\n".join(lines)
+    parts: list[str] = []
+    if has_owner:
+        lines = [
+            _format_tool_call(r, result_status)
+            if r["role"] == "tool_call"
+            else compaction._transcript([r])
+            for r in kept
+        ]
+        parts.append("\n".join(lines))
+    if household:
+        parts.append("Household conversations (not necessarily Roi):\n" + household)
+    return "\n\n".join(parts)
 
 
 def _dream_preferences() -> str | None:

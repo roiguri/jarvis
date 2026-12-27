@@ -49,6 +49,29 @@ def _model():
     return llm.get_client("daily_log")
 
 
+def _household_transcript(start: datetime, end: datetime) -> str:
+    """Attributed household conversation lines for ``[start, end)``, or ''."""
+    import compaction
+    from episodes import store as episode_store
+    from episodes import today as episodes_today
+
+    rows = episode_store.rows(
+        "SELECT ts, role, content, actor_id, meta FROM episodes "
+        "WHERE ts >= ? AND ts < ? AND tier = 'household' "
+        "  AND role IN ('caller', 'jarvis') AND scope = 'user' AND source <> 'slash_command' "
+        "ORDER BY ts, id",
+        (start.astimezone(UTC).isoformat(), end.astimezone(UTC).isoformat()),
+    )
+    if not rows:
+        return ""
+    lines = []
+    for r in rows:
+        tag = f"household: {episodes_today.caller_label(r)}" if r["role"] == "caller" else "jarvis"
+        content = " ".join(r["content"].split())[: compaction.TRANSCRIPT_ROW_CAP]
+        lines.append(f"[{compaction._hm(r['ts'])} {tag}] {content}")
+    return "\n".join(lines)
+
+
 def build_input(day: date, until: datetime | None = None) -> str | None:
     """The day as the model reads it, or None when nothing happened."""
     import compaction
@@ -65,16 +88,18 @@ def build_input(day: date, until: datetime | None = None) -> str | None:
         for r in compaction._span_rows(OWNER_THREAD_ID, start, end)
         if r["role"] in ("owner", "jarvis", "jarvis_sent")
     ]
-    if not (background or rows):
+    household = _household_transcript(start, end)
+    if not (background or rows or household):
         return None
-    return "\n\n".join(
-        [
-            f"Day: {day:%A %Y-%m-%d}, Israel time.",
-            "In the background (heartbeat checks and scheduled wakes):\n"
-            + ("\n".join(f"- {line}" for line in background) or "(nothing)"),
-            "Conversation:\n" + (compaction._transcript(rows) or "(none)"),
-        ]
-    )
+    sections = [
+        f"Day: {day:%A %Y-%m-%d}, Israel time.",
+        "In the background (heartbeat checks and scheduled wakes):\n"
+        + ("\n".join(f"- {line}" for line in background) or "(nothing)"),
+        "Conversation:\n" + (compaction._transcript(rows) or "(none)"),
+    ]
+    if household:
+        sections.append("Household conversations (not necessarily Roi):\n" + household)
+    return "\n\n".join(sections)
 
 
 def compose(day: date, now: datetime | None = None) -> str | None:

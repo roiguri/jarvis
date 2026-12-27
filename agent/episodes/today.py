@@ -107,20 +107,72 @@ def _background_lines(start: datetime, end: datetime | None) -> list[str]:
     return [line for _, line in sorted(lines)]
 
 
+def caller_label(row: dict) -> str:
+    raw_meta = row.get("meta")
+    meta = {}
+    if isinstance(raw_meta, dict):
+        meta = raw_meta
+    elif raw_meta:
+        try:
+            parsed = json.loads(raw_meta)
+            if isinstance(parsed, dict):
+                meta = parsed
+        except ValueError:
+            pass
+    name = meta.get("display_name") or row.get("actor_id") or "Household"
+    room = meta.get("room")
+    return f"{name} ({room})" if room else str(name)
+
+
+def home_today(now: datetime | None = None) -> str:
+    """Attributed summary of today's household turns for the owner prompt,
+    or '' when nothing happened around the house today."""
+    try:
+        return _build_home(now or datetime.now(UTC))
+    except Exception:
+        logger.exception("home_today view failed; prompt goes without it")
+        return ""
+
+
+def _build_home(now: datetime) -> str:
+    local = now.astimezone(ISRAEL_TZ)
+    day_start = local.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(UTC)
+    rows = store.rows(
+        "SELECT ts, role, content, actor_id, meta FROM episodes "
+        "WHERE ts >= ? AND tier = 'household' "
+        "  AND role IN ('caller', 'jarvis') AND scope = 'user' AND source <> 'slash_command' "
+        "ORDER BY ts, id",
+        (day_start.isoformat(),),
+    )
+    if not rows:
+        return ""
+    lines = []
+    for r in rows[-MAX_LINES:]:
+        who = caller_label(r) if r["role"] == "caller" else "Jarvis"
+        text = " ".join(r["content"].split())
+        if len(text) > DAY_TEXT_CAP:
+            text = text[: DAY_TEXT_CAP - 1] + "…"
+        lines.append(f"- {_hm(r['ts'])} {who}: {text}")
+    return "--- Today around the house (household, not necessarily Roi) ---\n" + "\n".join(lines)
+
+
 def _conversation_lines(start: datetime, end: datetime) -> list[str]:
-    """The owner's messages, Jarvis's replies and its own sends between
-    ``start`` and ``end``, one shortened line each, the newest
+    """The owner's and household messages, Jarvis's replies and its own sends
+    between ``start`` and ``end``, one shortened line each, the newest
     DAY_CONVERSATION_LINES."""
     rows = store.rows(
-        "SELECT ts, role, content FROM episodes WHERE ts >= ? AND ts < ? AND "
-        "((role IN ('owner', 'jarvis') AND scope = 'user' AND source <> 'slash_command') "
+        "SELECT ts, role, content, actor_id, meta FROM episodes WHERE ts >= ? AND ts < ? AND "
+        "((role IN ('owner', 'caller', 'jarvis') AND scope = 'user' AND source <> 'slash_command') "
         "OR role = 'jarvis_sent') "
         "ORDER BY ts, id",
         (start.isoformat(), end.isoformat()),
     )
     lines = []
     for r in rows[-DAY_CONVERSATION_LINES:]:
-        who = {"owner": "Roi", "jarvis": "Jarvis"}.get(r["role"], "sent")
+        if r["role"] == "caller":
+            who = caller_label(r)
+        else:
+            who = {"owner": "Roi", "jarvis": "Jarvis"}.get(r["role"], "sent")
         text = " ".join(r["content"].split())
         if len(text) > DAY_TEXT_CAP:
             text = text[: DAY_TEXT_CAP - 1] + "…"
