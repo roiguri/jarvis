@@ -345,6 +345,7 @@ Every Gemini call in Jarvis — the agent loop (`user`, `heartbeat`, `dream` sco
 | Profile | Caller | `thinking_level` | `max_output_tokens` |
 |---|---|---:|---:|
 | `user` | `agent.py` (`scope="user"`) | `medium` | — |
+| `live_pipeline` | `agent.py` (`source="live_pipeline"`; env `JARVIS_PIPELINE_MODEL` / `JARVIS_PIPELINE_THINKING`) | `low` | — |
 | `heartbeat` | `agent.py` (`scope="heartbeat"`) | `medium` | — |
 | `dream` | `agent.py` (`scope="dream"`) | `low` | `16384` |
 | `daily_log` | `daily_log.py` | `low` | `16384` |

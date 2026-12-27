@@ -498,7 +498,7 @@ The single seam for owner-addressed sends (see Plane 2). `default_outbox()` in `
 
 ### `LiveCallbacks` (`gateway/base.py`) & `JarvisLiveBridge`
 
-Real-time Live voice sessions follow the same decoupling rule: `gateway/channels/jarvis_app/live.py` never imports `agent.py` or `live_session.py`. `main.py` injects `LiveCallbacks` (`build_prompt`, `run_turn`, `record_turns`) through `gateway/factory.py` into `JarvisLiveBridge`, and `JarvisAppChannel.set_proactive_hook()` / `notify_live()` fires post-delivery voice injection into any active call without swallowing send failures. See [Live Voice](../../system/live.md) for the full cross-component design.
+Real-time Live voice sessions follow the same decoupling rule: `gateway/channels/jarvis_app/live.py` and `live_pipeline.py` never import `agent.py` or `live_session.py`. `main.py` injects `LiveCallbacks` (`build_prompt`, `run_turn`, `record_turns`, `save_attachment`, `run_pipeline_turn`) through `gateway/factory.py` into `JarvisLiveBridge`, and `JarvisAppChannel.set_proactive_hook()` / `notify_live()` fires post-delivery voice injection into any active call without swallowing send failures. See [Live Voice](../../system/live.md) for the full cross-component design.
 
 ### `Confirmation` ABC (`gateway/confirmation/base.py`)
 
