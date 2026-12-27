@@ -10,9 +10,11 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import io
 import logging
 import os
 import re
+import wave
 from collections.abc import AsyncIterator, Iterator
 from typing import Any, Protocol, runtime_checkable
 
@@ -31,8 +33,6 @@ PCM_SAMPLE_WIDTH = 2
 # chunk, keeping barge-in cancellation responsive.
 MAX_PCM_CHUNK_BYTES = 16_384
 DEFAULT_TTS_TIMEOUT_S = 20.0
-
-_SPEAK_DIRECTIVE = "Read aloud naturally and warmly, verbatim: "
 
 _FENCED_CODE_RE = re.compile(r"```[\s\S]*?```")
 _INLINE_CODE_RE = re.compile(r"`([^`]+)`")
@@ -106,6 +106,28 @@ class TTSProvider(Protocol):
     def synthesize(self, text: str, *, voice: str = DEFAULT_TTS_VOICE) -> AsyncIterator[bytes]: ...
 
 
+def _decode_audio_part(data: bytes, mime_type: str | None) -> bytes:
+    """Return raw PCM16 frames from a Gemini inline audio part.
+
+    Newer Gemini TTS models (`gemini-3.8-*-tts`) return `audio/wav` with a RIFF
+    header and a trailing C2PA/SynthID metadata chunk after `data`. Unwrapping
+    via `wave` strips both so only clean 24 kHz mono PCM16 reaches the client,
+    while older raw `audio/L16` responses pass through unchanged.
+    """
+    mime = (mime_type or "").lower()
+    is_wav = mime.startswith(("audio/wav", "audio/x-wav")) or (
+        len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WAVE"
+    )
+    if not is_wav:
+        return data
+    try:
+        with wave.open(io.BytesIO(data), "rb") as wf:
+            return wf.readframes(wf.getnframes())
+    except (wave.Error, EOFError):
+        logger.warning("failed to unwrap WAV TTS response; falling back to raw bytes")
+        return data
+
+
 def _extract_pcm(response: Any) -> bytes:
     """Collect inline PCM bytes from a `generate_content` response."""
     out = bytearray()
@@ -115,7 +137,8 @@ def _extract_pcm(response: Any) -> bytes:
             inline = getattr(part, "inline_data", None)
             data = getattr(inline, "data", None) if inline is not None else None
             if data:
-                out.extend(data)
+                mime_type = getattr(inline, "mime_type", None)
+                out.extend(_decode_audio_part(data, mime_type))
     return bytes(out)
 
 
@@ -163,7 +186,7 @@ class GeminiTTS:
         response = await asyncio.wait_for(
             client.aio.models.generate_content(
                 model=self._model,
-                contents=f"{_SPEAK_DIRECTIVE}{sentence}",
+                contents=sentence,
                 config=config,
             ),
             timeout=self._timeout_s,
