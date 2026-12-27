@@ -31,6 +31,7 @@ from gateway.channels.live_ws import (
     WS_CLOSE_IDLE_TIMEOUT,
     WS_CLOSE_REPLACED,
     WS_CLOSE_UNAUTHORIZED,
+    FastAPILiveTransport,
     LiveWSServer,
     parse_live_ws_tokens,
 )
@@ -282,6 +283,132 @@ def test_duplicate_sender_evicts_previous_socket(tmp_path) -> None:
 
     # After both close, active registry is clean
     assert "ipad_wall" not in server._active
+
+
+class _FakeAsyncWebSocket:
+    """Minimal async WebSocket fake for deterministic concurrency & cancellation tests."""
+
+    def __init__(
+        self,
+        token: str = "secret-1",
+        *,
+        close_gate: asyncio.Event | None = None,
+    ) -> None:
+        self.headers = {"authorization": f"Bearer {token}"}
+        self.accepted = False
+        self.closed_codes: list[int] = []
+        self.sent_texts: list[str] = []
+        self.ready_received = asyncio.Event()
+        self.close_entered = asyncio.Event()
+        self.receive_started = asyncio.Event()
+        self.receive_cancelled = False
+        self._close_gate = close_gate
+        self._disconnect = asyncio.Event()
+
+    async def accept(self) -> None:
+        self.accepted = True
+
+    async def send_text(self, text: str) -> None:
+        self.sent_texts.append(text)
+        if '"ready"' in text:
+            self.ready_received.set()
+
+    async def send_bytes(self, data: bytes) -> None:
+        pass
+
+    async def receive(self) -> dict[str, Any]:
+        self.receive_started.set()
+        try:
+            await self._disconnect.wait()
+        except asyncio.CancelledError:
+            self.receive_cancelled = True
+            raise
+        return {"type": "websocket.disconnect"}
+
+    def disconnect(self) -> None:
+        self._disconnect.set()
+
+    async def close(self, code: int = 1000, reason: str = "") -> None:
+        self.close_entered.set()
+        if self._close_gate is not None:
+            await self._close_gate.wait()
+        self.closed_codes.append(code)
+        self._disconnect.set()
+
+
+@pytest.mark.asyncio
+async def test_concurrent_double_connect_eviction_keeps_single_active_session(tmp_path) -> None:
+    reg = _make_registry(tmp_path)
+    _, server, _ = _build_app(reg, idle_timeout_s=5.0)
+
+    evict_gate = asyncio.Event()
+    ws1 = _FakeAsyncWebSocket(close_gate=evict_gate)
+    ws2 = _FakeAsyncWebSocket()
+    ws3 = _FakeAsyncWebSocket()
+
+    t1 = asyncio.create_task(server.handle_websocket(ws1))  # type: ignore[arg-type]
+    await asyncio.wait_for(ws1.ready_received.wait(), timeout=2.0)
+
+    # ws2 starts evicting ws1 and suspends inside ws1.close()
+    t2 = asyncio.create_task(server.handle_websocket(ws2))  # type: ignore[arg-type]
+    await asyncio.wait_for(ws1.close_entered.wait(), timeout=2.0)
+
+    # While ws2 is still awaiting ws1.evict(), ws3 connects for the same sender_id
+    t3 = asyncio.create_task(server.handle_websocket(ws3))  # type: ignore[arg-type]
+    await asyncio.wait_for(ws3.ready_received.wait(), timeout=2.0)
+
+    # Release ws1.close() so ws2 resumes and observes it was superseded by ws3
+    evict_gate.set()
+    await asyncio.wait_for(asyncio.gather(t1, t2), timeout=2.0)
+
+    assert ws1.closed_codes == [WS_CLOSE_REPLACED]
+    assert ws2.closed_codes == [WS_CLOSE_REPLACED]
+    assert ws3.closed_codes == []
+    assert server._active["ipad_wall"].transport._ws is ws3
+
+    ws3.disconnect()
+    await asyncio.wait_for(t3, timeout=2.0)
+    assert "ipad_wall" not in server._active
+
+
+@pytest.mark.asyncio
+async def test_setup_exception_cleans_up_active_registry_and_closes_socket(tmp_path) -> None:
+    reg = _make_registry(tmp_path)
+
+    def _boom(_caller, _skills):
+        raise RuntimeError("callbacks init failed")
+
+    server = LiveWSServer(
+        _boom,
+        tokens={"ipad_wall": "secret-1"},
+        registry_provider=lambda: reg,
+        api_key="fake-key",
+        stt_provider=_FakeSTT(),
+        tts_provider=_FakeTTS(),
+        pace_playback=False,
+    )
+    ws = _FakeAsyncWebSocket()
+    await asyncio.wait_for(server.handle_websocket(ws), timeout=2.0)  # type: ignore[arg-type]
+    assert "ipad_wall" not in server._active
+    assert ws.closed_codes == [WS_CLOSE_IDLE_TIMEOUT]
+
+
+@pytest.mark.asyncio
+async def test_transport_receive_external_cancellation_cancels_recv_task() -> None:
+    ws = _FakeAsyncWebSocket()
+    transport = FastAPILiveTransport(ws, sender_id="ipad_wall", idle_timeout_s=5.0)  # type: ignore[arg-type]
+
+    async def _consume() -> None:
+        async for _ in transport.receive():
+            pass
+
+    task = asyncio.create_task(_consume())
+    await asyncio.wait_for(ws.receive_started.wait(), timeout=2.0)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(task, timeout=2.0)
+
+    assert ws.receive_cancelled is True
 
 
 def test_oversized_binary_frame_closes_with_1009(tmp_path) -> None:

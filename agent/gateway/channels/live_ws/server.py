@@ -179,15 +179,18 @@ class FastAPILiveTransport:
 
             recv_task = asyncio.create_task(self._ws.receive())
             evict_task = asyncio.create_task(self._evicted.wait())
-            done, pending = await asyncio.wait(
-                {recv_task, evict_task},
-                timeout=wait_s,
-                return_when=asyncio.FIRST_COMPLETED,
-            )
-            for task in pending:
-                task.cancel()
-                with contextlib.suppress(asyncio.CancelledError, Exception):
-                    await task
+            try:
+                done, _ = await asyncio.wait(
+                    {recv_task, evict_task},
+                    timeout=wait_s,
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+            finally:
+                for task in (recv_task, evict_task):
+                    if not task.done():
+                        task.cancel()
+                        with contextlib.suppress(asyncio.CancelledError, Exception):
+                            await task
 
             if self._evicted.is_set():
                 return
@@ -381,38 +384,41 @@ class LiveWSServer:
         session = _ActiveSession(transport=transport)
 
         prev = self._active.get(sender_id)
-        if prev is not None:
-            logger.info("live_ws evicting previous active session for sender=%s", sender_id)
-            await prev.evict()
         self._active[sender_id] = session
-
-        initial_skills = self._resolve_initial_skills(caller)
-        callbacks = self._callbacks_factory(caller, initial_skills)
-        stt = self._stt_provider or GeminiSTT(api_key=self._api_key)
-        tts = self._tts_provider or GeminiTTS(api_key=self._api_key)
-        vad = self._build_vad()
-
-        call = PipelineLiveCall(
-            transport=transport,
-            callbacks=callbacks,
-            voice=self._voice,
-            vad=vad,
-            stt=stt,
-            tts=tts,
-            on_timeline=None,
-            fetch_attachment=None,
-            genai_client=None,
-            ready_model=f"pipeline:{getattr(tts, 'model', 'tts')}",
-            pace_playback=self._pace_playback,
-        )
-        logger.info(
-            "live_ws session started (sender=%s, principal=%s, room=%s, skills=%s)",
-            sender_id,
-            caller.id,
-            caller.room,
-            sorted(initial_skills) if initial_skills else [],
-        )
         try:
+            if prev is not None:
+                logger.info("live_ws evicting previous active session for sender=%s", sender_id)
+                await prev.evict()
+            if self._active.get(sender_id) is not session:
+                await transport.close(code=WS_CLOSE_REPLACED, reason="replaced")
+                return
+
+            initial_skills = self._resolve_initial_skills(caller)
+            callbacks = self._callbacks_factory(caller, initial_skills)
+            stt = self._stt_provider or GeminiSTT(api_key=self._api_key)
+            tts = self._tts_provider or GeminiTTS(api_key=self._api_key)
+            vad = self._build_vad()
+
+            call = PipelineLiveCall(
+                transport=transport,
+                callbacks=callbacks,
+                voice=self._voice,
+                vad=vad,
+                stt=stt,
+                tts=tts,
+                on_timeline=None,
+                fetch_attachment=None,
+                genai_client=None,
+                ready_model=f"pipeline:{getattr(tts, 'model', 'tts')}",
+                pace_playback=self._pace_playback,
+            )
+            logger.info(
+                "live_ws session started (sender=%s, principal=%s, room=%s, skills=%s)",
+                sender_id,
+                caller.id,
+                caller.room,
+                sorted(initial_skills) if initial_skills else [],
+            )
             await call.run()
         except WebSocketDisconnect:
             pass
