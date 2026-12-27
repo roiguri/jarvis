@@ -80,6 +80,10 @@ principals:
         "principals:\n  - id: a\n    tier: owner\n    identities: [{channel: telegram, sender_id: '1', chat_id: '-1'}]",
         "principals:\n  - id: a\n    tier: owner\n    identities: [{channel: telegram, sender_id: '1'}]\n"
         "  - id: b\n    tier: household\n    identities: [{channel: telegram, sender_id: '1'}]",
+        "principals:\n  - id: a\n    tier: household\n    initial_skills: home_assistant\n"
+        "    identities: [{channel: live_ws, sender_id: 'panel'}]",
+        "principals:\n  - id: a\n    tier: household\n    initial_skills: ['']\n"
+        "    identities: [{channel: live_ws, sender_id: 'panel'}]",
     ],
 )
 def test_yaml_validation_rejects_bad_configs(tmp_path, bad_yaml):
@@ -87,3 +91,24 @@ def test_yaml_validation_rejects_bad_configs(tmp_path, bad_yaml):
     cfg.write_text(bad_yaml, encoding="utf-8")
     with pytest.raises(ValueError):
         principals.PrincipalRegistry.from_file(str(cfg))
+
+
+def test_yaml_parses_initial_skills(tmp_path):
+    cfg = tmp_path / "principals.yaml"
+    cfg.write_text(
+        """
+principals:
+  - id: panel_living
+    tier: household
+    display_name: Household
+    room: living_room
+    initial_skills: [home_assistant, weather]
+    identities:
+      - { channel: live_ws, sender_id: "ipad_wall" }
+""",
+        encoding="utf-8",
+    )
+    reg = principals.PrincipalRegistry.from_file(str(cfg))
+    caller = reg.resolve("live_ws", sender_id="ipad_wall")
+    assert caller is not None
+    assert caller.initial_skills == ("home_assistant", "weather")

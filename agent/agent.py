@@ -985,9 +985,10 @@ def ask_jarvis(
         input_role: how the episode store records this turn's input: "owner"
             (default in user scope) or "system" (default in heartbeat scope;
             also a confirmation result fed back as a turn).
-        initial_skills: heartbeat scope — the skills the turn starts with (the
-            due tasks' warm start). Heartbeat turns keep no conversation: they
-            run on ``stateless_executor`` and start from their input alone.
+        initial_skills: optional skills to seed at the start of the turn. In
+            heartbeat/dream scopes (stateless) these are always applied; in user
+            scope they seed fresh or idle-reset threads so a voice/home surface
+            starts warm without an extra LLM round-trip.
         reply_to: optional ReplyContext when the user quoted an earlier message.
             Prepended inside an untrusted boundary; quoted media stays as file
             markers and never enters `files` / `content_blocks`.
@@ -1027,13 +1028,18 @@ def ask_jarvis(
             snap = agent_executor.get_state(config)
             active_start = sorted((snap.values or {}).get("active_skills", set()))
         if scope == "user" and snap is not None:
+            last_turn_at = (snap.values or {}).get("last_user_turn_at")
             state_update["last_user_turn_at"] = now.isoformat()
-            if active_start and _idle_long_enough(
-                (snap.values or {}).get("last_user_turn_at"), now
-            ):
+            idle_reset = _idle_long_enough(last_turn_at, now)
+            is_fresh_or_reset = not last_turn_at or idle_reset
+            if active_start and idle_reset:
                 logger.info("Skills reset after idle on %s: %s", thread_id, active_start)
                 state_update["active_skills"] = set()
                 active_start = []
+            if is_fresh_or_reset and initial_skills:
+                seed = set(initial_skills)
+                state_update["active_skills"] = seed
+                active_start = sorted(seed)
     except Exception:
         active_start = []
     turn_id = turn_id or uuid4().hex

@@ -7,7 +7,7 @@ from uuid import uuid4
 
 import uvicorn
 from dotenv import load_dotenv
-from fastapi import FastAPI
+from fastapi import APIRouter, FastAPI
 
 # Instance paths — first project import (validates JARVIS_ROOT, derives every path).
 import config
@@ -23,7 +23,13 @@ from files import store as file_store
 from files import worker as file_worker
 from gateway.base import OWNER_THREAD_ID, InboundMessage, ReplyContext
 from gateway.commands import try_handle_command
-from gateway.factory import LiveCallbacks, build_stack, default_outbox
+from gateway.factory import (
+    LIVE_WS_PING_INTERVAL_S,
+    LiveCallbacks,
+    build_stack,
+    create_live_ws_router,
+    default_outbox,
+)
 from gateway.outbox import Outbox
 from gateway.webhook.notifier import MediaNotificationManager
 from gateway.webhook.server import create_webhook_router
@@ -221,6 +227,7 @@ async def _run_live_pipeline_turn(
     *,
     caller=None,
     channel: str = "jarvis-app",
+    initial_skills: set[str] | None = None,
 ) -> str:
     """Run a Live one-brain pipeline turn directly through the standard turn path."""
     resolved = _resolve_live_caller(caller)
@@ -236,10 +243,16 @@ async def _run_live_pipeline_turn(
         files=records or None,
         source="live_pipeline",
         caller=resolved,
+        initial_skills=initial_skills,
     )
 
 
-def make_live_callbacks(*, caller=None, channel: str = "jarvis-app") -> LiveCallbacks:
+def make_live_callbacks(
+    *,
+    caller=None,
+    channel: str = "jarvis-app",
+    initial_skills: set[str] | None = None,
+) -> LiveCallbacks:
     """Build channel- and caller-scoped `LiveCallbacks` for any Live voice surface."""
 
     async def _build_prompt() -> str:
@@ -259,7 +272,13 @@ def make_live_callbacks(*, caller=None, channel: str = "jarvis-app") -> LiveCall
         return await _save_live_attachment(data, mime_type, origin_id, channel=channel)
 
     async def _run_pipeline(user_text: str, file_ids: list[str]) -> str:
-        return await _run_live_pipeline_turn(user_text, file_ids, caller=caller, channel=channel)
+        return await _run_live_pipeline_turn(
+            user_text,
+            file_ids,
+            caller=caller,
+            channel=channel,
+            initial_skills=initial_skills,
+        )
 
     return LiveCallbacks(
         build_prompt=_build_prompt,
@@ -267,6 +286,14 @@ def make_live_callbacks(*, caller=None, channel: str = "jarvis-app") -> LiveCall
         record_turns=_record_turns,
         save_attachment=_save_attachment,
         run_pipeline_turn=_run_pipeline,
+    )
+
+
+def _live_ws_callbacks(caller, initial_skills: set[str] | None = None) -> LiveCallbacks:
+    return make_live_callbacks(
+        caller=caller,
+        channel="live_ws",
+        initial_skills=initial_skills,
     )
 
 
@@ -278,6 +305,7 @@ def create_http_app(
     notifier: MediaNotificationManager | None = None,
     webhook_enabled: bool | None = None,
     live_ws_enabled: bool | None = None,
+    live_ws_router: APIRouter | None = None,
 ) -> FastAPI | None:
     """Build the Agent's shared FastAPI HTTP/WS server when any HTTP surface is enabled.
 
@@ -293,6 +321,13 @@ def create_http_app(
         if notifier is None:
             raise ValueError("notifier is required when webhook_enabled is True")
         app.include_router(create_webhook_router(notifier))
+    if use_live_ws:
+        router = (
+            live_ws_router
+            if live_ws_router is not None
+            else create_live_ws_router(callbacks_factory=_live_ws_callbacks)
+        )
+        app.include_router(router)
     return app
 
 
@@ -308,6 +343,7 @@ async def run_owner_turn(
     source: str | None = None,
     caller=None,
     reply_target: str | None = None,
+    initial_skills: set[str] | None = None,
 ) -> str:
     """One user-scope turn under its per-thread lock; the single path every
     conversational caller goes through. Returns the reply — for a turn that did
@@ -328,6 +364,7 @@ async def run_owner_turn(
             source=source,
             caller=caller,
             reply_target=reply_target,
+            initial_skills=initial_skills,
         )
     if thread_id == OWNER_THREAD_ID:
         _schedule_compaction(thread_id)
@@ -579,7 +616,14 @@ async def main() -> None:
     fastapi_app = create_http_app(notifier=notifier)
     if fastapi_app is not None:
         http_server = uvicorn.Server(
-            uvicorn.Config(fastapi_app, host="0.0.0.0", port=config.HTTP_PORT, log_level="warning")
+            uvicorn.Config(
+                fastapi_app,
+                host="0.0.0.0",
+                port=config.HTTP_PORT,
+                log_level="warning",
+                ws_ping_interval=LIVE_WS_PING_INTERVAL_S,
+                ws_ping_timeout=LIVE_WS_PING_INTERVAL_S,
+            )
         )
 
     # Init APScheduler and register the heartbeat job before the channel comes

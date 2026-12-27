@@ -28,6 +28,12 @@ from gateway.channels.jarvis_app.client import HubClient
 from gateway.channels.jarvis_app.confirmation import AppConfirmationUI
 from gateway.channels.jarvis_app.live import JarvisLiveBridge
 from gateway.channels.jarvis_app.router import JarvisAppInboundRouter
+from gateway.channels.live_ws import (
+    DEFAULT_PING_INTERVAL_S,
+)
+from gateway.channels.live_ws import (
+    create_live_ws_router as create_live_ws_router,
+)
 from gateway.channels.telegram.channel import TelegramChannel
 from gateway.channels.telegram.confirmation import TelegramConfirmationUI
 from gateway.channels.telegram.host import TelegramHost
@@ -37,6 +43,8 @@ from gateway.confirmation.store import InMemoryConfirmationStore
 from gateway.outbox import LinkOrigin, LogSink, Outbox, SaveFile
 
 logger = logging.getLogger(__name__)
+
+LIVE_WS_PING_INTERVAL_S = DEFAULT_PING_INTERVAL_S
 
 
 class Stack(Protocol):
