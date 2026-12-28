@@ -257,7 +257,7 @@ fun CollectionsApp(args: AppScreenArgs) {
     var savedItemId by rememberSaveable { mutableIntStateOf(NONE) }
     var deepLinkConsumed by rememberSaveable { mutableStateOf(false) }
     var showPinSheet by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(args.path) {
+    LaunchedEffect(Unit) {
         if (savedId != NONE) {
             vm.restore(savedId, savedItemId.takeIf { it != NONE })
         } else if (!deepLinkConsumed) {
@@ -311,7 +311,9 @@ fun CollectionsApp(args: AppScreenArgs) {
                     unreadCount = args.unreadCount,
                     refreshing = refreshingCollection,
                     trailing = {
-                        AppPinShortcutButton(onClick = { showPinSheet = true })
+                        if (current.state !is CollectionUiState.Gone) {
+                            AppPinShortcutButton(onClick = { showPinSheet = true })
+                        }
                     },
                 )
             }

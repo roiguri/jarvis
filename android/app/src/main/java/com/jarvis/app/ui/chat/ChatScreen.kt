@@ -613,7 +613,7 @@ fun ChatScreen(
             }
         }
     }
-    var pendingShortcutVoice by remember { mutableStateOf(false) }
+    var pendingShortcutVoice by rememberSaveable { mutableStateOf(false) }
     val recordAudioPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
@@ -626,6 +626,8 @@ fun ChatScreen(
             // granting permission from that path starts recording immediately.
             onGranted = {
                 if (fromShortcut && !voiceGestureActive && !voiceLocked) {
+                    onComposerRequestApplied()
+                    galleryTarget = null
                     voiceGestureActive = true
                     viewModel.startLockedVoiceTake(voiceCacheDir)
                 }
@@ -641,6 +643,8 @@ fun ChatScreen(
         navigationIntents.pending.collect { intent ->
             if (intent is NavigationIntent.StartVoiceMessage && navigationIntents.consumeStartVoiceMessage()) {
                 if (voiceGestureActive || voiceLocked) return@collect
+                onComposerRequestApplied()
+                galleryTarget = null
                 if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                     voiceGestureActive = true
                     viewModel.startLockedVoiceTake(voiceCacheDir)
