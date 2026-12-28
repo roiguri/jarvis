@@ -2,6 +2,7 @@ package com.jarvis.app.ui.apps
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -97,13 +98,15 @@ fun AppHeader(
     Box(modifier = modifier) {
         TopBar(modifier = Modifier) {
             UnreadBackButton(onBack = onBack, unreadCount = unreadCount)
+            val headerIconShape = RoundedCornerShape(HEADER_ICON * 0.142f)
             Image(
                 painter = painterResource(icon),
                 contentDescription = null,
                 modifier = Modifier
                     .padding(end = 10.dp)
                     .size(HEADER_ICON)
-                    .clip(RoundedCornerShape(HEADER_ICON * 0.142f)),
+                    .clip(headerIconShape)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, headerIconShape),
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(

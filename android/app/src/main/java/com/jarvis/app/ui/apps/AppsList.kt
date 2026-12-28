@@ -3,6 +3,7 @@ package com.jarvis.app.ui.apps
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.scrollBy
@@ -68,12 +69,11 @@ private const val ICON_CORNER_FRACTION = 0.142f
 private val ICON_SHAPE = RoundedCornerShape(ICON * ICON_CORNER_FRACTION)
 
 /**
- * Lifts the icon off the page. The art is cream on a cream surface, so without this it has no
- * edge of its own at a glance. **A shadow rather than a stroke, and the reason is in the source
- * art**: three of the icons carry a pencil outline around their card and four do not, so a border
- * would double up on some and be the only edge on others.
+ * Lifts the icon off the page alongside a crisp hairline border (`outlineVariant`), giving every
+ * pastel-washed icon clean separation in both warm light and dark themes.
  */
 private val ICON_ELEVATION = 2.dp
+private val ICON_BORDER_WIDTH = 1.dp
 
 /** The lifted row, while it is being dragged. */
 private val DRAG_ELEVATION = 12.dp
@@ -332,7 +332,8 @@ private fun AppRow(
                     ambientColor = lift,
                     spotColor = lift,
                 )
-                .clip(ICON_SHAPE),
+                .clip(ICON_SHAPE)
+                .border(ICON_BORDER_WIDTH, MaterialTheme.colorScheme.outlineVariant, ICON_SHAPE),
         )
         Text(
             text = row.label,
