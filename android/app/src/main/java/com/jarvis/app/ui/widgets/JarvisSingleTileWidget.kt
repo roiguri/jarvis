@@ -21,7 +21,6 @@ import androidx.glance.layout.Column
 import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.height
-import androidx.glance.layout.padding
 import androidx.glance.layout.size
 import androidx.glance.semantics.contentDescription
 import androidx.glance.semantics.semantics
@@ -66,7 +65,6 @@ internal fun JarvisSingleTileWidgetContent(
         Column(
             modifier = GlanceModifier
                 .fillMaxSize()
-                .padding(top = 3.dp)
                 .semantics { contentDescription = tileContentDescription }
                 .clickable(actionStartActivity(launchIntent)),
             verticalAlignment = Alignment.CenterVertically,
@@ -74,9 +72,9 @@ internal fun JarvisSingleTileWidgetContent(
         ) {
             Box(
                 modifier = GlanceModifier
-                    .size(60.dp)
+                    .size(52.dp)
                     .appWidgetBackground()
-                    .cornerRadius(18.dp)
+                    .cornerRadius(16.dp)
                     .background(emblemFill),
                 contentAlignment = Alignment.Center,
             ) {
@@ -84,16 +82,16 @@ internal fun JarvisSingleTileWidgetContent(
                     provider = ImageProvider(iconRes),
                     contentDescription = null,
                     colorFilter = ColorFilter.tint(emblemTint),
-                    modifier = GlanceModifier.size(30.dp),
+                    modifier = GlanceModifier.size(26.dp),
                 )
             }
-            Spacer(modifier = GlanceModifier.height(9.dp))
+            Spacer(modifier = GlanceModifier.height(4.dp))
             Text(
                 text = label,
                 maxLines = 1,
                 style = TextStyle(
                     color = JarvisWidgetColors.launcherLabel,
-                    fontSize = 14.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.Normal,
                 ),
             )

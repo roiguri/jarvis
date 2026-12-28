@@ -3,18 +3,17 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:gravity="center"
-    android:orientation="vertical"
-    android:paddingTop="3dp">
+    android:orientation="vertical">
 
     <FrameLayout
         android:id="@android:id/background"
-        android:layout_width="60dp"
-        android:layout_height="60dp"
+        android:layout_width="52dp"
+        android:layout_height="52dp"
         android:background="@drawable/widget_preview_live_badge_bg">
 
         <ImageView
-            android:layout_width="30dp"
-            android:layout_height="30dp"
+            android:layout_width="26dp"
+            android:layout_height="26dp"
             android:layout_gravity="center"
             android:contentDescription="@null"
             android:src="@drawable/ic_widget_live"
@@ -24,10 +23,10 @@
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="9dp"
+        android:layout_marginTop="4dp"
         android:ellipsize="end"
         android:maxLines="1"
         android:text="@string/widget_live_short_label"
         android:textColor="@color/widget_ink"
-        android:textSize="14sp" />
+        android:textSize="12sp" />
 </LinearLayout>
