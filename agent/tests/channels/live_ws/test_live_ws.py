@@ -502,6 +502,28 @@ def test_speech_rms_env_parsing_and_default(tmp_path, monkeypatch: pytest.Monkey
         assert vad_bad._speech_rms == pytest.approx(0.015)
 
 
+def test_min_utterance_rms_env_parsing_and_default(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reg = _make_registry(tmp_path)
+
+    # Unset -> None (PipelineLiveCall derives from vad.speech_rms)
+    monkeypatch.delenv("LIVE_WS_MIN_UTTERANCE_RMS", raising=False)
+    _, server_default, _ = _build_app(reg)
+    assert server_default._min_utterance_rms is None
+
+    # Positive float -> wired into LiveWSServer
+    monkeypatch.setenv("LIVE_WS_MIN_UTTERANCE_RMS", "0.022")
+    _, server_custom, _ = _build_app(reg)
+    assert server_custom._min_utterance_rms == pytest.approx(0.022)
+
+    # Non-positive or invalid -> falls back to None
+    for bad in ("0", "-0.01", "not-a-float"):
+        monkeypatch.setenv("LIVE_WS_MIN_UTTERANCE_RMS", bad)
+        _, server_bad, _ = _build_app(reg)
+        assert server_bad._min_utterance_rms is None
+
+
 # ---------------------------------------------------------------------------
 # End-to-end live turn flow & initial_skills wiring
 # ---------------------------------------------------------------------------

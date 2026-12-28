@@ -126,6 +126,10 @@ class EnergyUtteranceDetector:
     def is_recording(self) -> bool:
         return self._recording
 
+    @property
+    def speech_rms(self) -> float:
+        return self._speech_rms
+
     def reset(self) -> None:
         """Drop all buffered audio and return to idle."""
         self._remainder.clear()

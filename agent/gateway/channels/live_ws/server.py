@@ -292,6 +292,7 @@ class LiveWSServer:
         max_frame_bytes: int = MAX_BINARY_FRAME_BYTES,
         speech_rms: float | None = None,
         barge_in_rms: float | None = None,
+        min_utterance_rms: float | None = None,
         default_initial_skills: tuple[str, ...] | None = None,
         vad_factory: Callable[[], UtteranceDetector] | None = None,
         stt_provider: STTProvider | None = None,
@@ -322,6 +323,11 @@ class LiveWSServer:
             barge_in_rms
             if barge_in_rms is not None
             else _parse_float_env("LIVE_WS_BARGE_IN_RMS", None)
+        )
+        self._min_utterance_rms = (
+            min_utterance_rms
+            if min_utterance_rms is not None
+            else _parse_float_env("LIVE_WS_MIN_UTTERANCE_RMS", None)
         )
         self._default_initial_skills = (
             default_initial_skills
@@ -421,6 +427,7 @@ class LiveWSServer:
                 genai_client=None,
                 ready_model=f"pipeline:{getattr(tts, 'model', 'tts')}",
                 pace_playback=self._pace_playback,
+                min_utterance_rms=self._min_utterance_rms,
             )
             logger.info(
                 "live_ws session started (sender=%s, principal=%s, room=%s, skills=%s)",
