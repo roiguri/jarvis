@@ -71,4 +71,11 @@
     <string name="notification_action_reply">Reply</string>
     <string name="notification_reply_hint">Reply to Jarvis</string>
 
+    <string name="widget_live_label">Jarvis Live</string>
+    <string name="widget_live_short_label">Live</string>
+    <string name="widget_live_description">Start a Jarvis Live voice conversation</string>
+    <string name="widget_voice_label">Voice Message</string>
+    <string name="widget_voice_short_label">Voice</string>
+    <string name="widget_voice_description">Record and send a voice message to Jarvis</string>
+
 </resources>

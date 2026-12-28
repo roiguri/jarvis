@@ -2,4 +2,15 @@
 <resources>
     <!-- Must stay equal to Color.kt's `DarkPaper`. -->
     <color name="window_background">#12161C</color>
+
+    <!-- Static XML widget-picker preview tokens matching Color.kt's Dark* ramp. -->
+    <color name="widget_card_surface">#1B2129</color>
+    <color name="widget_card_border">#1FE9EDF2</color>
+    <color name="widget_ink">#E9EDF2</color>
+    <color name="widget_live_accent">#86B2F0</color>
+    <color name="widget_on_live_accent">#0D1A2C</color>
+    <color name="widget_live_badge_fill">#2E3B4D</color>
+    <color name="widget_voice_accent">#E8806A</color>
+    <color name="widget_on_voice_accent">#2A0F09</color>
+    <color name="widget_voice_badge_fill">#403235</color>
 </resources>
