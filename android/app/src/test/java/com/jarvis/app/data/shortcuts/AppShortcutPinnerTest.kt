@@ -121,11 +121,49 @@ class AppShortcutPinnerTest {
     }
 
     @Test
+    fun renderAll24CuratedGlyphsIntoNonEmptyCenteredAdaptiveBitmaps() {
+        val glyphs = CollectionShortcutPalette.glyphs
+        assertEquals(24, glyphs.size)
+
+        val bg = Color.rgb(91, 120, 147)
+        val fg = Color.rgb(251, 247, 239)
+        val sizePx = 108 // 108px adaptive canvas for fast, exact safe-zone verification
+        val safeStart = (sizePx * 0.25f).toInt()
+        val safeEnd = (sizePx * 0.75f).toInt()
+
+        for (glyph in glyphs) {
+            val bitmap = AppShortcutPinner.renderCollectionAdaptiveBitmap(
+                context = context,
+                backgroundArgb = bg,
+                glyphArgb = fg,
+                glyphRes = glyph.iconRes,
+                sizePx = sizePx,
+            )
+            assertEquals("Width mismatch for ${glyph.id}", sizePx, bitmap.width)
+            assertEquals("Height mismatch for ${glyph.id}", sizePx, bitmap.height)
+            // Full-bleed corners must match the opaque swatch background.
+            assertEquals("Top-left corner for ${glyph.id}", bg, bitmap.getPixel(0, 0))
+            assertEquals("Bottom-right corner for ${glyph.id}", bg, bitmap.getPixel(sizePx - 1, sizePx - 1))
+
+            var drawnPixels = 0
+            for (y in safeStart until safeEnd) {
+                for (x in safeStart until safeEnd) {
+                    if (bitmap.getPixel(x, y) != bg) drawnPixels++
+                }
+            }
+            assertTrue(
+                "Expected non-empty centered glyph pixels for ${glyph.id}, found $drawnPixels",
+                drawnPixels > 50,
+            )
+        }
+    }
+
+    @Test
     fun curatedPaletteHasUniqueSwatchesAndGlyphs() {
         val swatches = CollectionShortcutPalette.swatches
         val glyphs = CollectionShortcutPalette.glyphs
         assertTrue(swatches.size >= 6)
-        assertTrue(glyphs.size >= 8)
+        assertEquals(24, glyphs.size)
         assertEquals(swatches.size, swatches.map { it.id }.toSet().size)
         assertEquals(glyphs.size, glyphs.map { it.id }.toSet().size)
     }

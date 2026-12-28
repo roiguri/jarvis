@@ -1,9 +1,5 @@
 package com.jarvis.app.ui.shortcuts
 
-import android.graphics.Matrix
-import android.graphics.Path as AndroidPath
-import android.graphics.drawable.AdaptiveIconDrawable
-import android.os.Build
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -19,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -38,8 +33,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -58,9 +51,13 @@ import com.jarvis.app.ui.components.TouchTargetBox
 import com.jarvis.app.ui.theme.LocalJarvisColors
 
 private val PREVIEW_SIZE = 68.dp
+private val SHAPE_PILL_SIZE = 30.dp
+private val SHAPE_PILL_CORNER = RoundedCornerShape(10.dp)
+private val SHAPE_SILHOUETTE_SIZE = 14.dp
 private val SWATCH_DOT_SIZE = 34.dp
-private val GLYPH_CELL_SIZE = 44.dp
-private val GLYPH_CELL_SHAPE = RoundedCornerShape(14.dp)
+private val GLYPH_CELL_SIZE = 42.dp
+private val GLYPH_CELL_SHAPE = RoundedCornerShape(13.dp)
+private const val GLYPH_GRID_COLUMNS = 6
 
 /**
  * Subtle header action to pin the current mini-app or collection to the home screen.
@@ -137,7 +134,6 @@ fun MiniAppPinShortcutButton(
  * frameless 1x1 home-screen shortcut with a live preview, curated `Color.kt` swatches, and curated
  * vector glyphs.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CollectionShortcutSheet(
     collectionId: Int,
@@ -145,15 +141,20 @@ fun CollectionShortcutSheet(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
-    val colors = LocalJarvisColors.current
     val swatches = CollectionShortcutPalette.swatches
     val glyphs = CollectionShortcutPalette.glyphs
 
     var selectedSwatchIndex by rememberSaveable(collectionId) { mutableIntStateOf(0) }
     var selectedGlyphIndex by rememberSaveable(collectionId) { mutableIntStateOf(0) }
+    var selectedShapeOrdinal by rememberSaveable(collectionId) {
+        mutableIntStateOf(PreviewIconShape.Circle.ordinal)
+    }
 
     val swatch = swatches[selectedSwatchIndex.coerceIn(swatches.indices)]
     val glyph = glyphs[selectedGlyphIndex.coerceIn(glyphs.indices)]
+    val previewShape = PreviewIconShape.entries[
+        selectedShapeOrdinal.coerceIn(PreviewIconShape.entries.indices)
+    ]
     val displayLabel = collectionName.trim().ifEmpty { "Collection" }
 
     BottomDrawer(
@@ -161,31 +162,88 @@ fun CollectionShortcutSheet(
         subtitle = "Opens $displayLabel directly",
         onDismiss = onDismiss,
     ) {
+        CollectionShortcutSheetContent(
+            displayLabel = displayLabel,
+            selectedSwatchIndex = selectedSwatchIndex,
+            selectedGlyphIndex = selectedGlyphIndex,
+            previewShape = previewShape,
+            onSelectSwatch = { selectedSwatchIndex = it },
+            onSelectGlyph = { selectedGlyphIndex = it },
+            onSelectPreviewShape = { selectedShapeOrdinal = it.ordinal },
+            onPinClick = {
+                val requested = AppShortcutPinner.pinCollection(
+                    context = context,
+                    collectionId = collectionId,
+                    label = displayLabel,
+                    backgroundArgb = swatch.background.toArgb(),
+                    glyphArgb = swatch.foreground.toArgb(),
+                    glyphRes = glyph.iconRes,
+                )
+                if (!requested) {
+                    Toast.makeText(
+                        context,
+                        "Your launcher doesn't support pinned shortcuts",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+                onDismiss()
+            },
+            scrollableBodyModifier = Modifier
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState()),
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun CollectionShortcutSheetContent(
+    displayLabel: String,
+    selectedSwatchIndex: Int,
+    selectedGlyphIndex: Int,
+    previewShape: PreviewIconShape,
+    onSelectSwatch: (Int) -> Unit,
+    onSelectGlyph: (Int) -> Unit,
+    onSelectPreviewShape: (PreviewIconShape) -> Unit,
+    onPinClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    scrollableBodyModifier: Modifier = Modifier,
+) {
+    val colors = LocalJarvisColors.current
+    val swatches = CollectionShortcutPalette.swatches
+    val glyphs = CollectionShortcutPalette.glyphs
+    val swatch = swatches[selectedSwatchIndex.coerceIn(swatches.indices)]
+    val glyph = glyphs[selectedGlyphIndex.coerceIn(glyphs.indices)]
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp),
+    ) {
         Column(
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(top = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = scrollableBodyModifier.fillMaxWidth(),
         ) {
-            // Live 1x1 launcher icon preview matching the device's active adaptive icon mask
-            // (Circle, Squircle, Rounded Square, etc. from Pixel Wallpaper & Style).
-            val previewIconShape = rememberLauncherIconShape()
+            // Live 1x1 launcher icon preview with interactive 4-shape mask switcher.
+            // Stock Android 12-16 launchers do not expose their private icon mask, so letting the
+            // user toggle Circle / Squircle / Rounded / Teardrop gives an honest preview while the
+            // pinned shortcut still ships a full-bleed adaptive bitmap masked by the launcher.
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(18.dp))
                     .background(MaterialTheme.colorScheme.background)
                     .border(1.dp, colors.borderCard, RoundedCornerShape(18.dp))
-                    .padding(vertical = 18.dp, horizontal = 16.dp),
+                    .padding(top = 16.dp, bottom = 4.dp, start = 16.dp, end = 16.dp),
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .size(PREVIEW_SIZE)
-                        .clip(previewIconShape)
+                        .clip(previewShape.shape)
                         .background(swatch.background),
                 ) {
                     Icon(
@@ -203,10 +261,61 @@ fun CollectionShortcutSheet(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                Row(
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PreviewIconShape.entries.forEach { option ->
+                        val isSelected = option == previewShape
+                        val accent = MaterialTheme.colorScheme.primary
+                        val pillBg = if (isSelected) {
+                            accent.copy(alpha = 0.14f)
+                        } else {
+                            MaterialTheme.colorScheme.surface
+                        }
+                        val pillBorder = if (isSelected) accent else colors.borderCard
+                        val shapeFill = if (isSelected) {
+                            accent.copy(alpha = 0.24f)
+                        } else {
+                            colors.iconPrimary.copy(alpha = 0.08f)
+                        }
+                        val shapeStroke = if (isSelected) accent else colors.textTertiary
+                        TouchTargetBox(
+                            onClick = { onSelectPreviewShape(option) },
+                            role = Role.RadioButton,
+                            modifier = Modifier.semantics {
+                                contentDescription = "Preview as ${option.label}"
+                                selected = isSelected
+                            },
+                        ) { rippleModifier ->
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(SHAPE_PILL_SIZE)
+                                    .clip(SHAPE_PILL_CORNER)
+                                    .background(pillBg)
+                                    .border(
+                                        width = if (isSelected) 1.5.dp else 1.dp,
+                                        color = pillBorder,
+                                        shape = SHAPE_PILL_CORNER,
+                                    )
+                                    .then(rippleModifier),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(SHAPE_SILHOUETTE_SIZE)
+                                        .clip(option.shape)
+                                        .background(shapeFill)
+                                        .border(1.5.dp, shapeStroke, option.shape),
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             // Color swatch picker
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = "COLOR",
                     fontSize = 11.5.sp,
@@ -216,14 +325,14 @@ fun CollectionShortcutSheet(
                     modifier = Modifier.padding(start = 2.dp),
                 )
                 FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     swatches.forEachIndexed { index, item ->
                         val isSelected = index == selectedSwatchIndex
                         TouchTargetBox(
-                            onClick = { selectedSwatchIndex = index },
+                            onClick = { onSelectSwatch(index) },
                             role = Role.RadioButton,
                             modifier = Modifier.semantics {
                                 contentDescription = item.label
@@ -272,8 +381,8 @@ fun CollectionShortcutSheet(
                 }
             }
 
-            // Curated vector glyph picker
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            // Curated 24-glyph picker arranged in a balanced 6x4 grid
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = "ICON",
                     fontSize = 11.5.sp,
@@ -283,8 +392,9 @@ fun CollectionShortcutSheet(
                     modifier = Modifier.padding(start = 2.dp),
                 )
                 FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    maxItemsInEachRow = GLYPH_GRID_COLUMNS,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     glyphs.forEachIndexed { index, item ->
@@ -297,7 +407,7 @@ fun CollectionShortcutSheet(
                         }
                         val borderColor = if (isSelected) accent else colors.borderCard
                         TouchTargetBox(
-                            onClick = { selectedGlyphIndex = index },
+                            onClick = { onSelectGlyph(index) },
                             role = Role.RadioButton,
                             modifier = Modifier.semantics {
                                 contentDescription = item.label
@@ -321,78 +431,33 @@ fun CollectionShortcutSheet(
                                     painter = painterResource(item.iconRes),
                                     contentDescription = null,
                                     tint = if (isSelected) accent else colors.iconPrimary,
-                                    modifier = Modifier.size(22.dp),
+                                    modifier = Modifier.size(21.dp),
                                 )
                             }
                         }
                     }
                 }
             }
-
-            // Primary pin CTA
-            Row(modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
-                Button(
-                    onClick = {
-                        val requested = AppShortcutPinner.pinCollection(
-                            context = context,
-                            collectionId = collectionId,
-                            label = displayLabel,
-                            backgroundArgb = swatch.background.toArgb(),
-                            glyphArgb = swatch.foreground.toArgb(),
-                            glyphRes = glyph.iconRes,
-                        )
-                        if (!requested) {
-                            Toast.makeText(
-                                context,
-                                "Your launcher doesn't support pinned shortcuts",
-                                Toast.LENGTH_SHORT,
-                            ).show()
-                        }
-                        onDismiss()
-                    },
-                    shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp),
-                ) {
-                    Text(
-                        text = "Pin to home screen",
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-            }
         }
-    }
-}
 
-/**
- * Returns a Compose [Shape] matching the device's active Android launcher adaptive-icon mask
- * (Circle, Squircle, Rounded Square, Teardrop, etc.) via [AdaptiveIconDrawable.getIconMask],
- * falling back to [CircleShape] if unavailable.
- */
-@Composable
-private fun rememberLauncherIconShape(): Shape = remember {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
-        CircleShape
-    } else {
-        val rawMask = runCatching {
-            AdaptiveIconDrawable(null, null).apply { setBounds(0, 0, 100, 100) }.iconMask
-        }.getOrNull()
-        if (rawMask == null || rawMask.isEmpty) {
-            CircleShape
-        } else {
-            GenericShape { size, _ ->
-                val scaled = AndroidPath(rawMask)
-                val matrix = Matrix().apply {
-                    setScale(size.width / 100f, size.height / 100f)
-                }
-                scaled.transform(matrix)
-                addPath(scaled.asComposePath())
+        // Primary pin CTA stays anchored at the bottom so scrolling the picker never hides it.
+        Row(modifier = Modifier.fillMaxWidth()) {
+            Button(
+                onClick = onPinClick,
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp),
+            ) {
+                Text(
+                    text = "Pin to home screen",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                )
             }
         }
     }
