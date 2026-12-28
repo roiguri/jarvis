@@ -290,6 +290,7 @@ class LiveWSServer:
         voice: str | None = None,
         idle_timeout_s: float | None = None,
         max_frame_bytes: int = MAX_BINARY_FRAME_BYTES,
+        speech_rms: float | None = None,
         barge_in_rms: float | None = None,
         default_initial_skills: tuple[str, ...] | None = None,
         vad_factory: Callable[[], UtteranceDetector] | None = None,
@@ -314,6 +315,9 @@ class LiveWSServer:
             resolved_idle if resolved_idle is not None else DEFAULT_IDLE_TIMEOUT_S
         )
         self._max_frame_bytes = max_frame_bytes
+        self._speech_rms = (
+            speech_rms if speech_rms is not None else _parse_float_env("LIVE_WS_SPEECH_RMS", None)
+        )
         self._barge_in_rms = (
             barge_in_rms
             if barge_in_rms is not None
@@ -339,9 +343,12 @@ class LiveWSServer:
     def _build_vad(self) -> UtteranceDetector:
         if self._vad_factory is not None:
             return self._vad_factory()
+        vad_kwargs: dict[str, float] = {}
+        if self._speech_rms is not None:
+            vad_kwargs["speech_rms"] = self._speech_rms
         if self._barge_in_rms is not None:
-            return EnergyUtteranceDetector(barge_in_rms=self._barge_in_rms)
-        return EnergyUtteranceDetector()
+            vad_kwargs["barge_in_rms"] = self._barge_in_rms
+        return EnergyUtteranceDetector(**vad_kwargs)
 
     def _resolve_initial_skills(self, caller: principals.Caller) -> set[str] | None:
         skills = caller.initial_skills or self._default_initial_skills
@@ -379,6 +386,9 @@ class LiveWSServer:
             sender_id=sender_id,
             idle_timeout_s=self._idle_timeout_s,
             max_frame_bytes=self._max_frame_bytes,
+            activity_rms=(
+                self._speech_rms if self._speech_rms is not None else DEFAULT_ACTIVITY_RMS
+            ),
             clock=self._clock,
         )
         session = _ActiveSession(transport=transport)

@@ -71,7 +71,9 @@ class _StubTTS:
 
 
 @pytest.mark.asyncio
-async def test_pipeline_runs_with_pure_live_transport_and_no_timeline_or_attachments() -> None:
+async def test_pipeline_runs_with_pure_live_transport_and_no_timeline_or_attachments(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     transport = _FakeLiveTransport()
     assert isinstance(transport, LiveTransport)
 
@@ -110,26 +112,34 @@ async def test_pipeline_runs_with_pure_live_transport_and_no_timeline_or_attachm
     )
     assert isinstance(call, LiveEngine)
 
-    run_task = asyncio.create_task(call.run())
-    await asyncio.sleep(0.02)
-
-    # Send an image_attachment frame — must be safely ignored when fetch_attachment=None.
-    transport.push(
-        json.dumps({"type": "image_attachment", "attachment_id": "att_01ARZ3NDEKTSV4RRFFQ69G5FAV"})
-    )
-    # Send speech (200ms) + trailing silence (240ms).
-    for _ in range(10):
-        transport.push(bytes([FRAME_MIC_PCM_16K]) + _pcm(3000, 20))
-    for _ in range(12):
-        transport.push(bytes([FRAME_MIC_PCM_16K]) + _pcm(0, 20))
-
-    deadline = asyncio.get_running_loop().time() + 2.0
-    while not any(m.get("type") == "turn_complete" for m in transport.sent_json):
-        assert asyncio.get_running_loop().time() < deadline
+    with caplog.at_level("INFO", logger="gateway.live.pipeline"):
+        run_task = asyncio.create_task(call.run())
         await asyncio.sleep(0.02)
 
-    transport.close()
-    await asyncio.wait_for(run_task, timeout=2.0)
+        # Send an image_attachment frame — must be safely ignored when fetch_attachment=None.
+        transport.push(
+            json.dumps(
+                {"type": "image_attachment", "attachment_id": "att_01ARZ3NDEKTSV4RRFFQ69G5FAV"}
+            )
+        )
+        # Send speech (200ms) + trailing silence (240ms).
+        for _ in range(10):
+            transport.push(bytes([FRAME_MIC_PCM_16K]) + _pcm(3000, 20))
+        for _ in range(12):
+            transport.push(bytes([FRAME_MIC_PCM_16K]) + _pcm(0, 20))
+
+        deadline = asyncio.get_running_loop().time() + 2.0
+        while not any(m.get("type") == "turn_complete" for m in transport.sent_json):
+            assert asyncio.get_running_loop().time() < deadline
+            await asyncio.sleep(0.02)
+
+        transport.close()
+        await asyncio.wait_for(run_task, timeout=2.0)
+
+    stt_logs = [r.message for r in caplog.records if r.message.startswith("pipeline STT ")]
+    assert len(stt_logs) == 1
+    assert "rms_mean=" in stt_logs[0]
+    assert f"rms_peak={3000 / 32768.0:.4f}" in stt_logs[0]
 
     assert seen_turns == [("turn on the living room lights", [])]
     assert transport.sent_json[0] == {"type": "ready", "voice": "Charon", "model": "pipeline"}

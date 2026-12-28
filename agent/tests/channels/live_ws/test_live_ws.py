@@ -110,6 +110,7 @@ def _build_app(
     reply: str = "Done, lights are on.",
     idle_timeout_s: float = 5.0,
     max_frame_bytes: int = MAX_BINARY_FRAME_BYTES,
+    speech_rms: float | None = None,
     barge_in_rms: float | None = None,
     default_initial_skills: tuple[str, ...] | None = None,
     stt: _FakeSTT | None = None,
@@ -151,6 +152,7 @@ def _build_app(
         api_key="fake-key",
         idle_timeout_s=idle_timeout_s,
         max_frame_bytes=max_frame_bytes,
+        speech_rms=speech_rms,
         barge_in_rms=barge_in_rms,
         default_initial_skills=default_initial_skills,
         stt_provider=stt or _FakeSTT(),
@@ -467,10 +469,37 @@ def test_idle_timeout_fires_during_continuous_silent_pcm(tmp_path) -> None:
 
 def test_barge_in_rms_passed_to_vad(tmp_path) -> None:
     reg = _make_registry(tmp_path)
-    _, server, _ = _build_app(reg, barge_in_rms=0.075)
+    _, server, _ = _build_app(reg, speech_rms=0.025, barge_in_rms=0.075)
     vad = server._build_vad()
     assert isinstance(vad, EnergyUtteranceDetector)
+    assert vad._speech_rms == pytest.approx(0.025)
     assert vad._barge_in_rms == pytest.approx(0.075)
+
+
+def test_speech_rms_env_parsing_and_default(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    reg = _make_registry(tmp_path)
+
+    # Unset -> EnergyUtteranceDetector default (0.015)
+    monkeypatch.delenv("LIVE_WS_SPEECH_RMS", raising=False)
+    _, server_default, _ = _build_app(reg)
+    vad_default = server_default._build_vad()
+    assert isinstance(vad_default, EnergyUtteranceDetector)
+    assert vad_default._speech_rms == pytest.approx(0.015)
+
+    # Positive float -> wired into VAD
+    monkeypatch.setenv("LIVE_WS_SPEECH_RMS", "0.028")
+    _, server_custom, _ = _build_app(reg)
+    vad_custom = server_custom._build_vad()
+    assert isinstance(vad_custom, EnergyUtteranceDetector)
+    assert vad_custom._speech_rms == pytest.approx(0.028)
+
+    # Non-positive or invalid -> falls back to default (0.015)
+    for bad in ("0", "-0.02", "not-a-float"):
+        monkeypatch.setenv("LIVE_WS_SPEECH_RMS", bad)
+        _, server_bad, _ = _build_app(reg)
+        vad_bad = server_bad._build_vad()
+        assert isinstance(vad_bad, EnergyUtteranceDetector)
+        assert vad_bad._speech_rms == pytest.approx(0.015)
 
 
 # ---------------------------------------------------------------------------
