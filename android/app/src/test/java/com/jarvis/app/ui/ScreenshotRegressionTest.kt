@@ -36,6 +36,7 @@ import com.jarvis.app.ui.chat.QuoteCard
 import com.jarvis.app.ui.chat.blocks.ConfirmationBlockCard
 import com.jarvis.app.ui.chat.blocks.FormBlockCard
 import com.jarvis.app.ui.richtext.RichText
+import com.jarvis.app.ui.shortcuts.CollectionShortcutSheetContent
 import com.jarvis.app.ui.theme.JarvisTheme
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Rule
@@ -323,6 +324,36 @@ class ScreenshotRegressionTest {
                 subtitle = "Everything Jarvis remembers",
                 onBack = {},
                 unreadCount = 3,
+            )
+        }
+    }
+
+    // --- Collection shortcut customizer (Squircle preview + 24 glyphs) ---
+
+    @Test
+    fun collection_shortcut_sheet_light() {
+        snapshot("collection_shortcut_sheet_light", darkTheme = false) {
+            CollectionShortcutSheetContent(
+                displayLabel = "Groceries",
+                selectedSwatchIndex = 0,
+                selectedGlyphIndex = 1,
+                onSelectSwatch = {},
+                onSelectGlyph = {},
+                onPinClick = {},
+            )
+        }
+    }
+
+    @Test
+    fun collection_shortcut_sheet_dark() {
+        snapshot("collection_shortcut_sheet_dark", darkTheme = true) {
+            CollectionShortcutSheetContent(
+                displayLabel = "Home DIY",
+                selectedSwatchIndex = 2,
+                selectedGlyphIndex = 15,
+                onSelectSwatch = {},
+                onSelectGlyph = {},
+                onPinClick = {},
             )
         }
     }

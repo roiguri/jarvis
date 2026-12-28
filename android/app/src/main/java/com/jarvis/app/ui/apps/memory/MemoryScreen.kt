@@ -49,6 +49,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.jarvis.app.JarvisApplication
 import com.jarvis.app.ui.apps.AppGlyphIcon
 import com.jarvis.app.ui.apps.AppHeader
+import com.jarvis.app.ui.shortcuts.MiniAppPinShortcutButton
 import com.jarvis.app.ui.apps.AppNotice
 import com.jarvis.app.ui.apps.AppScreenArgs
 import com.jarvis.app.ui.apps.AppStateNotice
@@ -139,6 +140,9 @@ private fun MemoryListScreen(args: AppScreenArgs) {
                 onBack = args.onBack,
                 unreadCount = args.unreadCount,
                 refreshing = refreshing,
+                trailing = {
+                    MiniAppPinShortcutButton(ns = args.ns, label = args.name, iconRes = args.icon)
+                },
             )
         },
     ) { padding ->

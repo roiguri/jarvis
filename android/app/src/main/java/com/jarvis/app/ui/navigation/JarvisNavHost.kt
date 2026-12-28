@@ -164,15 +164,46 @@ fun JarvisNavHost(
         }
     }
 
-    // A tap on the Live call notification. Requires the signed-in Chat root, so a tap after
-    // sign-out cannot open Live past onboarding; Live sits above Chat, the same as the
-    // Return-to-Live bar's own navigate.
+    // A tap on the Live call notification or a `jarvis://live` deep link. Requires the signed-in
+    // Chat root, so a tap after sign-out cannot open Live past onboarding; Live sits above Chat,
+    // the same as the Return-to-Live bar's own navigate.
     LaunchedEffect(navigationIntent) {
         if (navigationIntent !is NavigationIntent.OpenLive) return@LaunchedEffect
         navigationIntents.consume()
         val hasChatRoot = runCatching { navController.getBackStackEntry<Chat>() }.isSuccess
         if (!hasChatRoot) return@LaunchedEffect
         navController.navigate(Live) {
+            popUpTo<Chat> { inclusive = false }
+            launchSingleTop = true
+        }
+    }
+
+    // A `jarvis://app/<ns>` or `jarvis://app/collections/<id>` deep link. Requires the signed-in
+    // Chat root (never bypasses onboarding) and a catalogued namespace.
+    LaunchedEffect(navigationIntent) {
+        val intent = navigationIntent as? NavigationIntent.OpenApp ?: return@LaunchedEffect
+        navigationIntents.consume()
+        val hasChatRoot = runCatching { navController.getBackStackEntry<Chat>() }.isSuccess
+        if (!hasChatRoot) return@LaunchedEffect
+        if (intent.ns !in AppCatalog.entries) return@LaunchedEffect
+        navController.navigate(AppScreen(ns = intent.ns, path = intent.path)) {
+            popUpTo<Chat> { inclusive = false }
+            launchSingleTop = true
+        }
+    }
+
+    // A `jarvis://voice` deep link routes to Chat without claiming the intent when signed in:
+    // ChatScreen's own collector claims it via `consumeStartVoiceMessage()` once composed so
+    // routing and recording startup never race. When unauthenticated, discard it here so it cannot
+    // sit waiting and auto-record after a later sign-in.
+    LaunchedEffect(navigationIntent) {
+        if (navigationIntent !is NavigationIntent.StartVoiceMessage) return@LaunchedEffect
+        val hasChatRoot = runCatching { navController.getBackStackEntry<Chat>() }.isSuccess
+        if (!hasChatRoot) {
+            navigationIntents.consumeStartVoiceMessage()
+            return@LaunchedEffect
+        }
+        navController.navigate(Chat) {
             popUpTo<Chat> { inclusive = false }
             launchSingleTop = true
         }

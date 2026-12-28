@@ -1334,10 +1334,23 @@ class ChatViewModel internal constructor(
      * Starting the whole thing here closes that gap by construction rather than narrowing it.
      */
     fun startVoiceTake(cacheDir: () -> File) {
+        startVoiceTakeInternal(cacheDir, locked = false)
+    }
+
+    /**
+     * Starts a voice take directly in the locked (hands-free) state, used by the `jarvis://voice`
+     * deep link where there is no finger holding the mic button.
+     */
+    fun startLockedVoiceTake(cacheDir: () -> File) {
+        startVoiceTakeInternal(cacheDir, locked = true)
+    }
+
+    private fun startVoiceTakeInternal(cacheDir: () -> File, locked: Boolean) {
         voiceTakeJob?.cancel()
         voiceElapsedMsFlow.value = 0L
         voicePausedFlow.value = false
         voiceWaveformSamplesFlow.value = emptyList()
+        voiceLockedFlow.value = locked
         voiceTakeJob = viewModelScope.launch {
             val recorder = voiceRecorder(cacheDir)
             // Both the cache directory's `mkdirs()` and the encoder's own spin-up touch disk, so
@@ -1347,7 +1360,8 @@ class ChatViewModel internal constructor(
             if (recorder.current.value !is VoiceRecorderState.Recording) {
                 // The encoder refused (mic held by another app, hardware failure). The recorder
                 // has already cleaned up after itself; this is what corrects `ChatScreen`'s own
-                // optimistic `voiceGestureActive = true`.
+                // optimistic `voiceGestureActive = true` and any pre-latched lock.
+                voiceLockedFlow.value = false
                 voiceStartFailedFlow.tryEmit(Unit)
                 return@launch
             }

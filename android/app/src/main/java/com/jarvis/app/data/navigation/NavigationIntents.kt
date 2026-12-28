@@ -42,6 +42,13 @@ sealed interface NavigationIntent {
      * Live screen, which resumes the call on screen or starts a new one. */
     data object OpenLive : NavigationIntent
 
+    /** Opens Chat and begins a hands-free voice message recording (`jarvis://voice`). Claimed
+     * by Chat via [NavigationIntents.consumeStartVoiceMessage] so routing and recording never race. */
+    data object StartVoiceMessage : NavigationIntent
+
+    /** Opens a catalogued mini-app, optionally jumping straight to [path] (`jarvis://app/...`). */
+    data class OpenApp(val ns: String, val path: String = "") : NavigationIntent
+
     /** Debug-only route jump from `scripts/app_verify.py nav <route>`; ignored in release builds. */
     data class DebugDestination(val route: String) : NavigationIntent
 }
@@ -95,4 +102,11 @@ class NavigationIntents {
         pendingFlow.getAndUpdate { current ->
             if (current is NavigationIntent.NotificationTap) null else current
         } is NavigationIntent.NotificationTap
+
+    /** Claims a pending [NavigationIntent.StartVoiceMessage] atomically without disturbing any
+     * other queued intent, matching [consumeNotificationTap]. */
+    fun consumeStartVoiceMessage(): Boolean =
+        pendingFlow.getAndUpdate { current ->
+            if (current is NavigationIntent.StartVoiceMessage) null else current
+        } is NavigationIntent.StartVoiceMessage
 }
