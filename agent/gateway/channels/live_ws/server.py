@@ -76,7 +76,12 @@ def parse_live_ws_tokens(raw: str | None) -> dict[str, str]:
     return tokens
 
 
-def _parse_float_env(name: str, default: float | None) -> float | None:
+def _parse_float_env(
+    name: str,
+    default: float | None,
+    *,
+    allow_zero: bool = False,
+) -> float | None:
     raw = os.getenv(name)
     if raw is None or not raw.strip():
         return default
@@ -85,8 +90,14 @@ def _parse_float_env(name: str, default: float | None) -> float | None:
     except ValueError:
         logger.warning("Invalid %s=%r; using default %r", name, raw, default)
         return default
-    if value <= 0:
-        logger.warning("Non-positive %s=%r; using default %r", name, raw, default)
+    if value < 0 or (not allow_zero and value == 0):
+        logger.warning(
+            "%s %s=%r; using default %r",
+            "Negative" if allow_zero else "Non-positive",
+            name,
+            raw,
+            default,
+        )
         return default
     return value
 
@@ -292,6 +303,7 @@ class LiveWSServer:
         max_frame_bytes: int = MAX_BINARY_FRAME_BYTES,
         speech_rms: float | None = None,
         barge_in_rms: float | None = None,
+        min_utterance_rms: float | None = None,
         default_initial_skills: tuple[str, ...] | None = None,
         vad_factory: Callable[[], UtteranceDetector] | None = None,
         stt_provider: STTProvider | None = None,
@@ -322,6 +334,11 @@ class LiveWSServer:
             barge_in_rms
             if barge_in_rms is not None
             else _parse_float_env("LIVE_WS_BARGE_IN_RMS", None)
+        )
+        self._min_utterance_rms = (
+            min_utterance_rms
+            if min_utterance_rms is not None
+            else _parse_float_env("LIVE_WS_MIN_UTTERANCE_RMS", None, allow_zero=True)
         )
         self._default_initial_skills = (
             default_initial_skills
@@ -421,6 +438,7 @@ class LiveWSServer:
                 genai_client=None,
                 ready_model=f"pipeline:{getattr(tts, 'model', 'tts')}",
                 pace_playback=self._pace_playback,
+                min_utterance_rms=self._min_utterance_rms,
             )
             logger.info(
                 "live_ws session started (sender=%s, principal=%s, room=%s, skills=%s)",

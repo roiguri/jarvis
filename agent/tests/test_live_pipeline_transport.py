@@ -138,6 +138,7 @@ async def test_pipeline_runs_with_pure_live_transport_and_no_timeline_or_attachm
 
     stt_logs = [r.message for r in caplog.records if r.message.startswith("pipeline STT ")]
     assert len(stt_logs) == 1
+    assert "active_rms=" in stt_logs[0]
     assert "rms_mean=" in stt_logs[0]
     assert f"rms_peak={3000 / 32768.0:.4f}" in stt_logs[0]
 
@@ -253,3 +254,249 @@ async def test_gemini_live_runs_with_pure_live_transport_and_no_timeline_or_atta
     )
     assert transport.sent_bytes == [bytes([FRAME_VOICE_PCM_24K]) + b"\x01\x02\x03\x04"]
     assert recorded == [[("hello jarvis", "hey there")]]
+
+
+@pytest.mark.asyncio
+async def test_pipeline_drops_quiet_tv_murmur_and_passes_short_real_commands(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    transport = _FakeLiveTransport()
+    stt_calls: list[bytes] = []
+    transcripts = iter(["Yes", "Stop the timer"])
+
+    class _RecordingSTT:
+        async def transcribe(self, pcm16k: bytes) -> str:
+            stt_calls.append(pcm16k)
+            return next(transcripts)
+
+    seen_turns: list[str] = []
+
+    async def _run_pipeline_turn(text: str, _file_ids: list[str]) -> str:
+        seen_turns.append(text)
+        return "Okay."
+
+    async def _unused(*_args, **_kwargs):
+        raise AssertionError("not used")
+
+    callbacks = LiveCallbacks(
+        build_prompt=_unused,
+        run_turn=_unused,
+        record_turns=_unused,
+        run_pipeline_turn=_run_pipeline_turn,
+    )
+    vad = EnergyUtteranceDetector(
+        speech_rms=0.015,
+        barge_in_rms=0.030,
+        start_speech_ms=100,
+        barge_in_ms=220,
+        silence_ms=1160,
+        min_speech_ms=240,
+        pre_speech_ms=200,
+    )
+    call = PipelineLiveCall(
+        transport=transport,
+        callbacks=callbacks,
+        voice="Charon",
+        vad=vad,
+        stt=_RecordingSTT(),
+        tts=_StubTTS(),
+        pace_playback=False,
+    )
+
+    def _push_stream(frames: list[tuple[int, int]]) -> None:
+        for amp, ms in frames:
+            for _ in range(ms // 20):
+                transport.push(bytes([FRAME_MIC_PCM_16K]) + _pcm(amp, 20))
+
+    with caplog.at_level("INFO", logger="gateway.live.pipeline"):
+        run_task = asyncio.create_task(call.run())
+        await asyncio.sleep(0.02)
+
+        # Quiet TV murmur: 100ms trigger just over speech_rms (~0.0160), then 300ms hovering
+        # near continue_rms (~0.0110 < 0.015) -> active_rms ~0.0122 < 0.015 -> dropped before STT.
+        _push_stream([(0, 200), (525, 100), (360, 300), (0, 1200)])
+        await asyncio.sleep(0.05)
+
+        assert stt_calls == []
+        assert not any(
+            m.get("type") == "tool_status" and m.get("name") == "stt" for m in transport.sent_json
+        )
+
+        # Short real command #1: 0.4s at ~0.025 RMS + 1.16s trailing silence -> passes
+        _push_stream([(0, 200), (820, 400), (0, 1200)])
+        deadline = asyncio.get_running_loop().time() + 2.0
+        while sum(1 for m in transport.sent_json if m.get("type") == "turn_complete") < 1:
+            assert asyncio.get_running_loop().time() < deadline
+            await asyncio.sleep(0.02)
+
+        # Short real command #2: 0.6s at ~0.035 RMS + 1.16s trailing silence -> passes
+        _push_stream([(0, 200), (1147, 600), (0, 1200)])
+        deadline = asyncio.get_running_loop().time() + 2.0
+        while sum(1 for m in transport.sent_json if m.get("type") == "turn_complete") < 2:
+            assert asyncio.get_running_loop().time() < deadline
+            await asyncio.sleep(0.02)
+
+        transport.close()
+        await asyncio.wait_for(run_task, timeout=2.0)
+
+    drop_logs = [
+        r.message
+        for r in caplog.records
+        if r.message.startswith("pipeline dropped low-energy utterance")
+    ]
+    assert len(drop_logs) == 1
+    assert "active_rms=0.012" in drop_logs[0]
+    assert "rms_mean=" in drop_logs[0]
+    assert "rms_peak=" in drop_logs[0]
+
+    assert len(stt_calls) == 2
+    assert seen_turns == ["Yes", "Stop the timer"]
+
+
+@pytest.mark.asyncio
+async def test_pipeline_short_command_passes_under_tuned_speech_rms() -> None:
+    transport = _FakeLiveTransport()
+    stt_calls: list[bytes] = []
+
+    class _RecordingSTT:
+        async def transcribe(self, pcm16k: bytes) -> str:
+            stt_calls.append(pcm16k)
+            return "Pause"
+
+    seen_turns: list[str] = []
+
+    async def _run_pipeline_turn(text: str, _file_ids: list[str]) -> str:
+        seen_turns.append(text)
+        return "Paused."
+
+    async def _unused(*_args, **_kwargs):
+        raise AssertionError("not used")
+
+    callbacks = LiveCallbacks(
+        build_prompt=_unused,
+        run_turn=_unused,
+        record_turns=_unused,
+        run_pipeline_turn=_run_pipeline_turn,
+    )
+    vad = EnergyUtteranceDetector(
+        speech_rms=0.030,
+        barge_in_rms=0.045,
+        start_speech_ms=100,
+        barge_in_ms=220,
+        silence_ms=1160,
+        min_speech_ms=240,
+        pre_speech_ms=200,
+    )
+    call = PipelineLiveCall(
+        transport=transport,
+        callbacks=callbacks,
+        voice="Charon",
+        vad=vad,
+        stt=_RecordingSTT(),
+        tts=_StubTTS(),
+        pace_playback=False,
+    )
+
+    run_task = asyncio.create_task(call.run())
+    await asyncio.sleep(0.02)
+
+    # 0.4s at ~0.035 RMS + 1.16s trailing silence: full-buffer rms_mean is ~0.008 (< 0.030),
+    # but active_rms_mean is ~0.035 (>= 0.030), so it must pass to STT.
+    for amp, ms in [(0, 200), (1147, 400), (0, 1200)]:
+        for _ in range(ms // 20):
+            transport.push(bytes([FRAME_MIC_PCM_16K]) + _pcm(amp, 20))
+
+    deadline = asyncio.get_running_loop().time() + 2.0
+    while not any(m.get("type") == "turn_complete" for m in transport.sent_json):
+        assert asyncio.get_running_loop().time() < deadline
+        await asyncio.sleep(0.02)
+
+    transport.close()
+    await asyncio.wait_for(run_task, timeout=2.0)
+
+    assert len(stt_calls) == 1
+    assert seen_turns == ["Pause"]
+
+
+@pytest.mark.asyncio
+async def test_pipeline_thinking_state_enforces_barge_in_rms_threshold() -> None:
+    transport = _FakeLiveTransport()
+    stt_calls: list[bytes] = []
+    turn_started = asyncio.Event()
+    release_turn = asyncio.Event()
+
+    class _CountingSTT:
+        async def transcribe(self, pcm16k: bytes) -> str:
+            stt_calls.append(pcm16k)
+            return "pause the TV"
+
+    async def _run_pipeline_turn(text: str, _file_ids: list[str]) -> str:
+        turn_started.set()
+        await release_turn.wait()
+        return "Paused the living room TV."
+
+    async def _unused(*_args, **_kwargs):
+        raise AssertionError("not used")
+
+    callbacks = LiveCallbacks(
+        build_prompt=_unused,
+        run_turn=_unused,
+        record_turns=_unused,
+        run_pipeline_turn=_run_pipeline_turn,
+    )
+    vad = EnergyUtteranceDetector(
+        speech_rms=0.015,
+        barge_in_rms=0.030,
+        start_speech_ms=60,
+        barge_in_ms=200,
+        silence_ms=160,
+        min_speech_ms=120,
+        pre_speech_ms=40,
+    )
+    call = PipelineLiveCall(
+        transport=transport,
+        callbacks=callbacks,
+        voice="Charon",
+        vad=vad,
+        stt=_CountingSTT(),
+        tts=_StubTTS(),
+        pace_playback=False,
+    )
+
+    run_task = asyncio.create_task(call.run())
+    await asyncio.sleep(0.02)
+
+    # Trigger turn 1 with clear real speech (~0.092 RMS)
+    for _ in range(10):
+        transport.push(bytes([FRAME_MIC_PCM_16K]) + _pcm(3000, 20))
+    for _ in range(12):
+        transport.push(bytes([FRAME_MIC_PCM_16K]) + _pcm(0, 20))
+
+    await asyncio.wait_for(turn_started.wait(), timeout=2.0)
+    assert len(stt_calls) == 1
+    assert call._is_speaking is False
+    assert call._is_busy() is True
+
+    # While Jarvis is thinking (not yet speaking), TV noise at ~0.022 RMS (> speech_rms 0.015,
+    # < barge_in_rms 0.030) must NOT start recording or trigger a phantom utterance.
+    for _ in range(25):
+        transport.push(bytes([FRAME_MIC_PCM_16K]) + _pcm(720, 20))
+    for _ in range(12):
+        transport.push(bytes([FRAME_MIC_PCM_16K]) + _pcm(0, 20))
+    await asyncio.sleep(0.05)
+
+    assert not vad.is_recording
+    assert len(stt_calls) == 1
+
+    # Release turn 1 -> TTS completes without being interrupted by any phantom utterance.
+    release_turn.set()
+    deadline = asyncio.get_running_loop().time() + 2.0
+    while not any(m.get("type") == "turn_complete" for m in transport.sent_json):
+        assert asyncio.get_running_loop().time() < deadline
+        await asyncio.sleep(0.02)
+
+    transport.close()
+    await asyncio.wait_for(run_task, timeout=2.0)
+
+    assert len(stt_calls) == 1
+    assert not any(m.get("type") == "interrupted" for m in transport.sent_json)

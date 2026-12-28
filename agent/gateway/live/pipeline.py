@@ -43,6 +43,7 @@ logger = logging.getLogger(__name__)
 _FINISH_TURN_TIMEOUT_S = 15.0
 _PCM24K_BYTES_PER_SEC = 48_000
 _PLAYBACK_PREBUFFER_S = 0.35
+DEFAULT_MIN_UTTERANCE_RMS = 0.015
 
 
 def _utterance_rms_stats(pcm16k: bytes) -> tuple[float, float]:
@@ -92,6 +93,7 @@ class PipelineLiveCall:
         genai_client: Any | None = None,
         ready_model: str = "pipeline",
         pace_playback: bool = True,
+        min_utterance_rms: float | None = None,
     ) -> None:
         self._transport = transport
         self._callbacks = callbacks
@@ -103,6 +105,14 @@ class PipelineLiveCall:
         self._fetch_attachment = fetch_attachment
         self._ready_model = ready_model
         self._pace_playback = pace_playback
+        resolved_min_rms = (
+            float(getattr(vad, "speech_rms", DEFAULT_MIN_UTTERANCE_RMS))
+            if min_utterance_rms is None
+            else float(min_utterance_rms)
+        )
+        if resolved_min_rms < 0:
+            raise ValueError("min_utterance_rms must be >= 0")
+        self._min_utterance_rms = resolved_min_rms
         self.closed = asyncio.Event()
 
         self._mood = MoodReader(genai_client, self._send_mood) if genai_client is not None else None
@@ -183,19 +193,46 @@ class PipelineLiveCall:
             elif isinstance(raw, str):
                 await self._on_client_json(raw)
 
+    def _is_busy(self) -> bool:
+        """True while Jarvis is thinking/running tools or actively speaking TTS."""
+        return self._is_speaking or (
+            self._active_turn_task is not None and not self._active_turn_task.done()
+        )
+
     def _on_mic_pcm(self, pcm16k: bytes) -> None:
-        events = self._vad.feed(pcm16k, speaking=self._is_speaking)
+        events = self._vad.feed(pcm16k, speaking=self._is_busy())
         spawned_utterance = False
         for ev in events:
             if ev.kind == "barge_in":
-                logger.info("pipeline barge-in cancelled active TTS")
-                self._cancel_tts()
+                if self._cancel_tts():
+                    logger.info("pipeline barge-in cancelled active TTS")
             elif ev.kind == "utterance" and ev.pcm:
+                rms_mean, rms_peak = _utterance_rms_stats(ev.pcm)
+                active_rms = ev.active_rms_mean if ev.active_rms_mean is not None else rms_mean
+                if self._min_utterance_rms > 0 and active_rms < self._min_utterance_rms:
+                    logger.info(
+                        "pipeline dropped low-energy utterance "
+                        "(audio %.2fs, active_rms=%.4f < %.4f, rms_mean=%.4f, rms_peak=%.4f)",
+                        len(ev.pcm) / 32_000.0,
+                        active_rms,
+                        self._min_utterance_rms,
+                        rms_mean,
+                        rms_peak,
+                    )
+                    continue
                 spawned_utterance = True
                 slot = _SttSlot()
                 self._stt_slots.append(slot)
                 self._stt_thinking = True
-                task = asyncio.create_task(self._transcribe_and_enqueue(ev.pcm, slot))
+                task = asyncio.create_task(
+                    self._transcribe_and_enqueue(
+                        ev.pcm,
+                        slot,
+                        active_rms=active_rms,
+                        rms_mean=rms_mean,
+                        rms_peak=rms_peak,
+                    )
+                )
                 self._stt_tasks.add(task)
                 task.add_done_callback(self._stt_tasks.discard)
         # If VAD stopped recording after a sub-threshold click (dropped without an utterance)
@@ -325,7 +362,15 @@ class PipelineLiveCall:
             self._stt_thinking = False
             await self._send_json({"type": "tool_status", "state": "done", "name": "stt"})
 
-    async def _transcribe_and_enqueue(self, pcm16k: bytes, slot: _SttSlot) -> None:
+    async def _transcribe_and_enqueue(
+        self,
+        pcm16k: bytes,
+        slot: _SttSlot,
+        *,
+        active_rms: float | None = None,
+        rms_mean: float | None = None,
+        rms_peak: float | None = None,
+    ) -> None:
         # Show thinking right as VAD closes the utterance so there is no dead gap during STT.
         await self._send_json({"type": "tool_status", "state": "running", "name": "stt"})
         t0 = time.monotonic()
@@ -339,12 +384,17 @@ class PipelineLiveCall:
         except Exception:
             logger.exception("pipeline STT failed")
         else:
-            rms_mean, rms_peak = _utterance_rms_stats(pcm16k)
+            if rms_mean is None or rms_peak is None:
+                rms_mean, rms_peak = _utterance_rms_stats(pcm16k)
+            if active_rms is None:
+                active_rms = rms_mean
             logger.info(
-                "pipeline STT %.2fs (%d chars, audio %.2fs, rms_mean=%.4f rms_peak=%.4f)",
+                "pipeline STT %.2fs (%d chars, audio %.2fs, "
+                "active_rms=%.4f rms_mean=%.4f rms_peak=%.4f)",
                 time.monotonic() - t0,
                 len(text),
                 audio_s,
+                active_rms,
                 rms_mean,
                 rms_peak,
             )
@@ -598,9 +648,11 @@ class PipelineLiveCall:
                 if post_timeline:
                     await self._post_timeline("assistant", text)
 
-    def _cancel_tts(self) -> None:
+    def _cancel_tts(self) -> bool:
         if self._tts_task is not None and not self._tts_task.done():
             self._tts_task.cancel()
+            return True
+        return False
 
     # -- Transport & optional timeline helpers -----------------------------------------
 
