@@ -121,6 +121,32 @@
             android:name=".data.live.LiveCallActionReceiver"
             android:exported="false" />
 
+        <!-- Standalone 1x1 home-screen Glance widgets for Live and Voice Message. Exported so the
+             system AppWidgetHost / launcher can deliver APPWIDGET_UPDATE broadcasts. -->
+        <receiver
+            android:name=".ui.widgets.JarvisLiveWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_live_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/jarvis_live_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".ui.widgets.JarvisVoiceWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_voice_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/jarvis_voice_widget_info" />
+        </receiver>
+
         <!-- On-demand WorkManager init: remove the default initializer so it does not run
              before JarvisApplication (its Configuration.Provider) has built the container
              the send worker's factory needs. -->

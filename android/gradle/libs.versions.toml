@@ -53,6 +53,8 @@ coil = "3.5.0"
 media3 = "1.11.1"
 # Google Filament PBR engine + glTF 2.0 loader for the 3D Live Jarvis avatar.
 filament = "1.82.0"
+# Jetpack Glance for declarative home-screen AppWidgets.
+glance = "1.2.0"
 
 # Only what the app compiles — including no core-ktx and no lifecycle-runtime-ktx,
 # which ship in every new Android project and which nothing here imports. A catalog
@@ -111,6 +113,9 @@ androidx-media3-transformer = { group = "androidx.media3", name = "media3-transf
 filament-android = { group = "com.google.android.filament", name = "filament-android", version.ref = "filament" }
 filament-gltfio = { group = "com.google.android.filament", name = "gltfio-android", version.ref = "filament" }
 filament-utils = { group = "com.google.android.filament", name = "filament-utils-android", version.ref = "filament" }
+androidx-glance-appwidget = { group = "androidx.glance", name = "glance-appwidget", version.ref = "glance" }
+androidx-glance-material3 = { group = "androidx.glance", name = "glance-material3", version.ref = "glance" }
+androidx-glance-appwidget-testing = { group = "androidx.glance", name = "glance-appwidget-testing", version.ref = "glance" }
 firebase-bom = { group = "com.google.firebase", name = "firebase-bom", version.ref = "firebaseBom" }
 # Version-managed by the BoM platform import above — no version here.
 firebase-messaging = { group = "com.google.firebase", name = "firebase-messaging" }
