@@ -517,8 +517,14 @@ def test_min_utterance_rms_env_parsing_and_default(
     _, server_custom, _ = _build_app(reg)
     assert server_custom._min_utterance_rms == pytest.approx(0.022)
 
-    # Non-positive or invalid -> falls back to None
-    for bad in ("0", "-0.01", "not-a-float"):
+    # Zero disables the utterance RMS gate explicitly
+    for zero in ("0", "0.0"):
+        monkeypatch.setenv("LIVE_WS_MIN_UTTERANCE_RMS", zero)
+        _, server_disabled, _ = _build_app(reg)
+        assert server_disabled._min_utterance_rms == 0.0
+
+    # Negative or invalid -> falls back to None
+    for bad in ("-0.01", "not-a-float"):
         monkeypatch.setenv("LIVE_WS_MIN_UTTERANCE_RMS", bad)
         _, server_bad, _ = _build_app(reg)
         assert server_bad._min_utterance_rms is None

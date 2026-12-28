@@ -208,13 +208,15 @@ class PipelineLiveCall:
                     logger.info("pipeline barge-in cancelled active TTS")
             elif ev.kind == "utterance" and ev.pcm:
                 rms_mean, rms_peak = _utterance_rms_stats(ev.pcm)
-                if self._min_utterance_rms > 0 and rms_mean < self._min_utterance_rms:
+                active_rms = ev.active_rms_mean if ev.active_rms_mean is not None else rms_mean
+                if self._min_utterance_rms > 0 and active_rms < self._min_utterance_rms:
                     logger.info(
                         "pipeline dropped low-energy utterance "
-                        "(audio %.2fs, rms_mean=%.4f < %.4f, rms_peak=%.4f)",
+                        "(audio %.2fs, active_rms=%.4f < %.4f, rms_mean=%.4f, rms_peak=%.4f)",
                         len(ev.pcm) / 32_000.0,
-                        rms_mean,
+                        active_rms,
                         self._min_utterance_rms,
+                        rms_mean,
                         rms_peak,
                     )
                     continue
@@ -223,7 +225,13 @@ class PipelineLiveCall:
                 self._stt_slots.append(slot)
                 self._stt_thinking = True
                 task = asyncio.create_task(
-                    self._transcribe_and_enqueue(ev.pcm, slot, rms_mean=rms_mean, rms_peak=rms_peak)
+                    self._transcribe_and_enqueue(
+                        ev.pcm,
+                        slot,
+                        active_rms=active_rms,
+                        rms_mean=rms_mean,
+                        rms_peak=rms_peak,
+                    )
                 )
                 self._stt_tasks.add(task)
                 task.add_done_callback(self._stt_tasks.discard)
@@ -359,6 +367,7 @@ class PipelineLiveCall:
         pcm16k: bytes,
         slot: _SttSlot,
         *,
+        active_rms: float | None = None,
         rms_mean: float | None = None,
         rms_peak: float | None = None,
     ) -> None:
@@ -377,11 +386,15 @@ class PipelineLiveCall:
         else:
             if rms_mean is None or rms_peak is None:
                 rms_mean, rms_peak = _utterance_rms_stats(pcm16k)
+            if active_rms is None:
+                active_rms = rms_mean
             logger.info(
-                "pipeline STT %.2fs (%d chars, audio %.2fs, rms_mean=%.4f rms_peak=%.4f)",
+                "pipeline STT %.2fs (%d chars, audio %.2fs, "
+                "active_rms=%.4f rms_mean=%.4f rms_peak=%.4f)",
                 time.monotonic() - t0,
                 len(text),
                 audio_s,
+                active_rms,
                 rms_mean,
                 rms_peak,
             )

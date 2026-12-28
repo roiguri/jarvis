@@ -138,6 +138,7 @@ async def test_pipeline_runs_with_pure_live_transport_and_no_timeline_or_attachm
 
     stt_logs = [r.message for r in caplog.records if r.message.startswith("pipeline STT ")]
     assert len(stt_logs) == 1
+    assert "active_rms=" in stt_logs[0]
     assert "rms_mean=" in stt_logs[0]
     assert f"rms_peak={3000 / 32768.0:.4f}" in stt_logs[0]
 
@@ -256,22 +257,23 @@ async def test_gemini_live_runs_with_pure_live_transport_and_no_timeline_or_atta
 
 
 @pytest.mark.asyncio
-async def test_pipeline_drops_low_mean_rms_tv_spikes_before_stt_and_passes_real_speech(
+async def test_pipeline_drops_quiet_tv_murmur_and_passes_short_real_commands(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     transport = _FakeLiveTransport()
     stt_calls: list[bytes] = []
+    transcripts = iter(["Yes", "Stop the timer"])
 
     class _RecordingSTT:
         async def transcribe(self, pcm16k: bytes) -> str:
             stt_calls.append(pcm16k)
-            return "Jarvis, can you pause the TV?"
+            return next(transcripts)
 
     seen_turns: list[str] = []
 
     async def _run_pipeline_turn(text: str, _file_ids: list[str]) -> str:
         seen_turns.append(text)
-        return "Paused the TV."
+        return "Okay."
 
     async def _unused(*_args, **_kwargs):
         raise AssertionError("not used")
@@ -310,10 +312,9 @@ async def test_pipeline_drops_low_mean_rms_tv_spikes_before_stt_and_passes_real_
         run_task = asyncio.create_task(call.run())
         await asyncio.sleep(0.02)
 
-        # Ghost #1: brief TV spike over silence (rms_mean ~0.0078, rms_peak ~0.1251) -> dropped
-        _push_stream([(0, 200), (1380, 240), (4100, 20), (0, 1200)])
-        # Ghost #2: louder brief TV spike over silence (rms_mean ~0.0131, rms_peak ~0.2658) -> dropped
-        _push_stream([(0, 200), (2160, 240), (8710, 20), (0, 1200)])
+        # Quiet TV murmur: 100ms trigger just over speech_rms (~0.0160), then 300ms hovering
+        # near continue_rms (~0.0110 < 0.015) -> active_rms ~0.0122 < 0.015 -> dropped before STT.
+        _push_stream([(0, 200), (525, 100), (360, 300), (0, 1200)])
         await asyncio.sleep(0.05)
 
         assert stt_calls == []
@@ -321,11 +322,17 @@ async def test_pipeline_drops_low_mean_rms_tv_spikes_before_stt_and_passes_real_
             m.get("type") == "tool_status" and m.get("name") == "stt" for m in transport.sent_json
         )
 
-        # Real speech (rms_mean ~0.0548, rms_peak ~0.3464) -> passes to STT and completes turn
-        _push_stream([(0, 200), (2600, 2800), (11350, 20), (0, 1200)])
-
+        # Short real command #1: 0.4s at ~0.025 RMS + 1.16s trailing silence -> passes
+        _push_stream([(0, 200), (820, 400), (0, 1200)])
         deadline = asyncio.get_running_loop().time() + 2.0
-        while not any(m.get("type") == "turn_complete" for m in transport.sent_json):
+        while sum(1 for m in transport.sent_json if m.get("type") == "turn_complete") < 1:
+            assert asyncio.get_running_loop().time() < deadline
+            await asyncio.sleep(0.02)
+
+        # Short real command #2: 0.6s at ~0.035 RMS + 1.16s trailing silence -> passes
+        _push_stream([(0, 200), (1147, 600), (0, 1200)])
+        deadline = asyncio.get_running_loop().time() + 2.0
+        while sum(1 for m in transport.sent_json if m.get("type") == "turn_complete") < 2:
             assert asyncio.get_running_loop().time() < deadline
             await asyncio.sleep(0.02)
 
@@ -337,14 +344,78 @@ async def test_pipeline_drops_low_mean_rms_tv_spikes_before_stt_and_passes_real_
         for r in caplog.records
         if r.message.startswith("pipeline dropped low-energy utterance")
     ]
-    assert len(drop_logs) == 2
-    assert "rms_mean=0.007" in drop_logs[0]
-    assert "rms_peak=0.1251" in drop_logs[0]
-    assert "rms_mean=0.013" in drop_logs[1]
-    assert "rms_peak=0.2658" in drop_logs[1]
+    assert len(drop_logs) == 1
+    assert "active_rms=0.012" in drop_logs[0]
+    assert "rms_mean=" in drop_logs[0]
+    assert "rms_peak=" in drop_logs[0]
+
+    assert len(stt_calls) == 2
+    assert seen_turns == ["Yes", "Stop the timer"]
+
+
+@pytest.mark.asyncio
+async def test_pipeline_short_command_passes_under_tuned_speech_rms() -> None:
+    transport = _FakeLiveTransport()
+    stt_calls: list[bytes] = []
+
+    class _RecordingSTT:
+        async def transcribe(self, pcm16k: bytes) -> str:
+            stt_calls.append(pcm16k)
+            return "Pause"
+
+    seen_turns: list[str] = []
+
+    async def _run_pipeline_turn(text: str, _file_ids: list[str]) -> str:
+        seen_turns.append(text)
+        return "Paused."
+
+    async def _unused(*_args, **_kwargs):
+        raise AssertionError("not used")
+
+    callbacks = LiveCallbacks(
+        build_prompt=_unused,
+        run_turn=_unused,
+        record_turns=_unused,
+        run_pipeline_turn=_run_pipeline_turn,
+    )
+    vad = EnergyUtteranceDetector(
+        speech_rms=0.030,
+        barge_in_rms=0.045,
+        start_speech_ms=100,
+        barge_in_ms=220,
+        silence_ms=1160,
+        min_speech_ms=240,
+        pre_speech_ms=200,
+    )
+    call = PipelineLiveCall(
+        transport=transport,
+        callbacks=callbacks,
+        voice="Charon",
+        vad=vad,
+        stt=_RecordingSTT(),
+        tts=_StubTTS(),
+        pace_playback=False,
+    )
+
+    run_task = asyncio.create_task(call.run())
+    await asyncio.sleep(0.02)
+
+    # 0.4s at ~0.035 RMS + 1.16s trailing silence: full-buffer rms_mean is ~0.008 (< 0.030),
+    # but active_rms_mean is ~0.035 (>= 0.030), so it must pass to STT.
+    for amp, ms in [(0, 200), (1147, 400), (0, 1200)]:
+        for _ in range(ms // 20):
+            transport.push(bytes([FRAME_MIC_PCM_16K]) + _pcm(amp, 20))
+
+    deadline = asyncio.get_running_loop().time() + 2.0
+    while not any(m.get("type") == "turn_complete" for m in transport.sent_json):
+        assert asyncio.get_running_loop().time() < deadline
+        await asyncio.sleep(0.02)
+
+    transport.close()
+    await asyncio.wait_for(run_task, timeout=2.0)
 
     assert len(stt_calls) == 1
-    assert seen_turns == ["Jarvis, can you pause the TV?"]
+    assert seen_turns == ["Pause"]
 
 
 @pytest.mark.asyncio

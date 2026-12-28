@@ -199,3 +199,20 @@ def test_speaking_transition_resets_low_rms_pending_frames() -> None:
     # the earlier 80 ms soft frames to fire an early barge-in.
     assert vad.feed(_pcm_constant(2600, 120), speaking=True) == []
     assert not vad.is_recording
+
+
+def test_utterance_active_rms_mean_excludes_preroll_and_trailing_silence() -> None:
+    vad = EnergyUtteranceDetector(
+        speech_rms=0.015,
+        start_speech_ms=100,
+        silence_ms=1160,
+        min_speech_ms=240,
+        pre_speech_ms=200,
+    )
+    # 200 ms silent pre-roll + 400 ms speech at ~0.035 RMS (amp=1147) + 1160 ms trailing silence
+    amp = 1147
+    expected_rms = amp / 32768.0
+    events = vad.feed(_silence(200) + _pcm_constant(amp, 400) + _silence(1160))
+    utterances = [e for e in events if e.kind == "utterance"]
+    assert len(utterances) == 1
+    assert utterances[0].active_rms_mean == pytest.approx(expected_rms, rel=1e-3)

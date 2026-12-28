@@ -31,6 +31,7 @@ class VadEvent:
 
     kind: VadEventKind
     pcm: bytes = b""
+    active_rms_mean: float | None = None
 
 
 @runtime_checkable
@@ -111,6 +112,7 @@ class EnergyUtteranceDetector:
         self._remainder = bytearray()
         self._pre_roll: deque[bytes] = deque(maxlen=self._pre_roll_frames)
         self._pending_frames: list[bytes] = []
+        self._pending_rms: list[float] = []
         self._pending_ms = 0
         self._was_speaking = False
 
@@ -121,6 +123,10 @@ class EnergyUtteranceDetector:
         self._utterance_ms = 0
         self._active_speech_ms = 0
         self._trailing_silence_ms = 0
+        self._active_rms_sum = 0.0
+        self._active_rms_count = 0
+        self._silence_rms_sum = 0.0
+        self._silence_rms_count = 0
 
     @property
     def is_recording(self) -> bool:
@@ -135,6 +141,7 @@ class EnergyUtteranceDetector:
         self._remainder.clear()
         self._pre_roll.clear()
         self._pending_frames.clear()
+        self._pending_rms.clear()
         self._pending_ms = 0
         self._was_speaking = False
         self._clear_recording()
@@ -147,6 +154,10 @@ class EnergyUtteranceDetector:
         self._utterance_ms = 0
         self._active_speech_ms = 0
         self._trailing_silence_ms = 0
+        self._active_rms_sum = 0.0
+        self._active_rms_count = 0
+        self._silence_rms_sum = 0.0
+        self._silence_rms_count = 0
 
     def feed(self, pcm16k: bytes, *, speaking: bool = False) -> list[VadEvent]:
         """Process incoming 16 kHz PCM16 bytes and return any resulting VAD events."""
@@ -182,12 +193,14 @@ class EnergyUtteranceDetector:
                 for old in self._pending_frames:
                     self._pre_roll.append(old)
                 self._pending_frames.clear()
+                self._pending_rms.clear()
                 self._pending_ms = 0
             self._was_speaking = speaking
             threshold = self._barge_in_rms if speaking else self._speech_rms
             required_ms = self._barge_in_ms if speaking else self._start_speech_ms
             if rms >= threshold:
                 self._pending_frames.append(frame)
+                self._pending_rms.append(rms)
                 self._pending_ms += FRAME_MS
                 if self._pending_ms >= required_ms:
                     self._begin_recording(speaking=speaking, events=events)
@@ -196,6 +209,7 @@ class EnergyUtteranceDetector:
                     for old in self._pending_frames:
                         self._pre_roll.append(old)
                     self._pending_frames.clear()
+                    self._pending_rms.clear()
                     self._pending_ms = 0
                 self._pre_roll.append(frame)
             return
@@ -207,9 +221,18 @@ class EnergyUtteranceDetector:
         self._utterance_ms += FRAME_MS
 
         if rms >= self._continue_rms:
+            if self._silence_rms_count:
+                self._active_rms_sum += self._silence_rms_sum
+                self._active_rms_count += self._silence_rms_count
+                self._silence_rms_sum = 0.0
+                self._silence_rms_count = 0
+            self._active_rms_sum += rms
+            self._active_rms_count += 1
             self._active_speech_ms += FRAME_MS
             self._trailing_silence_ms = 0
         else:
+            self._silence_rms_sum += rms
+            self._silence_rms_count += 1
             self._trailing_silence_ms += FRAME_MS
 
         if speaking and not self._barge_in_sent:
@@ -226,7 +249,16 @@ class EnergyUtteranceDetector:
             or self._utterance_ms >= self._max_utterance_ms
         ):
             if self._active_speech_ms >= self._min_speech_ms:
-                events.append(VadEvent("utterance", pcm=bytes(self._utterance)))
+                active_rms_mean = (
+                    self._active_rms_sum / self._active_rms_count if self._active_rms_count else 0.0
+                )
+                events.append(
+                    VadEvent(
+                        "utterance",
+                        pcm=bytes(self._utterance),
+                        active_rms_mean=active_rms_mean,
+                    )
+                )
             self._clear_recording()
 
     def _begin_recording(self, *, speaking: bool, events: list[VadEvent]) -> None:
@@ -240,7 +272,12 @@ class EnergyUtteranceDetector:
         self._utterance_ms = len(self._utterance) // BYTES_PER_MS
         self._active_speech_ms = self._pending_ms
         self._trailing_silence_ms = 0
+        self._active_rms_sum = sum(self._pending_rms)
+        self._active_rms_count = len(self._pending_rms)
+        self._silence_rms_sum = 0.0
+        self._silence_rms_count = 0
         self._pending_frames.clear()
+        self._pending_rms.clear()
         self._pending_ms = 0
         if speaking:
             self._barge_in_sent = True
