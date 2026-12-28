@@ -1,5 +1,9 @@
 package com.jarvis.app.ui.shortcuts
 
+import android.graphics.Matrix
+import android.graphics.Path as AndroidPath
+import android.graphics.drawable.AdaptiveIconDrawable
+import android.os.Build
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -15,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -33,6 +38,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -161,7 +168,9 @@ fun CollectionShortcutSheet(
                 .verticalScroll(rememberScrollState())
                 .padding(top = 6.dp),
         ) {
-            // Live 1x1 launcher icon preview (circular mask matching Pixel Launcher).
+            // Live 1x1 launcher icon preview matching the device's active adaptive icon mask
+            // (Circle, Squircle, Rounded Square, etc. from Pixel Wallpaper & Style).
+            val previewIconShape = rememberLauncherIconShape()
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -176,7 +185,7 @@ fun CollectionShortcutSheet(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .size(PREVIEW_SIZE)
-                        .clip(CircleShape)
+                        .clip(previewIconShape)
                         .background(swatch.background),
                 ) {
                     Icon(
@@ -356,6 +365,34 @@ fun CollectionShortcutSheet(
                         fontWeight = FontWeight.Bold,
                     )
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Returns a Compose [Shape] matching the device's active Android launcher adaptive-icon mask
+ * (Circle, Squircle, Rounded Square, Teardrop, etc.) via [AdaptiveIconDrawable.getIconMask],
+ * falling back to [CircleShape] if unavailable.
+ */
+@Composable
+private fun rememberLauncherIconShape(): Shape = remember {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+        CircleShape
+    } else {
+        val rawMask = runCatching {
+            AdaptiveIconDrawable(null, null).apply { setBounds(0, 0, 100, 100) }.iconMask
+        }.getOrNull()
+        if (rawMask == null || rawMask.isEmpty) {
+            CircleShape
+        } else {
+            GenericShape { size, _ ->
+                val scaled = AndroidPath(rawMask)
+                val matrix = Matrix().apply {
+                    setScale(size.width / 100f, size.height / 100f)
+                }
+                scaled.transform(matrix)
+                addPath(scaled.asComposePath())
             }
         }
     }
