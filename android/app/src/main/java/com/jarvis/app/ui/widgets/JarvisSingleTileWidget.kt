@@ -4,6 +4,7 @@ import android.content.Intent
 import androidx.annotation.DrawableRes
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.glance.ColorFilter
 import androidx.glance.GlanceModifier
 import androidx.glance.Image
@@ -16,10 +17,16 @@ import androidx.glance.appwidget.cornerRadius
 import androidx.glance.background
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
+import androidx.glance.layout.Column
+import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxSize
+import androidx.glance.layout.height
 import androidx.glance.layout.size
 import androidx.glance.semantics.contentDescription
 import androidx.glance.semantics.semantics
+import androidx.glance.text.FontWeight
+import androidx.glance.text.Text
+import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.jarvis.app.data.navigation.DeepLinkRoute
 import com.jarvis.app.data.shortcuts.AppShortcutPinner
@@ -38,11 +45,13 @@ internal fun widgetLaunchIntent(packageName: String, route: DeepLinkRoute): Inte
  * Shared 1x1 plain-icon tile rendered by standalone single-action widgets.
  *
  * The outer 1x1 cell stays transparent so the icon never stretches into a tall card on
- * portrait Pixel Launcher cells; a centered 52dp solid rounded squircle carries the glyph.
+ * portrait Pixel Launcher cells; a centered 52dp solid rounded squircle sits above a
+ * launcher-style label so the icon aligns vertically with regular app icons.
  */
 @Composable
 internal fun JarvisSingleTileWidgetContent(
     route: DeepLinkRoute,
+    label: String,
     tileContentDescription: String,
     @DrawableRes iconRes: Int,
     emblemTint: ColorProvider,
@@ -52,18 +61,20 @@ internal fun JarvisSingleTileWidgetContent(
     val launchIntent = widgetLaunchIntent(context.packageName, route)
 
     JarvisWidgetTheme {
-        Box(
-            modifier = GlanceModifier.fillMaxSize(),
-            contentAlignment = Alignment.Center,
+        Column(
+            modifier = GlanceModifier
+                .fillMaxSize()
+                .semantics { contentDescription = tileContentDescription }
+                .clickable(actionStartActivity(launchIntent)),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box(
                 modifier = GlanceModifier
                     .size(52.dp)
                     .appWidgetBackground()
                     .cornerRadius(16.dp)
-                    .background(emblemFill)
-                    .semantics { contentDescription = tileContentDescription }
-                    .clickable(actionStartActivity(launchIntent)),
+                    .background(emblemFill),
                 contentAlignment = Alignment.Center,
             ) {
                 Image(
@@ -73,6 +84,16 @@ internal fun JarvisSingleTileWidgetContent(
                     modifier = GlanceModifier.size(26.dp),
                 )
             }
+            Spacer(modifier = GlanceModifier.height(4.dp))
+            Text(
+                text = label,
+                maxLines = 1,
+                style = TextStyle(
+                    color = JarvisWidgetColors.launcherLabel,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Normal,
+                ),
+            )
         }
     }
 }

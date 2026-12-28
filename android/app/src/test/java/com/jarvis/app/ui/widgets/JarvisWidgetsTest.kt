@@ -81,6 +81,7 @@ class JarvisWidgetsTest {
             JarvisLiveWidgetContent()
         }
 
+        onNode(hasText("Live")).assertExists()
         onNode(hasContentDescription("Jarvis Live"))
             .assertExists()
             .assertHasStartActivityClickAction(
@@ -97,6 +98,7 @@ class JarvisWidgetsTest {
             JarvisVoiceWidgetContent()
         }
 
+        onNode(hasText("Voice")).assertExists()
         onNode(hasContentDescription("Voice Message"))
             .assertExists()
             .assertHasStartActivityClickAction(

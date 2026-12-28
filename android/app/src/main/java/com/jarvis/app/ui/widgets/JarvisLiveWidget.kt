@@ -27,6 +27,7 @@ internal fun JarvisLiveWidgetContent() {
     val context = LocalContext.current
     JarvisSingleTileWidgetContent(
         route = DeepLinkRoute.Live,
+        label = context.getString(R.string.widget_live_short_label),
         tileContentDescription = context.getString(R.string.widget_live_label),
         iconRes = R.drawable.ic_widget_live,
         emblemTint = JarvisWidgetColors.onLiveAccent,

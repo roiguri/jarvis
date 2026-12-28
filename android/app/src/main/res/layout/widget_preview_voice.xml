@@ -1,13 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:gravity="center"
+    android:orientation="vertical">
 
     <FrameLayout
         android:id="@android:id/background"
         android:layout_width="52dp"
         android:layout_height="52dp"
-        android:layout_gravity="center"
         android:background="@drawable/widget_preview_voice_badge_bg">
 
         <ImageView
@@ -18,4 +19,14 @@
             android:src="@drawable/ic_widget_voice"
             android:tint="@color/widget_on_voice_accent" />
     </FrameLayout>
-</FrameLayout>
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:text="@string/widget_voice_short_label"
+        android:textColor="@color/widget_ink"
+        android:textSize="12sp" />
+</LinearLayout>

@@ -51,6 +51,11 @@ object JarvisWidgetColors {
         night = DarkInk,
     )
 
+    val launcherLabel: ColorProvider = ColorProvider(
+        day = OnAccent,
+        night = DarkInk,
+    )
+
     val liveAccent: ColorProvider = ColorProvider(
         day = Accent,
         night = DarkAccent,
