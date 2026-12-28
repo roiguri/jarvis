@@ -23,7 +23,9 @@
     <color name="widget_card_border">#141C1815</color>
     <color name="widget_ink">#1C1815</color>
     <color name="widget_live_accent">#5B7893</color>
+    <color name="widget_on_live_accent">#FBF7EF</color>
     <color name="widget_live_badge_fill">#265B7893</color>
     <color name="widget_voice_accent">#B0563F</color>
+    <color name="widget_on_voice_accent">#FFF9F4</color>
     <color name="widget_voice_badge_fill">#F7EAE5</color>
 </resources>

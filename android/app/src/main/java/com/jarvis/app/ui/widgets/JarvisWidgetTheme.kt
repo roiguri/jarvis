@@ -16,12 +16,14 @@ import com.jarvis.app.ui.theme.DarkDestructive
 import com.jarvis.app.ui.theme.DarkInk
 import com.jarvis.app.ui.theme.DarkInk2
 import com.jarvis.app.ui.theme.DarkOnAccent
+import com.jarvis.app.ui.theme.DarkOnDestructive
 import com.jarvis.app.ui.theme.DarkPaper
 import com.jarvis.app.ui.theme.Destructive
 import com.jarvis.app.ui.theme.DestructiveSurface
 import com.jarvis.app.ui.theme.IconPrimary
 import com.jarvis.app.ui.theme.Ink
 import com.jarvis.app.ui.theme.OnAccent
+import com.jarvis.app.ui.theme.OnDestructive
 import com.jarvis.app.ui.theme.SelectionTint
 import com.jarvis.app.ui.theme.Surface
 import com.jarvis.app.ui.theme.darkInkAlpha
@@ -54,6 +56,11 @@ object JarvisWidgetColors {
         night = DarkAccent,
     )
 
+    val onLiveAccent: ColorProvider = ColorProvider(
+        day = OnAccent,
+        night = DarkOnAccent,
+    )
+
     val liveBadgeFill: ColorProvider = ColorProvider(
         day = SelectionTint,
         night = darkTint(DarkAccent, 0.18f),
@@ -62,6 +69,11 @@ object JarvisWidgetColors {
     val voiceAccent: ColorProvider = ColorProvider(
         day = Destructive,
         night = DarkDestructive,
+    )
+
+    val onVoiceAccent: ColorProvider = ColorProvider(
+        day = OnDestructive,
+        night = DarkOnDestructive,
     )
 
     val voiceBadgeFill: ColorProvider = ColorProvider(

@@ -8,7 +8,9 @@
     <color name="widget_card_border">#1FE9EDF2</color>
     <color name="widget_ink">#E9EDF2</color>
     <color name="widget_live_accent">#86B2F0</color>
+    <color name="widget_on_live_accent">#0D1A2C</color>
     <color name="widget_live_badge_fill">#2E3B4D</color>
     <color name="widget_voice_accent">#E8806A</color>
+    <color name="widget_on_voice_accent">#2A0F09</color>
     <color name="widget_voice_badge_fill">#403235</color>
 </resources>
