@@ -17,13 +17,18 @@ import androidx.test.core.app.ApplicationProvider
 import com.jarvis.app.R
 import com.jarvis.app.data.navigation.DeepLinkRoute
 import com.jarvis.app.ui.theme.Accent
+import com.jarvis.app.ui.theme.BorderCard
 import com.jarvis.app.ui.theme.DarkAccent
 import com.jarvis.app.ui.theme.DarkCard
 import com.jarvis.app.ui.theme.DarkDestructive
 import com.jarvis.app.ui.theme.DarkInk
 import com.jarvis.app.ui.theme.Destructive
+import com.jarvis.app.ui.theme.DestructiveSurface
 import com.jarvis.app.ui.theme.Ink
+import com.jarvis.app.ui.theme.SelectionTint
 import com.jarvis.app.ui.theme.Surface
+import com.jarvis.app.ui.theme.darkInkAlpha
+import com.jarvis.app.ui.theme.darkTint
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -40,25 +45,31 @@ class JarvisWidgetsTest {
 
     @Test
     fun widgetLaunchIntentPinsExplicitPackageForDebugAndRelease() {
+        val expectedFlags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+
         val debugLive = widgetLaunchIntent("com.jarvis.app.debug", DeepLinkRoute.Live)
         assertEquals(Intent.ACTION_VIEW, debugLive.action)
         assertEquals("jarvis://live", debugLive.dataString)
         assertEquals("com.jarvis.app.debug", debugLive.`package`)
+        assertEquals(expectedFlags, debugLive.flags and expectedFlags)
 
         val releaseLive = widgetLaunchIntent("com.jarvis.app", DeepLinkRoute.Live)
         assertEquals(Intent.ACTION_VIEW, releaseLive.action)
         assertEquals("jarvis://live", releaseLive.dataString)
         assertEquals("com.jarvis.app", releaseLive.`package`)
+        assertEquals(expectedFlags, releaseLive.flags and expectedFlags)
 
         val debugVoice = widgetLaunchIntent("com.jarvis.app.debug", DeepLinkRoute.Voice)
         assertEquals(Intent.ACTION_VIEW, debugVoice.action)
         assertEquals("jarvis://voice", debugVoice.dataString)
         assertEquals("com.jarvis.app.debug", debugVoice.`package`)
+        assertEquals(expectedFlags, debugVoice.flags and expectedFlags)
 
         val releaseVoice = widgetLaunchIntent("com.jarvis.app", DeepLinkRoute.Voice)
         assertEquals(Intent.ACTION_VIEW, releaseVoice.action)
         assertEquals("jarvis://voice", releaseVoice.dataString)
         assertEquals("com.jarvis.app", releaseVoice.`package`)
+        assertEquals(expectedFlags, releaseVoice.flags and expectedFlags)
     }
 
     @Test
@@ -130,10 +141,20 @@ class JarvisWidgetsTest {
     }
 
     @Test
-    fun widgetPreviewLayoutsInflateCleanly() {
-        val inflater = LayoutInflater.from(context)
-        assertNotNull(inflater.inflate(R.layout.widget_preview_live, null))
-        assertNotNull(inflater.inflate(R.layout.widget_preview_voice, null))
+    fun widgetPreviewLayoutsInflateCleanlyInLightAndDarkModes() {
+        val lightConfig = Configuration(context.resources.configuration).apply {
+            uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or Configuration.UI_MODE_NIGHT_NO
+        }
+        val darkConfig = Configuration(context.resources.configuration).apply {
+            uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or Configuration.UI_MODE_NIGHT_YES
+        }
+        val lightInflater = LayoutInflater.from(context.createConfigurationContext(lightConfig))
+        val darkInflater = LayoutInflater.from(context.createConfigurationContext(darkConfig))
+
+        assertNotNull(lightInflater.inflate(R.layout.widget_preview_live, null))
+        assertNotNull(lightInflater.inflate(R.layout.widget_preview_voice, null))
+        assertNotNull(darkInflater.inflate(R.layout.widget_preview_live, null))
+        assertNotNull(darkInflater.inflate(R.layout.widget_preview_voice, null))
     }
 
     @Test
@@ -149,11 +170,17 @@ class JarvisWidgetsTest {
 
         assertEquals(Surface, JarvisWidgetColors.cardBackground.getColor(lightContext))
         assertEquals(DarkCard, JarvisWidgetColors.cardBackground.getColor(darkContext))
+        assertEquals(BorderCard, JarvisWidgetColors.cardBorder.getColor(lightContext))
+        assertEquals(darkInkAlpha(0.12f), JarvisWidgetColors.cardBorder.getColor(darkContext))
         assertEquals(Ink, JarvisWidgetColors.ink.getColor(lightContext))
         assertEquals(DarkInk, JarvisWidgetColors.ink.getColor(darkContext))
         assertEquals(Accent, JarvisWidgetColors.liveAccent.getColor(lightContext))
         assertEquals(DarkAccent, JarvisWidgetColors.liveAccent.getColor(darkContext))
+        assertEquals(SelectionTint, JarvisWidgetColors.liveBadgeFill.getColor(lightContext))
+        assertEquals(darkTint(DarkAccent, 0.18f), JarvisWidgetColors.liveBadgeFill.getColor(darkContext))
         assertEquals(Destructive, JarvisWidgetColors.voiceAccent.getColor(lightContext))
         assertEquals(DarkDestructive, JarvisWidgetColors.voiceAccent.getColor(darkContext))
+        assertEquals(DestructiveSurface, JarvisWidgetColors.voiceBadgeFill.getColor(lightContext))
+        assertEquals(darkTint(DarkDestructive, 0.18f), JarvisWidgetColors.voiceBadgeFill.getColor(darkContext))
     }
 }

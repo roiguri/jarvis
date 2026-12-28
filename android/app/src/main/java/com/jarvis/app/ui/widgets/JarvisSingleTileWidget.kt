@@ -12,6 +12,7 @@ import androidx.glance.ImageProvider
 import androidx.glance.LocalContext
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.action.actionStartActivity
+import androidx.glance.appwidget.appWidgetBackground
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.background
 import androidx.glance.layout.Alignment
@@ -39,6 +40,7 @@ import com.jarvis.app.data.shortcuts.AppShortcutPinner
  */
 internal fun widgetLaunchIntent(packageName: String, route: DeepLinkRoute): Intent =
     AppShortcutPinner.buildShortcutIntent(packageName = packageName, route = route)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
 
 /**
  * Shared 1x1 editorial squircle tile rendered by standalone single-action widgets.
@@ -62,6 +64,7 @@ internal fun JarvisSingleTileWidgetContent(
         Box(
             modifier = GlanceModifier
                 .fillMaxSize()
+                .appWidgetBackground()
                 .cornerRadius(22.dp)
                 .background(JarvisWidgetColors.cardBorder)
                 .padding(1.dp)
@@ -74,14 +77,14 @@ internal fun JarvisSingleTileWidgetContent(
                     .fillMaxSize()
                     .cornerRadius(21.dp)
                     .background(JarvisWidgetColors.cardBackground)
-                    .padding(4.dp),
+                    .padding(2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Box(
                     modifier = GlanceModifier
-                        .size(32.dp)
-                        .cornerRadius(10.dp)
+                        .size(28.dp)
+                        .cornerRadius(9.dp)
                         .background(emblemFill),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -89,16 +92,16 @@ internal fun JarvisSingleTileWidgetContent(
                         provider = ImageProvider(iconRes),
                         contentDescription = null,
                         colorFilter = ColorFilter.tint(emblemTint),
-                        modifier = GlanceModifier.size(18.dp),
+                        modifier = GlanceModifier.size(16.dp),
                     )
                 }
-                Spacer(modifier = GlanceModifier.height(3.dp))
+                Spacer(modifier = GlanceModifier.height(2.dp))
                 Text(
                     text = label,
                     maxLines = 1,
                     style = TextStyle(
                         color = JarvisWidgetColors.ink,
-                        fontSize = 11.sp,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Medium,
                     ),
                 )
