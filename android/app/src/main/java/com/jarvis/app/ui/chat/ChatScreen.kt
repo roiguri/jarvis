@@ -613,21 +613,43 @@ fun ChatScreen(
             }
         }
     }
+    var pendingShortcutVoice by remember { mutableStateOf(false) }
     val recordAudioPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
+        val fromShortcut = pendingShortcutVoice
+        pendingShortcutVoice = false
         onRecordAudioPermissionResult(
             granted = granted,
-            // Nothing starts here. A take only ever begins from a finger held on the mic, and by
-            // the time the system dialog closes that finger is long gone — starting one now would
-            // record with nothing on screen holding it. Granting arms the mic; the next hold uses it.
-            onGranted = {},
+            // Ordinary press-and-hold never auto-starts after the dialog closes because the finger
+            // is long gone. A `jarvis://voice` deep link starts a locked hands-free take, so
+            // granting permission from that path starts recording immediately.
+            onGranted = {
+                if (fromShortcut && !voiceGestureActive && !voiceLocked) {
+                    voiceGestureActive = true
+                    viewModel.startLockedVoiceTake(voiceCacheDir)
+                }
+            },
             onDenied = {
                 // The same dead end the camera denial is: the dialog is gone and nothing on screen
                 // explains the silence, which is exactly the tap-that-does-nothing §7b forbids.
                 Toast.makeText(context, "Microphone permission is needed to record a voice message", Toast.LENGTH_SHORT).show()
             },
         )
+    }
+    LaunchedEffect(navigationIntents) {
+        navigationIntents.pending.collect { intent ->
+            if (intent is NavigationIntent.StartVoiceMessage && navigationIntents.consumeStartVoiceMessage()) {
+                if (voiceGestureActive || voiceLocked) return@collect
+                if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                    voiceGestureActive = true
+                    viewModel.startLockedVoiceTake(voiceCacheDir)
+                } else {
+                    pendingShortcutVoice = true
+                    recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                }
+            }
+        }
     }
     val onRecordPress: () -> Unit = {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {

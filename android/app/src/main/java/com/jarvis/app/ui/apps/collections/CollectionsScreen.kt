@@ -75,6 +75,9 @@ import com.jarvis.app.ui.components.ScreenNotice
 import com.jarvis.app.ui.components.ToastAction
 import com.jarvis.app.ui.components.dashedBorder
 import com.jarvis.app.ui.components.rememberActionToastState
+import com.jarvis.app.ui.shortcuts.AppPinShortcutButton
+import com.jarvis.app.ui.shortcuts.CollectionShortcutSheet
+import com.jarvis.app.ui.shortcuts.MiniAppPinShortcutButton
 import com.jarvis.app.ui.theme.LocalJarvisColors
 import kotlinx.coroutines.launch
 
@@ -252,10 +255,23 @@ fun CollectionsApp(args: AppScreenArgs) {
     // saved here and replayed, which is the whole cost of opening it in place.
     var savedId by rememberSaveable { mutableIntStateOf(NONE) }
     var savedItemId by rememberSaveable { mutableIntStateOf(NONE) }
-    LaunchedEffect(Unit) {
-        if (savedId != NONE) vm.restore(savedId, savedItemId.takeIf { it != NONE })
+    var deepLinkConsumed by rememberSaveable { mutableStateOf(false) }
+    var showPinSheet by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(args.path) {
+        if (savedId != NONE) {
+            vm.restore(savedId, savedItemId.takeIf { it != NONE })
+        } else if (!deepLinkConsumed) {
+            val targetId = args.path.toIntOrNull()?.takeIf { it >= 0 }
+            if (targetId != null) {
+                deepLinkConsumed = true
+                vm.restore(targetId, itemId = null)
+            }
+        }
     }
-    LaunchedEffect(open?.id) { savedId = open?.id ?: NONE }
+    LaunchedEffect(open?.id) {
+        savedId = open?.id ?: NONE
+        if (open == null) showPinSheet = false
+    }
     LaunchedEffect(open?.itemId) { savedItemId = open?.itemId ?: NONE }
 
     // Inside a collection, back walks out one level — the sheet, then the collection — instead
@@ -279,6 +295,9 @@ fun CollectionsApp(args: AppScreenArgs) {
                     onBack = args.onBack,
                     unreadCount = args.unreadCount,
                     refreshing = refreshingHome,
+                    trailing = {
+                        MiniAppPinShortcutButton(ns = args.ns, label = args.name, iconRes = args.icon)
+                    },
                 )
             } else {
                 val detail = (current.state as? CollectionUiState.Loaded)?.detail
@@ -291,6 +310,9 @@ fun CollectionsApp(args: AppScreenArgs) {
                     onBack = { vm.back() },
                     unreadCount = args.unreadCount,
                     refreshing = refreshingCollection,
+                    trailing = {
+                        AppPinShortcutButton(onClick = { showPinSheet = true })
+                    },
                 )
             }
         },
@@ -391,6 +413,20 @@ fun CollectionsApp(args: AppScreenArgs) {
             onDismiss = { galleryTarget = null },
             onSave = onSaveMedia,
         )
+    }
+
+    if (showPinSheet) {
+        val current = open
+        if (current != null) {
+            val detail = (current.state as? CollectionUiState.Loaded)?.detail
+            val pinName = detail?.collection?.name?.takeIf { it.isNotBlank() }
+                ?: current.name.ifEmpty { args.name }
+            CollectionShortcutSheet(
+                collectionId = current.id,
+                collectionName = pinName,
+                onDismiss = { showPinSheet = false },
+            )
+        }
     }
 }
 

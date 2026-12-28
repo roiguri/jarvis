@@ -26,6 +26,7 @@ import androidx.lifecycle.lifecycleScope
 import com.jarvis.app.data.composer.ShareIntake
 import com.jarvis.app.data.connect.ConnectPayload
 import com.jarvis.app.data.live.EXTRA_OPEN_LIVE
+import com.jarvis.app.data.navigation.DeepLinkRoute
 import com.jarvis.app.data.navigation.NavigationIntent
 import com.jarvis.app.data.theme.ThemeChoice
 import com.jarvis.app.messaging.EXTRA_NOTIFICATION_TAP
@@ -201,6 +202,7 @@ class MainActivity : ComponentActivity() {
         // put a share that was already sent back in the composer.
         if (isFreshLaunch(restored = savedInstanceState != null, intentFlags = intent.flags)) {
             readPairingLink(intent)
+            readDeepLink(intent)
             readShare(intent)
             readNotificationTap(intent)
             readLiveTap(intent)
@@ -268,6 +270,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         readPairingLink(intent)
+        readDeepLink(intent)
         readShare(intent)
         readNotificationTap(intent)
         readLiveTap(intent)
@@ -283,6 +286,26 @@ class MainActivity : ComponentActivity() {
         intent.data = null
         val container = (application as JarvisApplication).container
         container.navigationIntents.submit(NavigationIntent.Pairing(parsed.baseUrl))
+    }
+
+    /**
+     * Hands an in-app `jarvis://` deep link (pinned shortcut or launcher intent) to the navigation
+     * seam and consumes it off the Intent so a config-change recreate cannot replay it.
+     */
+    private fun readDeepLink(intent: Intent?) {
+        val route = intent?.data?.toString()?.let(DeepLinkRoute::parse) ?: return
+        intent.data = null
+        val navIntent = when (route) {
+            DeepLinkRoute.Live -> NavigationIntent.OpenLive
+            DeepLinkRoute.Voice -> NavigationIntent.StartVoiceMessage
+            is DeepLinkRoute.MiniApp -> NavigationIntent.OpenApp(ns = route.ns)
+            is DeepLinkRoute.Collection -> NavigationIntent.OpenApp(
+                ns = "collections",
+                path = route.collectionId.toString(),
+            )
+        }
+        val container = (application as JarvisApplication).container
+        container.navigationIntents.submit(navIntent)
     }
 
     /**
