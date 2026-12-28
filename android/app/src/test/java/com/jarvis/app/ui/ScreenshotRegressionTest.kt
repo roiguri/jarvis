@@ -37,7 +37,6 @@ import com.jarvis.app.ui.chat.blocks.ConfirmationBlockCard
 import com.jarvis.app.ui.chat.blocks.FormBlockCard
 import com.jarvis.app.ui.richtext.RichText
 import com.jarvis.app.ui.shortcuts.CollectionShortcutSheetContent
-import com.jarvis.app.ui.shortcuts.PreviewIconShape
 import com.jarvis.app.ui.theme.JarvisTheme
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Rule
@@ -329,67 +328,31 @@ class ScreenshotRegressionTest {
         }
     }
 
-    // --- Collection shortcut customizer (4 launcher icon shapes + 24 glyphs) ---
+    // --- Collection shortcut customizer (Squircle preview + 24 glyphs) ---
 
     @Test
-    fun collection_shortcut_sheet_circle_light() {
-        snapshot("collection_shortcut_sheet_circle_light", darkTheme = false) {
+    fun collection_shortcut_sheet_light() {
+        snapshot("collection_shortcut_sheet_light", darkTheme = false) {
             CollectionShortcutSheetContent(
                 displayLabel = "Groceries",
                 selectedSwatchIndex = 0,
                 selectedGlyphIndex = 1,
-                previewShape = PreviewIconShape.Circle,
                 onSelectSwatch = {},
                 onSelectGlyph = {},
-                onSelectPreviewShape = {},
                 onPinClick = {},
             )
         }
     }
 
     @Test
-    fun collection_shortcut_sheet_squircle_light() {
-        snapshot("collection_shortcut_sheet_squircle_light", darkTheme = false) {
-            CollectionShortcutSheetContent(
-                displayLabel = "Recipes",
-                selectedSwatchIndex = 1,
-                selectedGlyphIndex = 10,
-                previewShape = PreviewIconShape.Squircle,
-                onSelectSwatch = {},
-                onSelectGlyph = {},
-                onSelectPreviewShape = {},
-                onPinClick = {},
-            )
-        }
-    }
-
-    @Test
-    fun collection_shortcut_sheet_rounded_light() {
-        snapshot("collection_shortcut_sheet_rounded_light", darkTheme = false) {
-            CollectionShortcutSheetContent(
-                displayLabel = "Watchlist",
-                selectedSwatchIndex = 4,
-                selectedGlyphIndex = 13,
-                previewShape = PreviewIconShape.Rounded,
-                onSelectSwatch = {},
-                onSelectGlyph = {},
-                onSelectPreviewShape = {},
-                onPinClick = {},
-            )
-        }
-    }
-
-    @Test
-    fun collection_shortcut_sheet_teardrop_dark() {
-        snapshot("collection_shortcut_sheet_teardrop_dark", darkTheme = true) {
+    fun collection_shortcut_sheet_dark() {
+        snapshot("collection_shortcut_sheet_dark", darkTheme = true) {
             CollectionShortcutSheetContent(
                 displayLabel = "Home DIY",
                 selectedSwatchIndex = 2,
                 selectedGlyphIndex = 15,
-                previewShape = PreviewIconShape.Teardrop,
                 onSelectSwatch = {},
                 onSelectGlyph = {},
-                onSelectPreviewShape = {},
                 onPinClick = {},
             )
         }

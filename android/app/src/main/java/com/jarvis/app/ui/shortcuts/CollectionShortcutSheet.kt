@@ -51,9 +51,6 @@ import com.jarvis.app.ui.components.TouchTargetBox
 import com.jarvis.app.ui.theme.LocalJarvisColors
 
 private val PREVIEW_SIZE = 68.dp
-private val SHAPE_PILL_SIZE = 30.dp
-private val SHAPE_PILL_CORNER = RoundedCornerShape(10.dp)
-private val SHAPE_SILHOUETTE_SIZE = 14.dp
 private val SWATCH_DOT_SIZE = 34.dp
 private val GLYPH_CELL_SIZE = 42.dp
 private val GLYPH_CELL_SHAPE = RoundedCornerShape(13.dp)
@@ -146,15 +143,9 @@ fun CollectionShortcutSheet(
 
     var selectedSwatchIndex by rememberSaveable(collectionId) { mutableIntStateOf(0) }
     var selectedGlyphIndex by rememberSaveable(collectionId) { mutableIntStateOf(0) }
-    var selectedShapeOrdinal by rememberSaveable(collectionId) {
-        mutableIntStateOf(PreviewIconShape.Circle.ordinal)
-    }
 
     val swatch = swatches[selectedSwatchIndex.coerceIn(swatches.indices)]
     val glyph = glyphs[selectedGlyphIndex.coerceIn(glyphs.indices)]
-    val previewShape = PreviewIconShape.entries[
-        selectedShapeOrdinal.coerceIn(PreviewIconShape.entries.indices)
-    ]
     val displayLabel = collectionName.trim().ifEmpty { "Collection" }
 
     BottomDrawer(
@@ -166,10 +157,8 @@ fun CollectionShortcutSheet(
             displayLabel = displayLabel,
             selectedSwatchIndex = selectedSwatchIndex,
             selectedGlyphIndex = selectedGlyphIndex,
-            previewShape = previewShape,
             onSelectSwatch = { selectedSwatchIndex = it },
             onSelectGlyph = { selectedGlyphIndex = it },
-            onSelectPreviewShape = { selectedShapeOrdinal = it.ordinal },
             onPinClick = {
                 val requested = AppShortcutPinner.pinCollection(
                     context = context,
@@ -201,10 +190,8 @@ internal fun CollectionShortcutSheetContent(
     displayLabel: String,
     selectedSwatchIndex: Int,
     selectedGlyphIndex: Int,
-    previewShape: PreviewIconShape,
     onSelectSwatch: (Int) -> Unit,
     onSelectGlyph: (Int) -> Unit,
-    onSelectPreviewShape: (PreviewIconShape) -> Unit,
     onPinClick: () -> Unit,
     modifier: Modifier = Modifier,
     scrollableBodyModifier: Modifier = Modifier,
@@ -225,25 +212,23 @@ internal fun CollectionShortcutSheetContent(
             verticalArrangement = Arrangement.spacedBy(14.dp),
             modifier = scrollableBodyModifier.fillMaxWidth(),
         ) {
-            // Live 1x1 launcher icon preview with interactive 4-shape mask switcher.
-            // Stock Android 12-16 launchers do not expose their private icon mask, so letting the
-            // user toggle Circle / Squircle / Rounded / Teardrop gives an honest preview while the
-            // pinned shortcut still ships a full-bleed adaptive bitmap masked by the launcher.
+            // Live 1x1 squircle launcher icon preview. Pinned shortcuts ship a full-bleed
+            // adaptive bitmap so the user's launcher applies its own active mask automatically.
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(18.dp))
                     .background(MaterialTheme.colorScheme.background)
                     .border(1.dp, colors.borderCard, RoundedCornerShape(18.dp))
-                    .padding(top = 16.dp, bottom = 4.dp, start = 16.dp, end = 16.dp),
+                    .padding(vertical = 18.dp, horizontal = 16.dp),
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .size(PREVIEW_SIZE)
-                        .clip(previewShape.shape)
+                        .clip(SquircleMaskShape)
                         .background(swatch.background),
                 ) {
                     Icon(
@@ -261,57 +246,6 @@ internal fun CollectionShortcutSheetContent(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Row(
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    PreviewIconShape.entries.forEach { option ->
-                        val isSelected = option == previewShape
-                        val accent = MaterialTheme.colorScheme.primary
-                        val pillBg = if (isSelected) {
-                            accent.copy(alpha = 0.14f)
-                        } else {
-                            MaterialTheme.colorScheme.surface
-                        }
-                        val pillBorder = if (isSelected) accent else colors.borderCard
-                        val shapeFill = if (isSelected) {
-                            accent.copy(alpha = 0.24f)
-                        } else {
-                            colors.iconPrimary.copy(alpha = 0.08f)
-                        }
-                        val shapeStroke = if (isSelected) accent else colors.textTertiary
-                        TouchTargetBox(
-                            onClick = { onSelectPreviewShape(option) },
-                            role = Role.RadioButton,
-                            modifier = Modifier.semantics {
-                                contentDescription = "Preview as ${option.label}"
-                                selected = isSelected
-                            },
-                        ) { rippleModifier ->
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(SHAPE_PILL_SIZE)
-                                    .clip(SHAPE_PILL_CORNER)
-                                    .background(pillBg)
-                                    .border(
-                                        width = if (isSelected) 1.5.dp else 1.dp,
-                                        color = pillBorder,
-                                        shape = SHAPE_PILL_CORNER,
-                                    )
-                                    .then(rippleModifier),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(SHAPE_SILHOUETTE_SIZE)
-                                        .clip(option.shape)
-                                        .background(shapeFill)
-                                        .border(1.5.dp, shapeStroke, option.shape),
-                                )
-                            }
-                        }
-                    }
-                }
             }
 
             // Color swatch picker

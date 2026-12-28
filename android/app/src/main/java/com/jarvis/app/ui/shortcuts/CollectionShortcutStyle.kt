@@ -1,10 +1,7 @@
 package com.jarvis.app.ui.shortcuts
 
 import androidx.annotation.DrawableRes
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.GenericShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import com.jarvis.app.R
@@ -81,20 +78,8 @@ object CollectionShortcutPalette {
     )
 }
 
-/**
- * Common Android launcher adaptive-icon mask shapes for live preview in [CollectionShortcutSheet].
- * Pinned shortcuts always ship a full-bleed adaptive bitmap so the user's launcher applies its own
- * active mask automatically; this switcher lets users preview how their icon reads across shapes.
- */
-internal enum class PreviewIconShape(val label: String, val shape: Shape) {
-    Circle("Circle", CircleShape),
-    Squircle("Squircle", SquircleMaskShape),
-    Rounded("Rounded", RoundedCornerShape(percent = 26)),
-    Teardrop("Teardrop", TeardropMaskShape),
-}
-
 /** Smooth superellipse matching Android's canonical AOSP squircle adaptive-icon mask. */
-private val SquircleMaskShape: Shape = GenericShape { size, _ ->
+internal val SquircleMaskShape: Shape = GenericShape { size, _ ->
     val w = size.width
     val h = size.height
     moveTo(0.5f * w, 0f)
@@ -102,29 +87,5 @@ private val SquircleMaskShape: Shape = GenericShape { size, _ ->
     cubicTo(0f, 0.9f * h, 0.1f * w, h, 0.5f * w, h)
     cubicTo(0.9f * w, h, w, 0.9f * h, w, 0.5f * h)
     cubicTo(w, 0.1f * h, 0.9f * w, 0f, 0.5f * w, 0f)
-    close()
-}
-
-/** Classic Android teardrop adaptive-icon mask: three circular quadrants + crisp bottom-right tip. */
-private val TeardropMaskShape: Shape = GenericShape { size, _ ->
-    val w = size.width
-    val h = size.height
-    val corner = minOf(w, h) * 0.08f
-    moveTo(0.5f * w, 0f)
-    arcTo(
-        rect = Rect(0f, 0f, w, h),
-        startAngleDegrees = -90f,
-        sweepAngleDegrees = 90f,
-        forceMoveTo = false,
-    )
-    lineTo(w, h - corner)
-    quadraticTo(w, h, w - corner, h)
-    lineTo(0.5f * w, h)
-    arcTo(
-        rect = Rect(0f, 0f, w, h),
-        startAngleDegrees = 90f,
-        sweepAngleDegrees = 180f,
-        forceMoveTo = false,
-    )
     close()
 }
