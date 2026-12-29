@@ -248,8 +248,9 @@ class JarvisDockWidgetTest {
         assertEquals("com.jarvis.app.ui.widgets.JarvisDockConfigActivity", attrs["configure"])
         assertEquals("4", attrs["targetCellWidth"])
         assertEquals("1", attrs["targetCellHeight"])
+        assertEquals("250.0dip", attrs["minWidth"])
         assertEquals("110.0dip", attrs["minResizeWidth"])
-        assertEquals("400.0dip", attrs["maxResizeWidth"])
+        assertEquals(null, attrs["maxResizeWidth"])
         // android:resizeMode="horizontal" -> 0x1, android:widgetFeatures="reconfigurable" -> 0x1
         assertEquals("0x1", attrs["resizeMode"])
         assertEquals("0x1", attrs["widgetFeatures"])

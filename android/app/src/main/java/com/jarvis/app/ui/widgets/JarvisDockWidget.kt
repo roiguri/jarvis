@@ -81,6 +81,9 @@ internal fun JarvisDockWidgetContent(slots: List<JarvisDockSlot>) {
     val sanitized = JarvisDockConfig.sanitizeSlots(slots)
     val visibleSlots = sanitized.take(maxSlots)
 
+    val pillHeight = size.height.coerceIn(44.dp, 56.dp)
+    val iconSize = if (pillHeight < 52.dp) 36.dp else 42.dp
+
     JarvisWidgetTheme {
         Box(
             modifier = GlanceModifier.fillMaxSize(),
@@ -89,10 +92,10 @@ internal fun JarvisDockWidgetContent(slots: List<JarvisDockSlot>) {
             Row(
                 modifier = GlanceModifier
                     .fillMaxWidth()
-                    .height(56.dp)
+                    .height(pillHeight)
                     .appWidgetBackground()
                     .background(ImageProvider(R.drawable.widget_dock_capsule_bg))
-                    .cornerRadius(28.dp)
+                    .cornerRadius(pillHeight / 2)
                     .padding(horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -104,6 +107,7 @@ internal fun JarvisDockWidgetContent(slots: List<JarvisDockSlot>) {
                     ) {
                         DockSlotIcon(
                             slot = slot,
+                            iconSize = iconSize,
                             context = context,
                         )
                     }
@@ -116,12 +120,13 @@ internal fun JarvisDockWidgetContent(slots: List<JarvisDockSlot>) {
 @Composable
 private fun DockSlotIcon(
     slot: JarvisDockSlot,
+    iconSize: androidx.compose.ui.unit.Dp,
     context: Context,
 ) {
     val label = slot.displayLabel(context)
     val launchIntent = widgetLaunchIntent(context.packageName, slot.toDeepLinkRoute())
     val slotModifier = GlanceModifier
-        .size(42.dp)
+        .size(iconSize)
         .semantics { contentDescription = label }
         .clickable(actionStartActivity(launchIntent))
 
@@ -129,7 +134,7 @@ private fun DockSlotIcon(
         JarvisDockSlot.Live -> {
             Box(
                 modifier = slotModifier
-                    .cornerRadius(21.dp)
+                    .cornerRadius(iconSize / 2)
                     .background(JarvisWidgetColors.liveAccent),
                 contentAlignment = Alignment.Center,
             ) {
@@ -145,7 +150,7 @@ private fun DockSlotIcon(
         JarvisDockSlot.Voice -> {
             Box(
                 modifier = slotModifier
-                    .cornerRadius(21.dp)
+                    .cornerRadius(iconSize / 2)
                     .background(JarvisWidgetColors.voiceAccent),
                 contentAlignment = Alignment.Center,
             ) {
@@ -169,7 +174,7 @@ private fun DockSlotIcon(
                     contentDescription = null,
                     contentScale = ContentScale.Fit,
                     modifier = GlanceModifier
-                        .size(42.dp)
+                        .size(iconSize)
                         .cornerRadius(13.dp),
                 )
             }
