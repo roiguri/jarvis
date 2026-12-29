@@ -437,6 +437,7 @@ internal fun JarvisDockConfigScreen(
 
 @Composable
 private fun DockCapsulePreviewCard(slots: List<JarvisDockSlot>) {
+    val context = LocalContext.current
     val colors = LocalJarvisColors.current
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -453,18 +454,33 @@ private fun DockCapsulePreviewCard(slots: List<JarvisDockSlot>) {
             horizontalArrangement = Arrangement.SpaceEvenly,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(56.dp)
-                .clip(RoundedCornerShape(28.dp))
-                .background(MaterialTheme.colorScheme.surface)
-                .border(1.dp, colors.borderCard, RoundedCornerShape(28.dp))
-                .padding(horizontal = 8.dp),
+                .height(76.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(MaterialTheme.colorScheme.background)
+                .border(1.dp, colors.borderCard, RoundedCornerShape(20.dp))
+                .padding(horizontal = 6.dp, vertical = 6.dp),
         ) {
             slots.forEach { slot ->
-                Box(
-                    contentAlignment = Alignment.Center,
+                val shortLabel = when (slot) {
+                    JarvisDockSlot.Live -> stringResource(R.string.widget_live_short_label)
+                    JarvisDockSlot.Voice -> stringResource(R.string.widget_voice_short_label)
+                    is JarvisDockSlot.MiniApp -> slot.displayLabel(context)
+                    is JarvisDockSlot.Collection -> slot.displayLabel(context)
+                }
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
                     modifier = Modifier.weight(1f),
                 ) {
                     DockSlotBadge(slot = slot)
+                    Text(
+                        text = shortLabel,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }
@@ -643,14 +659,14 @@ private fun DockSlotBadge(slot: JarvisDockSlot) {
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .size(40.dp)
-                    .clip(CircleShape)
+                    .clip(RoundedCornerShape(12.dp))
                     .background(MaterialTheme.colorScheme.primary),
             ) {
                 Icon(
                     painter = painterResource(R.drawable.ic_widget_live),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(21.dp),
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }
@@ -660,27 +676,29 @@ private fun DockSlotBadge(slot: JarvisDockSlot) {
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .size(40.dp)
-                    .clip(CircleShape)
+                    .clip(RoundedCornerShape(12.dp))
                     .background(MaterialTheme.colorScheme.error),
             ) {
                 Icon(
                     painter = painterResource(R.drawable.ic_widget_voice),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onError,
-                    modifier = Modifier.size(21.dp),
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }
 
         is JarvisDockSlot.MiniApp -> {
             val iconRes = AppCatalog.entries[slot.ns]?.icon ?: R.drawable.ic_app_lists
+            val tileShape = RoundedCornerShape(12.dp)
             Image(
                 painter = painterResource(iconRes),
                 contentDescription = null,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .size(40.dp)
-                    .clip(RoundedCornerShape(12.dp)),
+                    .clip(tileShape)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, tileShape),
             )
         }
 

@@ -2,7 +2,9 @@ package com.jarvis.app.ui.widgets
 
 import android.content.Context
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.glance.ColorFilter
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
@@ -22,8 +24,10 @@ import androidx.glance.appwidget.provideContent
 import androidx.glance.background
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
+import androidx.glance.layout.Column
 import androidx.glance.layout.ContentScale
 import androidx.glance.layout.Row
+import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
@@ -31,6 +35,9 @@ import androidx.glance.layout.padding
 import androidx.glance.layout.size
 import androidx.glance.semantics.contentDescription
 import androidx.glance.semantics.semantics
+import androidx.glance.text.FontWeight
+import androidx.glance.text.Text
+import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.jarvis.app.R
 import com.jarvis.app.ui.apps.AppCatalog
@@ -81,8 +88,8 @@ internal fun JarvisDockWidgetContent(slots: List<JarvisDockSlot>) {
     val sanitized = JarvisDockConfig.sanitizeSlots(slots)
     val visibleSlots = sanitized.take(maxSlots)
 
-    val pillHeight = size.height.coerceIn(44.dp, 56.dp)
-    val iconSize = if (pillHeight < 52.dp) 36.dp else 42.dp
+    val dockHeight = size.height.coerceIn(66.dp, 82.dp)
+    val iconSize = if (dockHeight < 72.dp) 36.dp else 40.dp
 
     JarvisWidgetTheme {
         Box(
@@ -92,11 +99,11 @@ internal fun JarvisDockWidgetContent(slots: List<JarvisDockSlot>) {
             Row(
                 modifier = GlanceModifier
                     .fillMaxWidth()
-                    .height(pillHeight)
+                    .height(dockHeight)
                     .appWidgetBackground()
                     .background(ImageProvider(R.drawable.widget_dock_capsule_bg))
-                    .cornerRadius(pillHeight / 2)
-                    .padding(horizontal = 6.dp),
+                    .cornerRadius(20.dp)
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -120,83 +127,112 @@ internal fun JarvisDockWidgetContent(slots: List<JarvisDockSlot>) {
 @Composable
 private fun DockSlotIcon(
     slot: JarvisDockSlot,
-    iconSize: androidx.compose.ui.unit.Dp,
+    iconSize: Dp,
     context: Context,
 ) {
     val label = slot.displayLabel(context)
+    val shortLabel = when (slot) {
+        JarvisDockSlot.Live -> context.getString(R.string.widget_live_short_label)
+        JarvisDockSlot.Voice -> context.getString(R.string.widget_voice_short_label)
+        is JarvisDockSlot.MiniApp -> label
+        is JarvisDockSlot.Collection -> label
+    }
     val launchIntent = widgetLaunchIntent(context.packageName, slot.toDeepLinkRoute())
-    val slotModifier = GlanceModifier
-        .size(iconSize)
-        .semantics { contentDescription = label }
-        .clickable(actionStartActivity(launchIntent))
+    val iconCorner = 12.dp
 
-    when (slot) {
-        JarvisDockSlot.Live -> {
-            Box(
-                modifier = slotModifier
-                    .cornerRadius(iconSize / 2)
-                    .background(JarvisWidgetColors.liveAccent),
-                contentAlignment = Alignment.Center,
-            ) {
-                Image(
-                    provider = ImageProvider(R.drawable.ic_widget_live),
-                    contentDescription = null,
-                    colorFilter = ColorFilter.tint(JarvisWidgetColors.onLiveAccent),
-                    modifier = GlanceModifier.size(22.dp),
-                )
-            }
-        }
-
-        JarvisDockSlot.Voice -> {
-            Box(
-                modifier = slotModifier
-                    .cornerRadius(iconSize / 2)
-                    .background(JarvisWidgetColors.voiceAccent),
-                contentAlignment = Alignment.Center,
-            ) {
-                Image(
-                    provider = ImageProvider(R.drawable.ic_widget_voice),
-                    contentDescription = null,
-                    colorFilter = ColorFilter.tint(JarvisWidgetColors.onVoiceAccent),
-                    modifier = GlanceModifier.size(22.dp),
-                )
-            }
-        }
-
-        is JarvisDockSlot.MiniApp -> {
-            val iconRes = AppCatalog.entries[slot.ns]?.icon ?: R.drawable.ic_app_lists
-            Box(
-                modifier = slotModifier.cornerRadius(13.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Image(
-                    provider = ImageProvider(iconRes),
-                    contentDescription = null,
-                    contentScale = ContentScale.Fit,
+    Column(
+        modifier = GlanceModifier
+            .fillMaxWidth()
+            .semantics { contentDescription = label }
+            .clickable(actionStartActivity(launchIntent)),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        when (slot) {
+            JarvisDockSlot.Live -> {
+                Box(
                     modifier = GlanceModifier
                         .size(iconSize)
-                        .cornerRadius(13.dp),
-                )
+                        .cornerRadius(iconCorner)
+                        .background(JarvisWidgetColors.liveAccent),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Image(
+                        provider = ImageProvider(R.drawable.ic_widget_live),
+                        contentDescription = null,
+                        colorFilter = ColorFilter.tint(JarvisWidgetColors.onLiveAccent),
+                        modifier = GlanceModifier.size(20.dp),
+                    )
+                }
             }
-        }
 
-        is JarvisDockSlot.Collection -> {
-            val swatch = CollectionShortcutPalette.swatchById(slot.swatchId)
-            val glyph = CollectionShortcutPalette.glyphById(slot.glyphId)
-            Box(
-                modifier = slotModifier
-                    .cornerRadius(13.dp)
-                    .background(ColorProvider(swatch.background)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Image(
-                    provider = ImageProvider(glyph.iconRes),
-                    contentDescription = null,
-                    colorFilter = ColorFilter.tint(ColorProvider(swatch.foreground)),
-                    modifier = GlanceModifier.size(22.dp),
-                )
+            JarvisDockSlot.Voice -> {
+                Box(
+                    modifier = GlanceModifier
+                        .size(iconSize)
+                        .cornerRadius(iconCorner)
+                        .background(JarvisWidgetColors.voiceAccent),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Image(
+                        provider = ImageProvider(R.drawable.ic_widget_voice),
+                        contentDescription = null,
+                        colorFilter = ColorFilter.tint(JarvisWidgetColors.onVoiceAccent),
+                        modifier = GlanceModifier.size(20.dp),
+                    )
+                }
+            }
+
+            is JarvisDockSlot.MiniApp -> {
+                val iconRes = AppCatalog.entries[slot.ns]?.icon ?: R.drawable.ic_app_lists
+                Box(
+                    modifier = GlanceModifier
+                        .size(iconSize)
+                        .cornerRadius(iconCorner)
+                        .background(JarvisWidgetColors.cardBorder)
+                        .padding(1.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Image(
+                        provider = ImageProvider(iconRes),
+                        contentDescription = null,
+                        contentScale = ContentScale.Fit,
+                        modifier = GlanceModifier
+                            .fillMaxSize()
+                            .cornerRadius(11.dp),
+                    )
+                }
+            }
+
+            is JarvisDockSlot.Collection -> {
+                val swatch = CollectionShortcutPalette.swatchById(slot.swatchId)
+                val glyph = CollectionShortcutPalette.glyphById(slot.glyphId)
+                Box(
+                    modifier = GlanceModifier
+                        .size(iconSize)
+                        .cornerRadius(iconCorner)
+                        .background(ColorProvider(swatch.background)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Image(
+                        provider = ImageProvider(glyph.iconRes),
+                        contentDescription = null,
+                        colorFilter = ColorFilter.tint(ColorProvider(swatch.foreground)),
+                        modifier = GlanceModifier.size(20.dp),
+                    )
+                }
             }
         }
+        Spacer(modifier = GlanceModifier.height(3.dp))
+        Text(
+            text = shortLabel,
+            maxLines = 1,
+            style = TextStyle(
+                color = JarvisWidgetColors.ink,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Medium,
+            ),
+        )
     }
 }
 

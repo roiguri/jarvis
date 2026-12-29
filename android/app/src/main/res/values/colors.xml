@@ -20,6 +20,7 @@
          Must stay equal to Color.kt's Surface, BorderCard, Ink, Accent, SelectionTint, Destructive,
          and DestructiveSurface (and their Dark* counterparts in values-night/colors.xml). -->
     <color name="widget_card_surface">#FFFEFA</color>
+    <color name="widget_dock_surface">#F8F4ED</color>
     <color name="widget_card_border">#141C1815</color>
     <color name="widget_ink">#1C1815</color>
     <color name="widget_live_accent">#5B7893</color>
