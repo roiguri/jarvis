@@ -28,11 +28,10 @@ internal fun JarvisVoiceWidgetContent() {
     val context = LocalContext.current
     JarvisSingleTileWidgetContent(
         route = DeepLinkRoute.Voice,
-        label = context.getString(R.string.widget_voice_short_label),
         tileContentDescription = context.getString(R.string.widget_voice_label),
+        shapeBgRes = R.drawable.widget_clover_voice_bg,
         iconRes = R.drawable.ic_widget_voice,
         emblemTint = JarvisWidgetColors.onVoiceAccent,
-        emblemFill = JarvisWidgetColors.voiceAccent,
     )
 }
 
