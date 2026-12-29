@@ -2,6 +2,9 @@ package com.jarvis.app.ui.widgets
 
 import android.content.Context
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -59,13 +62,22 @@ class JarvisDockWidget(
         val appWidgetId = runCatching {
             GlanceAppWidgetManager(context).getAppWidgetId(id)
         }.getOrNull()
-        val slots = if (appWidgetId != null) {
-            configStoreFactory(context).get(appWidgetId)
+        val store = if (appWidgetId != null) configStoreFactory(context) else null
+        val initialSlots = if (appWidgetId != null && store != null) {
+            store.get(appWidgetId)
         } else {
             JarvisDockConfig.DEFAULT_SLOTS
         }
         provideContent {
-            JarvisDockWidgetContent(slots = slots)
+            if (appWidgetId != null && store != null) {
+                JarvisDockWidgetReactiveContent(
+                    store = store,
+                    appWidgetId = appWidgetId,
+                    initialSlots = initialSlots,
+                )
+            } else {
+                JarvisDockWidgetContent(slots = initialSlots)
+            }
         }
     }
 
@@ -78,6 +90,17 @@ class JarvisDockWidget(
         }
         super.onDelete(context, glanceId)
     }
+}
+
+@Composable
+internal fun JarvisDockWidgetReactiveContent(
+    store: JarvisDockConfigStore,
+    appWidgetId: Int,
+    initialSlots: List<JarvisDockSlot>,
+) {
+    val slotsFlow = remember(store, appWidgetId) { store.observe(appWidgetId) }
+    val slots by slotsFlow.collectAsState(initial = initialSlots)
+    JarvisDockWidgetContent(slots = slots)
 }
 
 @Composable
