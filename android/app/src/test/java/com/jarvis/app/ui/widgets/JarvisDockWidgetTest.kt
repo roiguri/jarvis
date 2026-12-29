@@ -15,6 +15,12 @@ import androidx.glance.testing.unit.hasContentDescription
 import androidx.test.core.app.ApplicationProvider
 import com.jarvis.app.R
 import com.jarvis.app.data.navigation.DeepLinkRoute
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -138,6 +144,95 @@ class JarvisDockWidgetTest {
         assertFalse(store.hasEntry(101))
         assertEquals(JarvisDockConfig.DEFAULT_SLOTS, store.get(101))
         assertEquals(widget202Slots, store.get(202))
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun storeObserveEmitsUpdatesReactivelyAndIsolatesPerWidgetId() = runTest {
+        val store = InMemoryJarvisDockConfigStore()
+        val observed = mutableListOf<List<JarvisDockSlot>>()
+        val collector = launch(UnconfinedTestDispatcher(testScheduler)) {
+            store.observe(101).toList(observed)
+        }
+
+        val custom101 = listOf(
+            JarvisDockSlot.MiniApp("fitness"),
+            JarvisDockSlot.Collection(9, "Groceries", "sage", "cart"),
+        )
+        val custom202 = listOf(JarvisDockSlot.Voice)
+
+        store.save(202, custom202)
+        store.save(101, custom101)
+        store.delete(101)
+        collector.cancel()
+
+        assertEquals(
+            listOf(
+                JarvisDockConfig.DEFAULT_SLOTS,
+                custom101,
+                JarvisDockConfig.DEFAULT_SLOTS,
+            ),
+            observed,
+        )
+    }
+
+    @Test
+    fun dockWidgetReactiveContentRendersObservedSlotsOverStaleInitialDefaults() {
+        val store = InMemoryJarvisDockConfigStore()
+        val widgetId = 77
+        // Capture initialSlots before configuration completes (simulating provideGlance starting
+        // before JarvisDockConfigActivity saves the user's selection).
+        val initialSlots = runBlocking { store.get(widgetId) }
+        assertEquals(JarvisDockConfig.DEFAULT_SLOTS, initialSlots)
+
+        val customSlots = listOf(
+            JarvisDockSlot.MiniApp("fitness"),
+            JarvisDockSlot.Collection(9, "Groceries", "sage", "cart"),
+        )
+        runBlocking { store.save(widgetId, customSlots) }
+
+        runGlanceAppWidgetUnitTest {
+            setContext(context)
+            setAppWidgetSize(DpSize(340.dp, 72.dp))
+            provideComposable {
+                JarvisDockWidgetReactiveContent(
+                    store = store,
+                    appWidgetId = widgetId,
+                    initialSlots = initialSlots,
+                )
+            }
+            awaitIdle()
+
+            onNode(hasContentDescription("Fitness"))
+                .assertExists()
+                .assertHasStartActivityClickAction(
+                    widgetLaunchIntent(context.packageName, DeepLinkRoute.MiniApp("fitness")),
+                )
+            onNode(hasContentDescription("Groceries"))
+                .assertExists()
+                .assertHasStartActivityClickAction(
+                    widgetLaunchIntent(context.packageName, DeepLinkRoute.Collection(9)),
+                )
+            onNode(hasContentDescription("Jarvis Live")).assertDoesNotExist()
+            onNode(hasContentDescription("Memory")).assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun dataStoreConfigStoreObserveEmitsSavedSlotsAndResetsOnDelete() = runTest {
+        val store = DataStoreJarvisDockConfigStore(context)
+        val widgetId = 9091
+        store.delete(widgetId)
+
+        val customSlots = listOf(
+            JarvisDockSlot.MiniApp("fitness"),
+            JarvisDockSlot.Voice,
+        )
+        store.save(widgetId, customSlots)
+        assertEquals(customSlots, store.observe(widgetId).first())
+
+        store.delete(widgetId)
+        assertEquals(JarvisDockConfig.DEFAULT_SLOTS, store.observe(widgetId).first())
     }
 
     @Test

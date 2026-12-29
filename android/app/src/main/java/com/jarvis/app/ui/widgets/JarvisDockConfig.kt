@@ -8,8 +8,12 @@ import com.jarvis.app.R
 import com.jarvis.app.data.navigation.DeepLinkRoute
 import com.jarvis.app.ui.apps.AppCatalog
 import com.jarvis.app.ui.shortcuts.CollectionShortcutPalette
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
@@ -172,6 +176,7 @@ internal fun miniAppDisplayLabel(ns: String): String = when (ns) {
  */
 interface JarvisDockConfigStore {
     suspend fun get(appWidgetId: Int): List<JarvisDockSlot>
+    fun observe(appWidgetId: Int): Flow<List<JarvisDockSlot>>
     suspend fun save(appWidgetId: Int, slots: List<JarvisDockSlot>)
     suspend fun delete(appWidgetId: Int)
 }
@@ -181,9 +186,12 @@ private val Context.jarvisDockConfigDataStore by preferencesDataStore(name = "ja
 class DataStoreJarvisDockConfigStore(context: Context) : JarvisDockConfigStore {
     private val dataStore = context.applicationContext.jarvisDockConfigDataStore
 
-    override suspend fun get(appWidgetId: Int): List<JarvisDockSlot> = dataStore.data
+    override suspend fun get(appWidgetId: Int): List<JarvisDockSlot> =
+        observe(appWidgetId).first()
+
+    override fun observe(appWidgetId: Int): Flow<List<JarvisDockSlot>> = dataStore.data
         .map { prefs -> JarvisDockConfig.decodeSlots(prefs[keyFor(appWidgetId)]) }
-        .first()
+        .distinctUntilChanged()
 
     override suspend fun save(appWidgetId: Int, slots: List<JarvisDockSlot>) {
         val encoded = JarvisDockConfig.encodeSlots(slots)
@@ -200,18 +208,23 @@ class DataStoreJarvisDockConfigStore(context: Context) : JarvisDockConfigStore {
 }
 
 class InMemoryJarvisDockConfigStore : JarvisDockConfigStore {
-    private val rawById = mutableMapOf<Int, String>()
+    private val rawById = MutableStateFlow<Map<Int, String>>(emptyMap())
 
     override suspend fun get(appWidgetId: Int): List<JarvisDockSlot> =
-        JarvisDockConfig.decodeSlots(rawById[appWidgetId])
+        JarvisDockConfig.decodeSlots(rawById.value[appWidgetId])
+
+    override fun observe(appWidgetId: Int): Flow<List<JarvisDockSlot>> = rawById
+        .map { entries -> JarvisDockConfig.decodeSlots(entries[appWidgetId]) }
+        .distinctUntilChanged()
 
     override suspend fun save(appWidgetId: Int, slots: List<JarvisDockSlot>) {
-        rawById[appWidgetId] = JarvisDockConfig.encodeSlots(slots)
+        val encoded = JarvisDockConfig.encodeSlots(slots)
+        rawById.update { it + (appWidgetId to encoded) }
     }
 
     override suspend fun delete(appWidgetId: Int) {
-        rawById.remove(appWidgetId)
+        rawById.update { it - appWidgetId }
     }
 
-    fun hasEntry(appWidgetId: Int): Boolean = appWidgetId in rawById
+    fun hasEntry(appWidgetId: Int): Boolean = appWidgetId in rawById.value
 }
