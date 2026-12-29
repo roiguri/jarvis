@@ -76,6 +76,12 @@ object CollectionShortcutPalette {
         ShortcutGlyph("camera", "Photos", R.drawable.ic_shortcut_camera),
         ShortcutGlyph("game", "Games", R.drawable.ic_shortcut_game),
     )
+
+    fun swatchById(id: String): ShortcutColorSwatch =
+        swatches.firstOrNull { it.id == id } ?: swatches.first()
+
+    fun glyphById(id: String): ShortcutGlyph =
+        glyphs.firstOrNull { it.id == id } ?: glyphs.first()
 }
 
 /** Smooth superellipse matching Android's canonical AOSP squircle adaptive-icon mask. */

@@ -195,6 +195,7 @@ internal fun CollectionShortcutSheetContent(
     onPinClick: () -> Unit,
     modifier: Modifier = Modifier,
     scrollableBodyModifier: Modifier = Modifier,
+    actionLabel: String = "Pin to home screen",
 ) {
     val colors = LocalJarvisColors.current
     val swatches = CollectionShortcutPalette.swatches
@@ -388,7 +389,7 @@ internal fun CollectionShortcutSheetContent(
                     .heightIn(min = 48.dp),
             ) {
                 Text(
-                    text = "Pin to home screen",
+                    text = actionLabel,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
                 )

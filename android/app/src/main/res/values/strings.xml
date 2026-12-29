@@ -77,5 +77,8 @@
     <string name="widget_voice_label">Voice Message</string>
     <string name="widget_voice_short_label">Voice</string>
     <string name="widget_voice_description">Record and send a voice message to Jarvis</string>
+    <string name="widget_dock_label">Jarvis Dock</string>
+    <string name="widget_dock_description">Customizable pill dock for Live, Voice, mini-apps, and collections</string>
+    <string name="widget_dock_config_title">Customize Dock</string>
 
 </resources>
