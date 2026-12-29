@@ -5,6 +5,7 @@
 
     <!-- Static XML widget-picker preview tokens matching Color.kt's Dark* ramp. -->
     <color name="widget_card_surface">#1B2129</color>
+    <color name="widget_dock_surface">#1B2129</color>
     <color name="widget_card_border">#1FE9EDF2</color>
     <color name="widget_ink">#E9EDF2</color>
     <color name="widget_live_accent">#86B2F0</color>

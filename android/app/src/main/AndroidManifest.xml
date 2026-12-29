@@ -147,6 +147,29 @@
                 android:resource="@xml/jarvis_voice_widget_info" />
         </receiver>
 
+        <!-- Resizable 2x1–5x1 rounded capsule dock widget + its configuration screen. -->
+        <receiver
+            android:name=".ui.widgets.JarvisDockWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_dock_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/jarvis_dock_widget_info" />
+        </receiver>
+
+        <activity
+            android:name=".ui.widgets.JarvisDockConfigActivity"
+            android:exported="true"
+            android:label="@string/widget_dock_config_title"
+            android:theme="@style/Theme.JarvisApp">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
         <!-- On-demand WorkManager init: remove the default initializer so it does not run
              before JarvisApplication (its Configuration.Provider) has built the container
              the send worker's factory needs. -->
