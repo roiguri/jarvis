@@ -102,8 +102,8 @@ internal fun JarvisDockWidgetContent(slots: List<JarvisDockSlot>) {
                     .height(dockHeight)
                     .appWidgetBackground()
                     .background(ImageProvider(R.drawable.widget_dock_capsule_bg))
-                    .cornerRadius(20.dp)
-                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                    .cornerRadius(dockHeight / 2)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -153,7 +153,7 @@ private fun DockSlotIcon(
                 Box(
                     modifier = GlanceModifier
                         .size(iconSize)
-                        .cornerRadius(iconCorner)
+                        .cornerRadius(iconSize / 2)
                         .background(JarvisWidgetColors.liveAccent),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -170,7 +170,7 @@ private fun DockSlotIcon(
                 Box(
                     modifier = GlanceModifier
                         .size(iconSize)
-                        .cornerRadius(iconCorner)
+                        .cornerRadius(iconSize / 2)
                         .background(JarvisWidgetColors.voiceAccent),
                     contentAlignment = Alignment.Center,
                 ) {

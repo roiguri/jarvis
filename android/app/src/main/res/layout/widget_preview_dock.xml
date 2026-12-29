@@ -11,7 +11,7 @@
         android:background="@drawable/widget_dock_capsule_bg"
         android:gravity="center"
         android:orientation="horizontal"
-        android:paddingHorizontal="6dp"
+        android:paddingHorizontal="12dp"
         android:paddingVertical="6dp">
 
         <LinearLayout
@@ -24,7 +24,7 @@
             <FrameLayout
                 android:layout_width="40dp"
                 android:layout_height="40dp"
-                android:background="@drawable/widget_preview_live_badge_bg">
+                android:background="@drawable/widget_dock_live_circle_bg">
 
                 <ImageView
                     android:layout_width="20dp"
@@ -57,7 +57,7 @@
             <FrameLayout
                 android:layout_width="40dp"
                 android:layout_height="40dp"
-                android:background="@drawable/widget_preview_voice_badge_bg">
+                android:background="@drawable/widget_dock_voice_circle_bg">
 
                 <ImageView
                     android:layout_width="20dp"

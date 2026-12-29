@@ -455,10 +455,10 @@ private fun DockCapsulePreviewCard(slots: List<JarvisDockSlot>) {
             modifier = Modifier
                 .fillMaxWidth()
                 .height(76.dp)
-                .clip(RoundedCornerShape(20.dp))
+                .clip(RoundedCornerShape(38.dp))
                 .background(MaterialTheme.colorScheme.background)
-                .border(1.dp, colors.borderCard, RoundedCornerShape(20.dp))
-                .padding(horizontal = 6.dp, vertical = 6.dp),
+                .border(1.dp, colors.borderCard, RoundedCornerShape(38.dp))
+                .padding(horizontal = 12.dp, vertical = 6.dp),
         ) {
             slots.forEach { slot ->
                 val shortLabel = when (slot) {
@@ -659,7 +659,7 @@ private fun DockSlotBadge(slot: JarvisDockSlot) {
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .size(40.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.primary),
             ) {
                 Icon(
@@ -676,7 +676,7 @@ private fun DockSlotBadge(slot: JarvisDockSlot) {
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .size(40.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.error),
             ) {
                 Icon(
